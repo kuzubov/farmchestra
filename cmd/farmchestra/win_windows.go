@@ -40,6 +40,38 @@ func findProcesses(image string) []uint32 {
 	return ids
 }
 
+// findProcessesAt lists the ids of running processes started from exactly
+// this program file: copies of Farmchestra in other folders (a portable copy
+// next to an installed one) are left alone.
+func findProcessesAt(path string) []uint32 {
+	want, err := filepath.Abs(path)
+	if err != nil {
+		return nil
+	}
+	var ids []uint32
+	for _, id := range findProcesses(filepath.Base(path)) {
+		if p, err := processPath(id); err == nil && strings.EqualFold(filepath.Clean(p), filepath.Clean(want)) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// processPath is the full path of a running process's program file.
+func processPath(id uint32) (string, error) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, id)
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(buf[:n]), nil
+}
+
 // killProcess ends a process at once.
 func killProcess(id uint32) error {
 	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, id)

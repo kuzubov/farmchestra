@@ -68,6 +68,9 @@ func main() {
 	if c.farmd == "" {
 		c.farmd = filepath.Join(dir, serverExe)
 	}
+	if a, err := filepath.Abs(c.farmd); err == nil {
+		c.farmd = a
+	}
 	if c.cfgPath == "" {
 		c.cfgPath = config.Locate(dir)
 	}
@@ -460,7 +463,7 @@ func (c *ctl) up() bool {
 }
 
 func (c *ctl) serverProcesses() []uint32 {
-	return findProcesses(filepath.Base(c.farmd))
+	return findProcessesAt(c.farmd)
 }
 
 // launch starts the server hidden, its console output into consoleDir.
@@ -578,14 +581,11 @@ func (c *ctl) stop() {
 // stopEverything closes the other trays (so none starts the server again),
 // then stops the server like the menu does, without a tray of its own.
 func (c *ctl) stopEverything() {
+	// Only this copy's tray and server: another copy of Farmchestra on the
+	// computer (in another folder) keeps running.
 	self := uint32(os.Getpid())
-	for _, id := range findProcesses(filepath.Base(os.Args[0])) {
-		if id != self {
-			_ = killProcess(id)
-		}
-	}
 	if exe, err := os.Executable(); err == nil {
-		for _, id := range findProcesses(filepath.Base(exe)) {
+		for _, id := range findProcessesAt(exe) {
 			if id != self {
 				_ = killProcess(id)
 			}
