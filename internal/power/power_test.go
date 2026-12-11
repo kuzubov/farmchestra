@@ -51,7 +51,7 @@ func TestStopWaitsForWork(t *testing.T) {
 	})
 
 	done := Begin("sending a print")
-	if err := m.Request(ShutdownPC, false); err != nil {
+	if err := m.Request(StopServer, false); err != nil {
 		t.Fatal(err)
 	}
 	if !Stopping() {
@@ -67,7 +67,7 @@ func TestStopWaitsForWork(t *testing.T) {
 	done()
 	done() // twice is harmless
 	waitFor(t, stopped.Load)
-	if got.Load() != ShutdownPC {
+	if got.Load() != StopServer {
 		t.Errorf("action %v", got.Load())
 	}
 }

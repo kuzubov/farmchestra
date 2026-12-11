@@ -3,6 +3,8 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -103,18 +105,24 @@ func TestSetDataDir(t *testing.T) {
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetDataDir(p, `D:\FarmData`); err != nil {
+	// A Windows path is absolute only on Windows; elsewhere check an absolute
+	// path with the characters that need quoting in YAML.
+	target := `D:\FarmData`
+	if runtime.GOOS != "windows" {
+		target = `/srv/farm data/it's here`
+	}
+	if err := SetDataDir(p, target); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DataDir != `D:\FarmData` || cfg.Hostname != "farm" {
+	if cfg.DataDir != target || cfg.Hostname != "farm" {
 		t.Fatalf("got data_dir=%q hostname=%q", cfg.DataDir, cfg.Hostname)
 	}
 	b, _ := os.ReadFile(p)
-	want := "listen: \":8080\"\ndata_dir: 'D:\\FarmData'  # comment kept\nhostname: \"farm\"\n"
+	want := "listen: \":8080\"\ndata_dir: '" + strings.ReplaceAll(target, "'", "''") + "'  # comment kept\nhostname: \"farm\"\n"
 	if string(b) != want {
 		t.Fatalf("file:\n%s\nwant:\n%s", b, want)
 	}
