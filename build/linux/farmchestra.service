@@ -1,0 +1,28 @@
+# systemd service for the Farmchestra server on Linux (Raspberry Pi OS, Debian, Ubuntu, ...).
+#
+# Install (as root), with the unpacked release in /opt/farmchestra:
+#   useradd --system --create-home --home-dir /var/lib/farmchestra farmchestra
+#   cp farmchestra.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now farmchestra
+# The config file is made on the first start: /var/lib/farmchestra/config.yaml,
+# data in /var/lib/farmchestra/data. Log: journalctl -u farmchestra -f
+#
+# Port 80 needs the capability below; drop it and the "listen_also" line in config.yaml
+# to serve on port 8080 only.
+[Unit]
+Description=Farmchestra print farm server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=farmchestra
+Group=farmchestra
+WorkingDirectory=/var/lib/farmchestra
+ExecStart=/opt/farmchestra/farmchestra-server -config /var/lib/farmchestra/config.yaml
+Restart=on-failure
+RestartSec=5
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1103 @@
+// Package queue is the print queue: tasks (a variant of a product, every plate
+// printed a number of times) waiting for printers. A task names no printer and
+// no slots: for every task the queue lists the free printers it may go to,
+// checked (model, filament, nozzle), and a person chooses where to start it
+// (and, under the colour rule "manual", which slots to use). The plate is
+// sliced at start. A finished print counts the plate as done, so nothing is
+// printed more often than asked.
+package queue
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kuzubov/farmchestra/internal/groups"
+	"github.com/kuzubov/farmchestra/internal/hub"
+	"github.com/kuzubov/farmchestra/internal/launch"
+	"github.com/kuzubov/farmchestra/internal/printer"
+	"github.com/kuzubov/farmchestra/internal/projects"
+	"github.com/kuzubov/farmchestra/internal/store"
+)
+
+// Queue is the print queue.
+type Queue struct {
+	log      *slog.Logger
+	store    *store.Store
+	projects *projects.Manager
+	sender   *launch.Sender
+	hub      *hub.Hub
+
+	startMu sync.Mutex // one start at a time reserves its copy
+	mu      sync.Mutex
+	synced  map[int64]syncedFiles   // project -> its files, read not long ago
+	pending []pending               // prints sent, not seen starting yet
+	waiting map[string]waitingPrint // prepared prints waiting for confirmation, by id
+}
+
+type syncedFiles struct {
+	files []projects.File
+	at    time.Time
+}
+
+// pending is a print the queue sent: it counts as printing until the printer
+// reports the job, so the same copy is never offered twice.
+type pending struct {
+	printerID string
+	task      int64
+	plate     int
+	at        time.Time
+	waiting   string // id of the prepared print waiting for confirmation: kept until then
+}
+
+// pendingFor is how long a sent print counts while the printer has not started it.
+const pendingFor = 5 * time.Minute
+
+// resyncAfter is how often the files of a project are read from its folder again.
+const resyncAfter = 30 * time.Second
+
+// New creates the queue.
+func New(log *slog.Logger, st *store.Store, pm *projects.Manager, sender *launch.Sender, h *hub.Hub) *Queue {
+	return &Queue{log: log, store: st, projects: pm, sender: sender, hub: h, synced: map[int64]syncedFiles{},
+		waiting: map[string]waitingPrint{}}
+}
+
+// Errors of queue actions.
+var (
+	ErrNoFiles      = errors.New("the variant has no slicer project for a printer")
+	ErrNothing      = errors.New("every copy of this plate is printed or printing")
+	ErrNotActive    = errors.New("the task is paused or done")
+	ErrNotAllowed   = errors.New("the product may not be printed on this printer")
+	ErrNoPlate      = errors.New("the task has no such plate")
+	ErrPrinting     = errors.New("plates of the task are printing now")
+	ErrPrinterTaken = errors.New("a print was just sent to this printer")
+	ErrInput        = errors.New("bad task")
+	ErrCannotSwitch = errors.New("the variant cannot be printed on this printer model")
+)
+
+// files returns the files of a project, read from its folder at most every
+// resyncAfter (reading also starts the background slicing for estimates).
+func (q *Queue) files(ctx context.Context, p *store.Project) ([]projects.File, error) {
+	q.mu.Lock()
+	c, ok := q.synced[p.ID]
+	q.mu.Unlock()
+	if ok && time.Since(c.at) < resyncAfter {
+		return c.files, nil
+	}
+	files, err := q.projects.Sync(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	q.mu.Lock()
+	q.synced[p.ID] = syncedFiles{files: files, at: time.Now()}
+	q.mu.Unlock()
+	return files, nil
+}
+
+// variantFiles are the printable slicer projects of a variant, one per
+// printer model: the one that slices (estimate ready) before one that is
+// still waiting, before one that failed; then by path.
+func variantFiles(files []projects.File, variant string) []projects.File {
+	rank := func(f projects.File) int {
+		switch {
+		case f.Slice == nil:
+			return 1
+		case f.Slice.State == "done":
+			return 0
+		case f.Slice.State == "queued" || f.Slice.State == "slicing":
+			return 1
+		}
+		return 2
+	}
+	files = append([]projects.File(nil), files...)
+	sort.SliceStable(files, func(i, j int) bool {
+		if ri, rj := rank(files[i]), rank(files[j]); ri != rj {
+			return ri < rj
+		}
+		return files[i].Path < files[j].Path
+	})
+	var out []projects.File
+	seen := map[string]bool{}
+	for _, f := range files {
+		if f.Kind != projects.FileSlicer || f.Variant != variant || !projects.Printable(f.ProjectFile) {
+			continue
+		}
+		m := strings.ToLower(projects.PrinterModel(f.ProjectFile))
+		if seen[m] {
+			continue
+		}
+		seen[m] = true
+		out = append(out, f)
+	}
+	return out
+}
+
+// modelFile is how a printer model prints a variant: with the slicer project
+// made for it, or with one made for another model switched to it.
+type modelFile struct {
+	model    string
+	file     projects.File
+	switched bool
+	// problem is why no project of the variant can be switched to this model
+	// ("" = it can be printed).
+	problem string
+	plates  []projects.PlateInfo
+}
+
+// variantModels lists, for every printer model of the variant's projects and
+// every other farm model they are switched to, the project it prints with.
+func variantModels(files []projects.File, variant string, pm *projects.Manager) []modelFile {
+	vf := variantFiles(files, variant)
+	var out []modelFile
+	for _, f := range vf {
+		mf := modelFile{model: projects.PrinterModel(f.ProjectFile), file: f, plates: platesOf(pm, f)}
+		if f.Slice != nil && f.Slice.State == "failed" {
+			mf.problem = sliceFailed(mf.model, f.Slice.Error)
+		}
+		out = append(out, mf)
+	}
+	have := func(model string) int {
+		for i, mf := range out {
+			if projects.SameModel(mf.model, model) {
+				return i
+			}
+		}
+		return -1
+	}
+	for _, f := range vf {
+		for _, ms := range f.Models {
+			i := have(ms.Model)
+			if i >= 0 && out[i].problem == "" {
+				continue // made for it, or switched from an earlier project
+			}
+			mf := modelFile{model: ms.Model, file: f, switched: true}
+			switch {
+			case ms.Slice == nil:
+			case ms.Slice.State == "cannot":
+				mf.problem = ms.Slice.Error
+			case ms.Slice.State == "failed":
+				mf.problem = sliceFailed(ms.Model, ms.Slice.Error)
+			}
+			if ms.Estimate != nil {
+				mf.plates = projects.PlatesOf(*ms.Estimate)
+			} else {
+				mf.plates = platesOf(pm, f)
+			}
+			if i >= 0 {
+				if mf.problem == "" {
+					out[i] = mf
+				}
+				continue
+			}
+			out = append(out, mf)
+		}
+	}
+	return out
+}
+
+// sliceFailed is the problem of a model whose slicing failed: the farm would
+// slice the same way at start, so the queue does not offer it.
+func sliceFailed(model, err string) string {
+	s := "slicing for " + model + " failed"
+	if err != "" {
+		s += ": " + err
+	}
+	return s
+}
+
+func platesOf(pm *projects.Manager, f projects.File) []projects.PlateInfo {
+	if pm == nil {
+		return projects.PlatesOf(metaOf(f))
+	}
+	return pm.Plates(f)
+}
+
+func metaOf(f projects.File) projects.Meta {
+	if f.Estimate != nil {
+		return *f.Estimate
+	}
+	var m projects.Meta
+	_ = json.Unmarshal(f.Meta, &m)
+	return m
+}
+
+func fileFor(models []modelFile, model string) (modelFile, bool) {
+	for _, mf := range models {
+		if projects.SameModel(mf.model, model) {
+			return mf, true
+		}
+	}
+	return modelFile{}, false
+}
+
+// TaskInput is a new task or a change of one.
+type TaskInput struct {
+	ProjectID int64  `json:"project_id"`
+	Variant   string `json:"variant"`
+	Name      string `json:"name"`
+	Sets      int    `json:"sets"`
+	Colors    string `json:"colors"`
+	Notes     string `json:"notes"`
+	Status    string `json:"status"`
+	// ResetColors forgets the colours fixed under the rule "same" (Update).
+	ResetColors bool `json:"reset_colors,omitempty"`
+}
+
+// validColors is the colour rule of a task: "manual", "same", "one" or else "file".
+func validColors(c string) string {
+	if c == store.ColorsManual || c == store.ColorsSame || c == store.ColorsOne {
+		return c
+	}
+	return store.ColorsFile
+}
+
+// Create adds a task: every plate of the variant (all printer models share
+// the plate numbers) printed in.Sets times.
+func (q *Queue) Create(ctx context.Context, in TaskInput) (*store.Task, error) {
+	if in.Sets < 1 || in.Sets > 10000 {
+		return nil, fmt.Errorf("%w: sets must be 1 to 10000", ErrInput)
+	}
+	p, err := q.store.GetProject(ctx, in.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	q.mu.Lock()
+	delete(q.synced, p.ID) // read the folder now
+	q.mu.Unlock()
+	files, err := q.files(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	vf := variantFiles(files, in.Variant)
+	if len(vf) == 0 {
+		return nil, ErrNoFiles
+	}
+	plates := map[int]bool{}
+	for _, f := range vf {
+		for _, pl := range platesOf(q.projects, f) {
+			plates[pl.Index] = true
+		}
+	}
+	t := &store.Task{ProjectID: p.ID, Variant: in.Variant, Name: strings.TrimSpace(in.Name), Sets: in.Sets,
+		Colors: validColors(in.Colors), Notes: strings.TrimSpace(in.Notes)}
+	for i := range plates {
+		t.Plates = append(t.Plates, store.TaskPlate{Plate: i, Copies: in.Sets})
+	}
+	sort.Slice(t.Plates, func(i, j int) bool { return t.Plates[i].Plate < t.Plates[j].Plate })
+	if err := q.store.CreateTask(ctx, t); err != nil {
+		return nil, err
+	}
+	q.log.Info("task added", "task", t.ID, "project", p.Code, "variant", t.Variant, "plates", len(t.Plates), "sets", t.Sets)
+	return t, nil
+}
+
+// Update changes the name, notes, colour rule and state (active or paused).
+// The colour rule is fixed once the task is started: its plates already
+// printed followed it, so the others must too. No rule given keeps it.
+func (q *Queue) Update(ctx context.Context, id int64, in TaskInput) error {
+	t, err := q.store.GetTask(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c := validColors(in.Colors); in.Colors != "" && c != t.Colors {
+		printing, err := q.printing(ctx)
+		if err != nil {
+			return err
+		}
+		started, err := q.started(ctx, *t, printing[t.ID])
+		if err != nil {
+			return err
+		}
+		if started {
+			return fmt.Errorf("%w: the colour rule cannot change once a plate of the task was started", ErrInput)
+		}
+		t.Colors = c
+	}
+	t.Name, t.Notes = strings.TrimSpace(in.Name), strings.TrimSpace(in.Notes)
+	switch in.Status {
+	case store.TaskActive, store.TaskPaused:
+		if t.Status != store.TaskDone {
+			t.Status = in.Status
+		}
+	case "":
+	default:
+		return fmt.Errorf("%w: status is active or paused", ErrInput)
+	}
+	if in.ResetColors {
+		if err := q.store.ClearTaskColors(ctx, id); err != nil {
+			return err
+		}
+		q.log.Info("task colours reset", "task", id)
+	}
+	return q.store.UpdateTask(ctx, t)
+}
+
+// SetPlate sets by hand how often a plate is needed and how often it came out
+// well; the change is recorded with the reason given ("" = none).
+func (q *Queue) SetPlate(ctx context.Context, id int64, p store.TaskPlate, reason string) error {
+	if p.Copies < 0 || p.Copies > 10000 || p.Done < 0 || p.Done > 10000 {
+		return fmt.Errorf("%w: copies and done must be 0 to 10000", ErrInput)
+	}
+	e, err := q.store.SetTaskPlate(ctx, id, p, strings.TrimSpace(reason), time.Now())
+	if err != nil || e == nil {
+		return err
+	}
+	q.log.Info("task plate set by hand", "task", id, "plate", p.Plate, "copies", fmt.Sprintf("%d->%d", e.CopiesFrom, e.CopiesTo),
+		"done", fmt.Sprintf("%d->%d", e.DoneFrom, e.DoneTo), "reason", e.Reason)
+	return nil
+}
+
+// PlateEdits returns the changes made by hand to the plates of a task.
+func (q *Queue) PlateEdits(ctx context.Context, id int64) ([]store.TaskPlateEdit, error) {
+	if _, err := q.store.GetTask(ctx, id); err != nil {
+		return nil, err
+	}
+	return q.store.TaskPlateEdits(ctx, id)
+}
+
+// Delete removes a task that has nothing printing.
+func (q *Queue) Delete(ctx context.Context, id int64) error {
+	printing, err := q.printing(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range printing[id] {
+		if n > 0 {
+			return ErrPrinting
+		}
+	}
+	return q.store.DeleteTask(ctx, id)
+}
+
+// Order puts the tasks in this order.
+func (q *Queue) Order(ctx context.Context, ids []int64) error { return q.store.OrderTasks(ctx, ids) }
+
+// printing counts the running prints of each task plate, with the ones sent
+// that the printer has not reported yet.
+func (q *Queue) printing(ctx context.Context) (map[int64]map[int]int, error) {
+	out, err := q.store.TaskPrinting(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	keep := q.pending[:0]
+	for _, p := range q.pending {
+		if p.waiting == "" && time.Since(p.at) > pendingFor {
+			continue
+		}
+		if j, err := q.store.OpenJob(ctx, p.printerID); err == nil && j != nil && j.StartedAt.After(p.at.Add(-time.Second)) {
+			if task, _, err := q.store.JobTask(ctx, j.ID); err == nil && task == p.task {
+				continue // the printer started it: the job counts now
+			}
+		}
+		keep = append(keep, p)
+		if out[p.task] == nil {
+			out[p.task] = map[int]int{}
+		}
+		out[p.task][p.plate]++
+	}
+	q.pending = keep
+	return out, nil
+}
+
+// PlateView is one plate of a task.
+type PlateView struct {
+	store.TaskPlate
+	Printing int `json:"printing"`
+	Left     int `json:"left"`   // still to be started
+	Pieces   int `json:"pieces"` // objects on the plate, 0 = unknown
+	// Name is the plate's name in the slicer project ("" = none).
+	Name    string  `json:"name,omitempty"`
+	TimeS   int     `json:"time_s,omitempty"`
+	WeightG float64 `json:"weight_g,omitempty"`
+	// Grams is what each filament of the file takes on one copy of the plate.
+	Grams []projects.FilamentGrams `json:"grams,omitempty"`
+	// Models are the printer models that have a slicer project with this plate.
+	Models []string `json:"models"`
+}
+
+// PlateCheck is one plate of a task checked on one printer now.
+type PlateCheck struct {
+	Plate int           `json:"plate"`
+	Check launch.Result `json:"check"`
+	// EndAt is when the plate would end if started now (zero = unknown).
+	EndAt time.Time `json:"end_at,omitzero"`
+}
+
+// Candidate is a printer a task may go to (allowed, with a slicer project for
+// its model). A free one comes with the check of every plate still to start.
+type Candidate struct {
+	PrinterID string       `json:"printer_id"`
+	Label     string       `json:"label"`
+	Name      string       `json:"name"`
+	Model     string       `json:"model"`
+	State     string       `json:"state"`
+	Free      bool         `json:"free"`
+	Reason    string       `json:"reason,omitempty"` // why it is not free
+	Ready     bool         `json:"ready"`            // some plate passes the check
+	Plates    []PlateCheck `json:"plates"`
+	// Switched: the variant's project is made for another printer model (From)
+	// and is switched to this one.
+	Switched bool   `json:"switched,omitempty"`
+	From     string `json:"from,omitempty"`
+	// CannotPrint: the project cannot be switched to this model (Reason says why).
+	CannotPrint bool `json:"cannot_print,omitempty"`
+	// Next is the plate the task's plan gives this printer next (0 = none).
+	Next int `json:"next,omitempty"`
+}
+
+// TaskView is a task with what the queue knows about it.
+type TaskView struct {
+	store.Task
+	Plates      []PlateView `json:"plates"`
+	ProjectCode string      `json:"project_code"`
+	ProjectName string      `json:"project_name"`
+	Models      []string    `json:"models"` // printer models that can print the variant (own or switched project)
+	// Cover is the project file whose picture shows the task (0 = none);
+	// CoverTime versions its address.
+	Cover     int64  `json:"cover,omitempty"`
+	CoverTime string `json:"cover_time,omitempty"`
+	// Filaments are the filaments of the slicer project (the first printer model's).
+	Filaments []projects.Filament `json:"filaments"`
+	Printers  []Candidate         `json:"printers"`
+	Problem   string              `json:"problem,omitempty"`
+	// Prints are the task's prints now: being sent, printing, or finished and
+	// still on the bed.
+	Prints []TaskPrint `json:"prints"`
+	// Issues are failed or stopped prints of the task not marked as seen.
+	Issues []TaskIssue `json:"issues"`
+	// Plan is the proposed split of the plates left over the printers (nil
+	// when nothing is left to start or no printer can take it).
+	Plan *Plan `json:"plan,omitempty"`
+	// Started: a plate was started; the colour rule is fixed from then on.
+	Started bool `json:"started"`
+}
+
+// TaskPrint is a print of a task on one printer now.
+type TaskPrint struct {
+	PrinterID string `json:"printer_id"`
+	Label     string `json:"label"`
+	Plate     int    `json:"plate"`
+	// State: sending (not started yet), printing, paused, on_bed (ended, the
+	// bed is not cleared yet).
+	State string `json:"state"`
+	// Result of a print on the bed: finished, failed, canceled.
+	Result string `json:"result,omitempty"`
+	// Error is what is wrong with the printer while it prints the task.
+	Error string `json:"error,omitempty"`
+}
+
+// TaskIssue is a failed or stopped print of a task.
+type TaskIssue struct {
+	store.TaskJob
+	Label string `json:"label"`
+}
+
+// Overview is the queue.
+type Overview struct {
+	Tasks []TaskView `json:"tasks"`
+}
+
+// taskState is a task while the overview is made.
+type taskState struct {
+	view    *TaskView
+	project *store.Project
+	models  []modelFile
+	allowed map[string]bool
+	left    map[int]int
+}
+
+// TaskName is the name shown for a task: its own, or the product and variant.
+func TaskName(t store.Task, p *store.Project) string {
+	if t.Name != "" {
+		return t.Name
+	}
+	n := p.Code + " " + p.Name
+	if t.Variant != "" {
+		n += " / " + t.Variant
+	}
+	return n
+}
+
+// Overview lists the tasks in queue order, each with the printers it may go
+// to: free ones checked for every plate still to start, so a person can
+// choose where to print it.
+func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
+	tasks, err := q.store.ListTasks(ctx, 20)
+	if err != nil {
+		return nil, err
+	}
+	printing, err := q.printing(ctx)
+	if err != nil {
+		return nil, err
+	}
+	printers := q.hub.Snapshot()
+	sort.Slice(printers, func(i, j int) bool { return lessLabel(printers[i].Label, printers[j].Label) })
+	prints, issues := q.taskPrints(ctx, printers)
+	paces, err := q.store.PrinterPaces(ctx)
+	if err != nil {
+		q.log.Warn("printer paces", "err", err)
+	}
+	now := time.Now()
+	planned := map[string]time.Time{} // printer -> busy with the plans of the tasks before
+	out := &Overview{Tasks: []TaskView{}}
+	for _, t := range tasks {
+		s, err := q.taskState(ctx, t, printing[t.ID])
+		if err != nil {
+			q.log.Warn("queue task", "task", t.ID, "err", err)
+			continue
+		}
+		if t.Status != store.TaskDone {
+			s.view.Printers = q.candidates(s, printers)
+			q.planTask(s, printers, paces, planned, now)
+			s.view.Prints = append(s.view.Prints, prints[t.ID]...)
+			s.view.Issues = append(s.view.Issues, issues[t.ID]...)
+		}
+		out.Tasks = append(out.Tasks, *s.view)
+	}
+	return out, nil
+}
+
+// taskPrints finds, per task, its prints on the printers now (sent, printing,
+// on the bed) and its failed prints not marked as seen.
+func (q *Queue) taskPrints(ctx context.Context, printers []printer.Status) (map[int64][]TaskPrint, map[int64][]TaskIssue) {
+	prints := map[int64][]TaskPrint{}
+	issues := map[int64][]TaskIssue{}
+	byID := map[string]printer.Status{}
+	var bedJobs []int64
+	for _, st := range printers {
+		byID[st.ID] = st
+		if st.BedJob != nil {
+			bedJobs = append(bedJobs, st.BedJob.JobID)
+		}
+	}
+	busy := map[string]bool{}
+	if open, err := q.store.OpenTaskJobs(ctx); err == nil {
+		for _, j := range open {
+			st, ok := byID[j.PrinterID]
+			if !ok {
+				continue
+			}
+			busy[j.PrinterID] = true
+			p := TaskPrint{PrinterID: j.PrinterID, Label: st.Label, Plate: j.Plate, State: "printing", Error: printError(st)}
+			if st.State == printer.StatePaused {
+				p.State = "paused"
+			}
+			prints[j.TaskID] = append(prints[j.TaskID], p)
+		}
+	} else {
+		q.log.Warn("queue prints", "err", err)
+	}
+	q.mu.Lock()
+	for _, p := range q.pending {
+		if !busy[p.printerID] {
+			prints[p.task] = append(prints[p.task], TaskPrint{PrinterID: p.printerID, Label: byID[p.printerID].Label,
+				Plate: p.plate, State: "sending"})
+		}
+	}
+	q.mu.Unlock()
+	if bed, err := q.store.TaskJobsByID(ctx, bedJobs); err == nil {
+		for _, j := range bed {
+			st := byID[j.PrinterID]
+			if st.BedJob == nil || st.BedJob.JobID != j.JobID {
+				continue
+			}
+			prints[j.TaskID] = append(prints[j.TaskID], TaskPrint{PrinterID: j.PrinterID, Label: st.Label, Plate: j.Plate,
+				State: "on_bed", Result: st.BedJob.Result})
+		}
+	}
+	if all, err := q.store.TaskIssues(ctx); err == nil {
+		for id, list := range all {
+			for _, j := range list {
+				issues[id] = append(issues[id], TaskIssue{TaskJob: j, Label: byID[j.PrinterID].Label})
+			}
+		}
+	}
+	for _, list := range prints {
+		sort.Slice(list, func(i, j int) bool { return lessLabel(list[i].Label, list[j].Label) })
+	}
+	return prints, issues
+}
+
+// printError is what is wrong with a printer now ("" when nothing serious).
+func printError(st printer.Status) string {
+	if !st.Online {
+		return "the printer is offline"
+	}
+	if st.PrintError != "" && st.PrintErrorLevel == "critical" {
+		return orCode(st.PrintErrorText, st.PrintError)
+	}
+	for _, e := range st.Errors {
+		if e.Level == "critical" {
+			return orCode(e.Text, e.Code)
+		}
+	}
+	if st.State == printer.StatePaused && st.Stage != "" && strings.HasPrefix(st.Stage, "Paused:") {
+		return st.Stage
+	}
+	return ""
+}
+
+func orCode(text, code string) string {
+	if text == "" {
+		return "error " + code
+	}
+	return text
+}
+
+// sentTo tells whether the queue sent a print to the printer that it has not
+// started yet.
+func (q *Queue) sentTo(printerID string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, p := range q.pending {
+		if p.printerID == printerID && (p.waiting != "" || time.Since(p.at) < pendingFor) {
+			return true
+		}
+	}
+	return false
+}
+
+// SeenIssues marks the failed prints of a task so far as seen.
+func (q *Queue) SeenIssues(ctx context.Context, id int64) error {
+	return q.store.SetTaskIssuesSeen(ctx, id, time.Now())
+}
+
+// lessLabel sorts printer labels by number when they are numbers.
+func lessLabel(a, b string) bool {
+	if len(a) != len(b) {
+		return len(a) < len(b)
+	}
+	return a < b
+}
+
+// freeReason tells why a printer cannot take a print now ("" = it can).
+func freeReason(st printer.Status) string {
+	switch {
+	case !st.Online:
+		return "offline"
+	case st.State == printer.StatePrinting || st.State == printer.StatePaused || st.State == printer.StatePreparing ||
+		st.State == printer.StateCalibrating:
+		if st.Job != "" {
+			return fmt.Sprintf("%s %s", st.State, st.Job)
+		}
+		return string(st.State)
+	case st.BedJob != nil:
+		return "the last print is still on the bed"
+	}
+	return ""
+}
+
+func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]int) (*taskState, error) {
+	p, err := q.store.GetProject(ctx, t.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	files, err := q.files(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	s := &taskState{project: p, models: variantModels(files, t.Variant, q.projects), allowed: map[string]bool{},
+		left: map[int]int{}}
+	targets, err := q.projects.Targets(ctx, p, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, tg := range targets {
+		s.allowed[tg.PrinterID] = true
+	}
+	v := &TaskView{Task: t, Plates: []PlateView{}, ProjectCode: p.Code, ProjectName: p.Name, Models: []string{},
+		Filaments: []projects.Filament{}, Printers: []Candidate{}, Prints: []TaskPrint{}, Issues: []TaskIssue{}}
+	v.Name = TaskName(t, p)
+	if v.Started, err = q.started(ctx, t, printing); err != nil {
+		return nil, err
+	}
+	all := make([]store.ProjectFile, len(files))
+	for i, f := range files {
+		all[i] = f.ProjectFile
+	}
+	if v.Cover = projects.CoverOf(*p, all, t.Variant); v.Cover != 0 {
+		for _, f := range all {
+			if f.ID == v.Cover {
+				v.CoverTime = f.ModTime.Format(time.RFC3339)
+			}
+		}
+	}
+	for _, mf := range s.models {
+		if mf.problem == "" {
+			v.Models = append(v.Models, mf.model)
+		}
+	}
+	if len(s.models) > 0 {
+		meta := metaOf(s.models[0].file)
+		v.Filaments = append(v.Filaments, meta.Filaments...)
+	} else {
+		v.Problem = "the variant has no slicer project for a printer any more"
+	}
+	for _, tp := range t.Plates {
+		pv := PlateView{TaskPlate: tp, Printing: printing[tp.Plate], Models: []string{}}
+		pv.Left = max(0, tp.Copies-tp.Done-pv.Printing)
+		for _, mf := range s.models {
+			if mf.problem != "" {
+				continue
+			}
+			for _, pl := range mf.plates {
+				if pl.Index != tp.Plate {
+					continue
+				}
+				pv.Models = append(pv.Models, mf.model)
+				if pv.Name == "" {
+					pv.Name = pl.Name
+				}
+				if pv.Pieces == 0 {
+					pv.Pieces, pv.TimeS, pv.WeightG = pl.Pieces, pl.TimeS, pl.WeightG
+				}
+				if len(pv.Grams) == 0 {
+					pv.Grams = pl.Grams // of the first model sliced
+				}
+			}
+		}
+		s.left[tp.Plate] = pv.Left
+		v.Plates = append(v.Plates, pv)
+	}
+	s.view = v
+	return s, nil
+}
+
+// candidates lists the printers a task may go to: ready ones first, then the
+// other free ones, then the busy ones.
+func (q *Queue) candidates(s *taskState, printers []printer.Status) []Candidate {
+	out := []Candidate{}
+	for _, st := range printers {
+		if !s.allowed[st.ID] {
+			continue
+		}
+		model := groups.ModelOf(st)
+		mf, ok := fileFor(s.models, model)
+		if !ok {
+			continue
+		}
+		c := Candidate{PrinterID: st.ID, Label: st.Label, Name: st.Name, Model: model, State: string(st.State),
+			Reason: freeReason(st), Plates: []PlateCheck{}, Switched: mf.switched}
+		if mf.switched {
+			c.From = projects.PrinterModel(mf.file.ProjectFile)
+		}
+		if !st.Online {
+			c.State = "offline"
+		}
+		if mf.problem != "" {
+			c.Reason, c.CannotPrint = mf.problem, true
+		}
+		if c.Reason == "" && q.sentTo(st.ID) {
+			c.Reason = "a print was just sent to it"
+		}
+		c.Free = c.Reason == ""
+		if c.Free && s.view.Status == store.TaskActive {
+			for _, pl := range mf.plates {
+				if s.left[pl.Index] <= 0 {
+					continue
+				}
+				r, err := q.sender.Check(mf.file.ProjectFile, st.ID, pl.Index, launch.Options{Colors: s.view.Colors, Fixed: s.view.ColorSet})
+				if err != nil {
+					continue
+				}
+				c.Plates = append(c.Plates, PlateCheck{Plate: pl.Index, Check: r})
+				c.Ready = c.Ready || r.OK
+			}
+		}
+		out = append(out, c)
+	}
+	rank := func(c Candidate) int {
+		switch {
+		case c.Ready:
+			return 0
+		case c.Free:
+			return 1
+		case c.State != "offline":
+			return 2
+		}
+		return 3
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out
+}
+
+// Start sends a plate of a task to a printer and starts it, without a
+// confirmation. slots are the slots a person chose for the filaments (colour
+// rule "manual").
+func (q *Queue) Start(ctx context.Context, printerID string, taskID int64, plate int, timelapse bool,
+	slots map[int]printer.TrayRef) (launch.Result, error) {
+	pr, r, err := q.Prepare(ctx, printerID, taskID, plate, timelapse, slots)
+	if err != nil {
+		return r, err
+	}
+	return q.Confirm(ctx, pr.ID)
+}
+
+// Prepare slices a plate of a task for a printer and draws it: the print waits
+// for a person to confirm it (Confirm) or not (Cancel). Meanwhile the copy
+// stays reserved for that printer.
+func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, plate int, timelapse bool,
+	slots map[int]printer.TrayRef) (*launch.Prepared, launch.Result, error) {
+	q.startMu.Lock()
+	reserved := false
+	defer func() {
+		if !reserved {
+			q.startMu.Unlock()
+		}
+	}()
+	t, err := q.store.GetTask(ctx, taskID)
+	if err != nil {
+		return nil, launch.Result{}, err
+	}
+	if t.Status != store.TaskActive {
+		return nil, launch.Result{}, ErrNotActive
+	}
+	st, ok := q.hub.Get(printerID)
+	if !ok {
+		return nil, launch.Result{}, fmt.Errorf("printer %s not found", printerID)
+	}
+	printing, err := q.printing(ctx)
+	if err != nil {
+		return nil, launch.Result{}, err
+	}
+	s, err := q.taskState(ctx, *t, printing[t.ID])
+	if err != nil {
+		return nil, launch.Result{}, err
+	}
+	if !s.allowed[printerID] {
+		return nil, launch.Result{}, ErrNotAllowed
+	}
+	mf, ok := fileFor(s.models, groups.ModelOf(st))
+	if !ok {
+		return nil, launch.Result{}, ErrNoFiles
+	}
+	if mf.problem != "" {
+		return nil, launch.Result{}, fmt.Errorf("%w: %s", ErrCannotSwitch, mf.problem)
+	}
+	f := mf.file
+	left, known := s.left[plate]
+	if !known {
+		return nil, launch.Result{}, ErrNoPlate
+	}
+	if left <= 0 {
+		return nil, launch.Result{}, ErrNothing
+	}
+	if q.sentTo(printerID) {
+		return nil, launch.Result{}, ErrPrinterTaken
+	}
+	opt := launch.Options{Timelapse: timelapse, Colors: t.Colors, Slots: slots, TaskID: taskID, Fixed: t.ColorSet}
+	// Under the rules "same" and "one" the colours of this print are fixed for
+	// the task now, before the long send: a plate started on another printer
+	// meanwhile must take them too. They are let go again when the send fails.
+	var fixedNow []int
+	if t.Colors == store.ColorsSame || t.Colors == store.ColorsOne {
+		if opt.Fixed, fixedNow, err = q.fixColors(ctx, t, f.ProjectFile, printerID, plate, opt); err != nil {
+			return nil, launch.Result{}, err
+		}
+	}
+	wasStarted := taskStarted(*t, printing[t.ID])
+	// Reserve the copy before the long send, so no one else gets it.
+	mine := pending{printerID: printerID, task: taskID, plate: plate, at: time.Now()}
+	q.mu.Lock()
+	q.pending = append(q.pending, mine)
+	q.mu.Unlock()
+	reserved = true
+	q.startMu.Unlock()
+
+	// Taken back when the print is not sent (failed, discarded, not confirmed).
+	undo := func() {
+		if len(fixedNow) > 0 {
+			if e := q.store.UnfixTaskColors(context.Background(), taskID, fixedNow); e != nil {
+				q.log.Warn("task colours", "task", taskID, "err", e)
+			}
+		}
+		q.mu.Lock()
+		for i, p := range q.pending {
+			if p.printerID == mine.printerID && p.task == mine.task && p.plate == mine.plate && p.at.Equal(mine.at) {
+				q.pending = append(q.pending[:i], q.pending[i+1:]...)
+				break
+			}
+		}
+		q.mu.Unlock()
+	}
+
+	q.log.Info("queue prepare", "task", taskID, "plate", plate, "printer", printerID, "file", f.Path)
+	var id string
+	pr, r, err := q.sender.Prepare(ctx, s.project, f.ProjectFile, printerID, plate, opt, func() {
+		undo()
+		q.mu.Lock()
+		delete(q.waiting, id)
+		q.mu.Unlock()
+	})
+	if err != nil {
+		undo()
+		return nil, r, err
+	}
+	id = pr.ID
+	q.mu.Lock()
+	for i, p := range q.pending {
+		if p.printerID == mine.printerID && p.task == mine.task && p.plate == mine.plate && p.at.Equal(mine.at) {
+			q.pending[i].waiting = pr.ID
+		}
+	}
+	q.waiting[pr.ID] = waitingPrint{task: taskID, wasStarted: wasStarted, undo: undo, mine: mine}
+	q.mu.Unlock()
+	return pr, r, nil
+}
+
+// waitingPrint is a prepared print of the queue waiting for confirmation.
+type waitingPrint struct {
+	task       int64
+	wasStarted bool
+	undo       func()
+	mine       pending
+}
+
+// Confirm sends a prepared print to its printer and starts it.
+func (q *Queue) Confirm(ctx context.Context, id string) (launch.Result, error) {
+	q.mu.Lock()
+	w, ok := q.waiting[id]
+	delete(q.waiting, id)
+	if ok { // counts as sent from now: the printer has pendingFor to start it
+		for i, p := range q.pending {
+			if p.waiting == id {
+				q.pending[i].waiting, q.pending[i].at = "", time.Now()
+				w.mine = q.pending[i]
+			}
+		}
+	}
+	q.mu.Unlock()
+	if !ok {
+		return launch.Result{}, launch.ErrNoPrepared
+	}
+	q.log.Info("queue start", "task", w.task, "prepared", id)
+	r, err := q.sender.Commit(ctx, id)
+	if err != nil && !errors.Is(err, printer.ErrNoAck) {
+		w.undo()
+		q.mu.Lock()
+		for i, p := range q.pending {
+			if p == w.mine {
+				q.pending = append(q.pending[:i], q.pending[i+1:]...)
+				break
+			}
+		}
+		q.mu.Unlock()
+	}
+	if (err == nil || errors.Is(err, printer.ErrNoAck)) && !w.wasStarted {
+		q.raiseStarted(ctx, w.task)
+	}
+	return r, err
+}
+
+// Cancel drops a prepared print: nothing is sent, the copy is free again.
+func (q *Queue) Cancel(id string) bool { return q.sender.Discard(id) }
+
+// fixColors fixes for a task under the rule "same" or "one" the colours a print would
+// use for filaments that have none yet. It returns the fixed colours and the
+// filaments fixed by this print. A check that fails fixes nothing (the send
+// fails the same way).
+func (q *Queue) fixColors(ctx context.Context, t *store.Task, f store.ProjectFile, printerID string, plate int,
+	opt launch.Options) (map[int]store.TaskColor, []int, error) {
+	r, err := q.sender.Check(f, printerID, plate, opt)
+	if err != nil || !r.OK {
+		return t.ColorSet, nil, nil
+	}
+	add := map[int]store.TaskColor{}
+	for _, fm := range r.Filaments {
+		if _, ok := t.ColorSet[fm.Slot]; ok || fm.Tray == nil || fm.Match == "none" || fm.TrayColor == "" {
+			continue
+		}
+		add[fm.Slot] = store.TaskColor{Type: fm.TrayType, Color: fm.TrayColor}
+	}
+	if len(add) == 0 {
+		return t.ColorSet, nil, nil
+	}
+	set, err := q.store.FixTaskColors(ctx, t.ID, add)
+	if err != nil {
+		return nil, nil, err
+	}
+	var now []int
+	for n := range add {
+		now = append(now, n)
+	}
+	sort.Ints(now)
+	q.log.Info("task colours fixed", "task", t.ID, "printer", printerID, "plate", plate, "colors", add)
+	return set, now, nil
+}
+
+// started tells whether a plate of the task was ever started: a print of it
+// recorded (any outcome), being sent or printing, a plate counted done, or
+// colours fixed by a start.
+// printing is the task's plates being sent or printing (from q.printing).
+func (q *Queue) started(ctx context.Context, t store.Task, printing map[int]int) (bool, error) {
+	if len(t.ColorSet) > 0 {
+		return true, nil
+	}
+	if taskStarted(t, printing) {
+		return true, nil
+	}
+	return q.store.TaskHasJob(ctx, t.ID)
+}
+
+// taskStarted tells whether a task has a plate printed or printing.
+func taskStarted(t store.Task, printing map[int]int) bool {
+	for _, n := range printing {
+		if n > 0 {
+			return true
+		}
+	}
+	for _, p := range t.Plates {
+		if p.Done > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// raiseStarted moves a task that has just been started for the first time up
+// the queue, right after the tasks already started: starting it is choosing
+// it before the ones still waiting.
+func (q *Queue) raiseStarted(ctx context.Context, taskID int64) {
+	list, err := q.store.ListTasks(ctx, 0)
+	if err != nil {
+		return
+	}
+	printing, err := q.printing(ctx)
+	if err != nil {
+		return
+	}
+	order, pos := startedOrder(list, printing, taskID)
+	if err := q.store.OrderTasks(ctx, order); err != nil {
+		q.log.Warn("queue order", "task", taskID, "err", err)
+		return
+	}
+	q.log.Info("queue: started task moved up", "task", taskID, "position", pos)
+}
+
+// startedOrder is the open tasks in the order the queue takes them once task
+// id is started: the started ones as they were, then id, then the rest as they
+// were. pos is id's new position (1-based).
+func startedOrder(list []store.Task, printing map[int64]map[int]int, id int64) ([]int64, int) {
+	var started, waiting []int64
+	for _, t := range list {
+		switch {
+		case t.Status == store.TaskDone || t.ID == id:
+		case taskStarted(t, printing[t.ID]):
+			started = append(started, t.ID)
+		default:
+			waiting = append(waiting, t.ID)
+		}
+	}
+	return append(append(started, id), waiting...), len(started) + 1
+}
+
+// Picture is the picture of a prepared print (nil when it no longer waits).
+func (q *Queue) Picture(id string) []byte { return q.sender.Picture(id) }

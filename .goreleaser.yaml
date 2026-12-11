@@ -1,0 +1,96 @@
+# GoReleaser configuration: builds every Farmchestra program from the tagged source.
+# Used only by GitHub Actions (.github/workflows/release.yml); see CONTRIBUTING.md.
+#
+# Windows programs are built here (job "build"), then signed and packed into the installer and the
+# portable zip on a Windows runner (job "windows"); the "release" job publishes those files next to the
+# Linux archives built here, with one SHA256SUMS.txt for all of them.
+# Executables are never packed or compressed (no UPX): packers trip antivirus programs.
+version: 2
+
+project_name: farmchestra
+
+# Own output folder: never dist/, which holds locally built programs (maybe running).
+dist: goreleaser-out
+
+builds:
+  - id: server-windows
+    main: ./cmd/farmchestra-server
+    binary: farmchestra-server
+    goos: [windows]
+    goarch: [amd64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    skip: '{{ if index .Env "SKIP_WINDOWS" }}true{{ else }}false{{ end }}'
+  - id: tray-windows
+    main: ./cmd/farmchestra
+    binary: farmchestra
+    goos: [windows]
+    goarch: [amd64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -H windowsgui -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    skip: '{{ if index .Env "SKIP_WINDOWS" }}true{{ else }}false{{ end }}'
+  - id: server-linux
+    main: ./cmd/farmchestra-server
+    binary: farmchestra-server
+    goos: [linux]
+    goarch: [amd64, arm64]
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    skip: '{{ if index .Env "SKIP_LINUX" }}true{{ else }}false{{ end }}'
+
+archives:
+  - id: linux
+    ids: [server-linux]
+    formats: [tar.gz]
+    name_template: "farmchestra-server-{{ .Version }}-linux-{{ .Arch }}"
+    wrap_in_directory: true
+    files:
+      - LICENSE
+      - README.md
+      - THIRD_PARTY_NOTICES.md
+      - CHANGELOG.md
+      - src: build/linux/farmchestra.service
+        dst: farmchestra.service
+      - src: internal/config/default.yaml
+        dst: config.example.yaml
+
+checksum:
+  name_template: SHA256SUMS.txt
+  algorithm: sha256
+  extra_files:
+    - glob: ./release-windows/*
+
+sboms:
+  - id: linux
+    artifacts: archive
+
+release:
+  github:
+    owner: kuzubov
+    name: farmchestra
+  draft: false
+  prerelease: auto
+  mode: replace
+  name_template: "Farmchestra {{ .Version }}"
+  header: |
+    Farmchestra {{ .Version }}: open-source manager for 3D printer farms. Fully offline after installation.
+
+    **Windows:** `Farmchestra-{{ .Version }}-setup.exe` (installer) or `Farmchestra-{{ .Version }}-windows-x64.zip` (portable).
+    **Linux:** `farmchestra-server-{{ .Version }}-linux-amd64.tar.gz` or `-arm64.tar.gz`.
+
+    Check a download against `SHA256SUMS.txt` and its build provenance:
+    https://kuzubov.github.io/farmchestra/verify.html
+  extra_files:
+    - glob: ./release-windows/*
+
+changelog:
+  disable: true
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-dev"

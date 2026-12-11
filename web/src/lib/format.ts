@@ -1,0 +1,202 @@
+import type { FarmEvent, HMSError, HMSRule, Level, Status, Tray } from './types';
+
+export function fmtMinutes(min: number | undefined | null): string {
+  if (min == null || min < 0) return '';
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+
+export function fmtBytes(n: number): string {
+  if (n < 0) return '?';
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
+}
+
+/** "5 min ago", "3 h ago", "2 d ago". */
+export function fmtAgo(t: string | number, now: number): string {
+  const ms = now - (typeof t === 'string' ? Date.parse(t) : t);
+  if (!isFinite(ms)) return '';
+  const min = Math.floor(ms / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `${h} h ago`;
+  return `${Math.floor(h / 24)} d ago`;
+}
+
+export const storageCategories: Record<string, string> = {
+  prints: 'Print files',
+  video: 'Camera recordings',
+  timelapse: 'Timelapse',
+  system: 'Printer system',
+  other: 'Other',
+};
+
+/** Storage problem worth showing on the card, or "". */
+export function storageProblem(p: Status): string {
+  switch (p.storage_state) {
+    case 'none':
+      return 'No storage card/drive';
+    case 'abnormal':
+      return 'Storage card/drive error';
+    case 'readonly':
+      return 'Storage is read-only';
+  }
+  const s = p.storage;
+  if (s && s.total > 0 && s.free >= 0 && s.free / s.total < 0.1) return `Storage almost full: ${fmtBytes(s.free)} free`;
+  return '';
+}
+
+export function fmtClock(d: Date): string {
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/** "1h 20m (14:35)" while printing or paused, otherwise "". */
+export function eta(p: Status, now: number): string {
+  if ((p.state !== 'printing' && p.state !== 'paused') || p.remaining_min < 0) return '';
+  const left = Math.max(0, p.remaining_min - (p._recv ? Math.floor((now - p._recv) / 60000) : 0));
+  return `${fmtMinutes(left)} (${fmtClock(new Date(now + left * 60000))})`;
+}
+
+export function temp(cur: number, target: number): string {
+  const c = Math.round(cur);
+  return target > 0 ? `${c}/${Math.round(target)}\u00b0` : `${c}\u00b0`;
+}
+
+export function displayName(p: Status): string {
+  return p.name || p.product_name || [p.brand, p.model].filter(Boolean).join(' ') || p.id;
+}
+
+export function isActive(p: Status): boolean {
+  return p.state === 'printing' || p.state === 'paused' || p.state === 'calibrating';
+}
+
+/**
+ * The state the farm shows: a finished or stopped print stays "bed" (take the
+ * print off) until the user confirms the bed is clear; then the printer is idle.
+ */
+export type FarmState = Status['state'] | 'bed';
+export function farmState(p: Status): FarmState {
+  if (!p.online) return 'offline';
+  const busy = p.state === 'printing' || p.state === 'paused' || p.state === 'preparing' || p.state === 'calibrating';
+  if (busy) return p.state;
+  if (p.bed_job) return 'bed';
+  if (p.state === 'finished' || p.state === 'failed') return 'idle';
+  return p.state;
+}
+
+export const farmStateLabel: Partial<Record<FarmState, string>> = {
+  bed: 'remove print',
+  idle: 'ready',
+};
+
+/** Shown job name: the printer's own calibration has a technical file name. */
+export function jobTitle(p: Status): string {
+  if (p.state === 'calibrating') return 'Calibration';
+  const plate = p.job_plate ? ` (${p.job_plate.plate}${p.job_plate.name ? `.${p.job_plate.name}` : ''})` : '';
+  return (p.job || 'Printing') + plate;
+}
+
+/** Level from the severity group of a code (mirrors hms.DefaultLevel on the server). */
+export function defaultLevel(code: string): Level {
+  const parts = code.split('_');
+  if (parts.length !== 4) return 'critical';
+  if (parts[2] === '0001') return 'critical'; // stops the print
+  if (parts[2] === '0002' || parts[2] === '0003') return 'warning'; // to do after the print
+  return 'info';
+}
+
+/** Level of an error event under the current rules; '' for other events. */
+export function eventLevel(e: FarmEvent, rules: Record<string, HMSRule>): Level | '' {
+  const code = e.data?.code;
+  if (typeof code !== 'string') return '';
+  if (e.kind !== 'hms_error' && e.kind !== 'hms_cleared' && e.kind !== 'print_error') return '';
+  return rules[code]?.level ?? defaultLevel(code);
+}
+
+/** All error codes of a printer (print error first), with levels; includes ignored ones. */
+export function allErrors(p: Status): HMSError[] {
+  const out: HMSError[] = [];
+  if (p.print_error) {
+    out.push({
+      code: p.print_error,
+      text: p.print_error_text ? `Print error: ${p.print_error_text}` : '',
+      level: p.print_error_level || 'critical',
+    });
+  }
+  for (const e of p.errors ?? []) out.push(e);
+  return out;
+}
+
+/** Errors worth showing: everything except codes the farm marked as ignored. */
+export function visibleErrors(p: Status): HMSError[] {
+  return allErrors(p).filter((e) => e.level !== 'ignore');
+}
+
+/** True when the printer has a critical or warning level error. */
+export function hasError(p: Status): boolean {
+  return visibleErrors(p).some((e) => e.level === 'critical' || e.level === 'warning');
+}
+
+/** A slot holding filament the printer cannot name, or a changed spool nobody named yet. */
+export function trayUnsure(t: Tray): boolean {
+  return (t.empty && t.active) || !!t.unidentified || !!t.unverified;
+}
+
+/** Slot name as printed on the unit: A1..D4 on a Bambu AMS, 1A..4D on a Creality CFS, "Ext" for external spools. */
+export function slotName(p: Status, t: { unit: number; slot: number; extruder?: number }): string {
+  if (t.unit < 0) {
+    const ex = p.extruders?.find((e) => e.id === t.extruder);
+    return ex?.label ? `Ext ${ex.label}` : 'Ext';
+  }
+  const idx = Math.max(0, p.ams.findIndex((u) => u.id === t.unit));
+  return p.brand === 'creality'
+    ? `${idx + 1}${String.fromCharCode(65 + t.slot)}`
+    : `${String.fromCharCode(65 + idx)}${t.slot + 1}`;
+}
+
+/** The slots a spool is linked with (the printer goes on with the next when one runs out); '' when not linked. */
+export function linkText(p: Status, t: Tray): string {
+  if (!t.linked) return '';
+  const others = (p.trays ?? []).filter((o) => o.linked === t.linked && o !== t).map((o) => slotName(p, o));
+  return `Linked ${t.linked} with ${others.join(', ')}: when one runs out the printer goes on with the next`;
+}
+
+export function trayTitle(p: Status, t: Tray): string {
+  const name = slotName(p, t);
+  if (t.empty && t.active) return `${name}: loaded, filament type not set`;
+  if (t.empty) return `${name}: empty`;
+  if (t.unidentified) return `${name}: filament in, but the printer does not know what it is`;
+  return [
+    `${name}: ${t.brand || t.type} #${t.color}${t.rfid ? ' (RFID)' : ''}`,
+    t.unverified ? 'Spool changed, not confirmed: the printer may show the old spool' : '',
+    linkText(p, t),
+    t.remain_g >= 0 ? `Left: ~${t.remain_g} g of ${t.weight_g} g` : '',
+    t.profile_id ? `Profile: ${t.profile_id}${t.product_id ? ' / ' + t.product_id : ''}` : '',
+    t.nozzle_min ? `Nozzle: ${t.nozzle_min}-${t.nozzle_max}\u00b0` : '',
+    t.spool_uuid ? `Spool: ${t.spool_uuid}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export const stateOrder = [
+  'printing',
+  'calibrating',
+  'bed',
+  'paused',
+  'preparing',
+  'failed',
+  'finished',
+  'idle',
+  'offline',
+  'unknown',
+] as const;

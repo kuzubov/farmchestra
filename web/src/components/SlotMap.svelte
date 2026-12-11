@@ -1,0 +1,203 @@
+<script lang="ts">
+  // Every slot of a printer drawn big (for a phone at the printer): what each
+  // slot holds, and the slot a person has to put a spool in.
+  import Icon from './Icon.svelte';
+  import { linkText, slotName } from '../lib/format';
+  import type { Status, Tray } from '../lib/types';
+
+  let {
+    p,
+    target,
+    want,
+    onpick,
+    marks = {},
+    paint = {},
+  }: {
+    p: Status;
+    target?: { unit: number; slot: number; ext_id?: number };
+    want?: { name: string; color?: string };
+    // onpick makes the slots buttons: a person picks one.
+    onpick?: (t: Tray) => void;
+    // marks: a short note under a slot, by "unit:slot".
+    marks?: Record<string, string>;
+    // paint: the colour (#RRGGBB) a slot is drawn in instead of its own, by "unit:slot".
+    paint?: Record<string, string>;
+  } = $props();
+
+  type Unit = { key: string; name: string; trays: Tray[] };
+  const units = $derived.by((): Unit[] => {
+    const out: Unit[] = p.ams.map((u, i) => ({
+      key: `u${u.id}`,
+      name: p.brand === 'creality' ? `CFS ${i + 1}` : `AMS ${String.fromCharCode(65 + i)}`,
+      trays: p.trays.filter((t) => t.unit === u.id).sort((a, b) => a.slot - b.slot),
+    }));
+    const ext = p.trays.filter((t) => t.unit < 0);
+    if (ext.length) out.push({ key: 'ext', name: 'External spool', trays: ext });
+    return out;
+  });
+
+  const label = (t: Tray) => slotName(p, t);
+  const isTarget = (t: Tray) =>
+    !!target && t.unit === target.unit && t.slot === target.slot && (t.unit >= 0 || t.ext_id === target.ext_id);
+  // fresh: a spool is in, but the printer does not know it yet.
+  const fresh = (t: Tray) => !t.empty && (t.unidentified || t.unverified || t.reading);
+
+  function text(t: Tray): string {
+    if (t.empty) return 'empty';
+    if (t.reading) return 'reading...';
+    if (t.unidentified) return 'spool in';
+    return t.brand || t.type || '?';
+  }
+</script>
+
+<div class="map">
+  {#each units as u (u.key)}
+    <div class="unit">
+      <span class="uname">{u.name}</span>
+      <div class="row">
+        {#each u.trays as t (t.unit + ':' + t.slot + ':' + (t.ext_id ?? 0))}
+          {@const hit = isTarget(t)}
+          <svelte:element
+            this={onpick ? 'button' : 'div'}
+            class="slot"
+            class:hit
+            class:pick={!!onpick}
+            class:empty={t.empty}
+            onclick={onpick ? () => onpick(t) : undefined}
+            role={onpick ? 'button' : undefined}
+          >
+            <span class="name">{label(t)}</span>
+            {#if hit && want && (t.empty || !fresh(t))}
+              <!-- the spool to put in, until one is in -->
+              <span class="spool want" style:background={want.color ? '#' + want.color : undefined}></span>
+            {:else if paint[`${t.unit}:${t.slot}`]}
+              <span class="spool want" style:background={paint[`${t.unit}:${t.slot}`]}></span>
+            {:else}
+              <span
+                class="spool"
+                class:none={t.empty}
+                class:unknown={t.unidentified}
+                style:background={!t.empty && !t.unidentified && t.color ? '#' + t.color : undefined}
+              ></span>
+            {/if}
+            <span class="what">{text(t)}</span>
+            {#if t.linked}<span class="link" class:l2={t.linked % 2 === 0} title={linkText(p, t)}
+                ><Icon name="link" size={13} />{t.linked}</span
+              >{/if}
+            {#if hit && !onpick}<span class="here">{fresh(t) ? 'IN' : 'PUT HERE'}</span>{/if}
+            {#if marks[`${t.unit}:${t.slot}`]}<span class="mark">{marks[`${t.unit}:${t.slot}`]}</span>{/if}
+          </svelte:element>
+        {/each}
+      </div>
+    </div>
+  {/each}
+</div>
+
+<style>
+  .map {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .uname {
+    font-size: 14px;
+    color: var(--text-dim);
+    font-weight: 600;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 4px;
+  }
+  /* Linked spools (the printer switches to the next when one runs out): a chain badge with the group. */
+  .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    background: var(--accent);
+  }
+  .link.l2 {
+    background: #8e5bd8;
+  }
+  .slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 4px;
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel, rgba(255, 255, 255, 0.03));
+    min-width: 0;
+  }
+  button.slot {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .slot.pick.hit {
+    animation: none;
+  }
+  .mark {
+    font-size: 12px;
+    font-weight: 700;
+    color: #93c5fd;
+    text-align: center;
+  }
+  .slot.empty {
+    border-style: dashed;
+  }
+  .slot.hit {
+    border: 4px solid #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .name {
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .spool {
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    background: #444;
+  }
+  .spool.none {
+    background: transparent;
+    border-style: dashed;
+  }
+  .spool.unknown {
+    background: repeating-linear-gradient(45deg, #555, #555 6px, #777 6px, #777 12px);
+  }
+  .spool.want {
+    border: 3px dashed #fff;
+  }
+  .what {
+    font-size: 13px;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .here {
+    font-size: 13px;
+    font-weight: 800;
+    color: #f59e0b;
+    letter-spacing: 0.04em;
+  }
+  @keyframes pulse {
+    50% {
+      border-color: #fbbf24;
+      background: rgba(245, 158, 11, 0.25);
+    }
+  }
+</style>

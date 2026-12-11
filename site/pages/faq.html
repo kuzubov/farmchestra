@@ -1,0 +1,42 @@
+title: FAQ - Farmchestra
+<h1>Frequently asked questions</h1>
+
+<h3>Is it really free?</h3>
+<p>Yes. Farmchestra is free and open-source software (GNU AGPL v3.0). There is one version with every feature, no
+subscription, no paid tier, no printer limit and no account.</p>
+
+<h3>Does it need the internet or a cloud account?</h3>
+<p>No. After installation Farmchestra never connects to the internet; see <a href="privacy.html">Network use and
+privacy</a>. Bambu Lab printers are used in LAN mode with their access code; no Bambu account is involved.</p>
+
+<h3>Which printers work?</h3>
+<p>Bambu Lab printers in LAN mode (tested on H2S, H2D and A2L) and Klipper printers with Moonraker (tested on Creality
+K2 Plus). Other models with the same protocols are expected to work; please
+<a href="https://github.com/kuzubov/farmchestra/issues/new/choose">report</a> how yours does.</p>
+
+<h3>How many printers can it handle?</h3>
+<p>It is built for farms of any size, from a few printers up. Cameras are the heaviest part,
+and live views are limited so the server stays responsive.</p>
+
+<h3>Can I reach the farm from outside my workshop?</h3>
+<p>Use a VPN into your network. Do not open the farm page to the internet: it has no login, because it is meant for a
+trusted local network.</p>
+
+<h3>Why is the publisher "SignPath Foundation"?</h3>
+<p>The SignPath Foundation provides free code signing certificates to open-source projects and is the publisher named
+in the certificate. See the <a href="signing.html">code signing policy</a>.</p>
+
+<h3>Why are Bambu Lab error texts not included?</h3>
+<p>They are Bambu Lab's own text, not ours to ship. You import their public catalog once in Settings; until then each
+error shows its code and a link to Bambu's wiki.</p>
+
+<h3>Where is my data, and how do I back it up?</h3>
+<p>All of it is in one data folder (shown in Settings &gt; Data folder). Farmchestra makes daily copies of its database
+there; to be safe, back up the whole folder.</p>
+
+<h3>Is Farmchestra affiliated with Bambu Lab or Creality?</h3>
+<p>No. It is an independent project. Product names are used only to say which printers work with it.</p>
+
+<h3>How can I help?</h3>
+<p>Report bugs and printers, improve the documentation, or send code: see
+<a href="https://github.com/kuzubov/farmchestra/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</p>

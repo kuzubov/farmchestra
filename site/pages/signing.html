@@ -1,0 +1,31 @@
+title: Code signing policy - Farmchestra
+<h1>Code signing policy</h1>
+<p>Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by
+<a href="https://signpath.org">SignPath Foundation</a>.</p>
+
+<h2>What is signed</h2>
+<p>The Windows programs of each release (<code>farmchestra.exe</code>, <code>farmchestra-server.exe</code>) and the
+Windows installer (<code>Farmchestra-&lt;version&gt;-setup.exe</code>). Windows shows the publisher as
+<b>SignPath Foundation</b>, which holds the certificate for open-source projects.</p>
+<p>Only files built by GitHub Actions from the public source code in
+<a href="https://github.com/kuzubov/farmchestra">github.com/kuzubov/farmchestra</a> are signed. Nothing built on a
+personal computer is ever signed. The build steps are in the repository
+(<code>.github/workflows/release.yml</code>, <code>.goreleaser.yaml</code>) and every release carries a build provenance
+attestation that ties each file to the exact commit and workflow run.</p>
+
+<h2>Team roles</h2>
+<table>
+  <tr><th>Role</th><th>Who</th></tr>
+  <tr><td>Committers and reviewers</td><td><a href="https://github.com/kuzubov">kuzubov</a> (maintainer)</td></tr>
+  <tr><td>Approvers</td><td><a href="https://github.com/kuzubov">kuzubov</a> (maintainer)</td></tr>
+</table>
+<p>Changes from other contributors come as pull requests and are reviewed by the maintainer before they are merged.
+Every signing request is approved by hand. All team members use multi-factor authentication on GitHub and SignPath.</p>
+
+<h2>Privacy</h2>
+<p>This program will not transfer any information to other networked systems unless specifically requested by the
+user or the person installing or operating it. See <a href="privacy.html">Network use and privacy</a>.</p>
+
+<h2>Reporting</h2>
+<p>If you believe a signed Farmchestra file does something it should not, please
+<a href="https://github.com/kuzubov/farmchestra/security/advisories/new">report it privately</a>.</p>

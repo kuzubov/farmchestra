@@ -1,0 +1,50 @@
+title: Getting started with Farmchestra
+<h1>Getting started</h1>
+<p>After <a href="install.html">installing</a>, open the farm page: <a href="http://localhost:8080/">http://localhost:8080</a>
+on the server computer, or <code>http://farm.local</code> from any device in the same network (phones included).</p>
+
+<h2>1. Add your printers</h2>
+<p>Go to <b>Settings &gt; Add a printer</b> and press <b>Find printers</b>. Farmchestra looks for printers in your
+local network: it listens for the announcements Bambu Lab printers send, and checks the addresses of your own
+subnet for the printer ports (8883 for Bambu Lab, 7125 for Moonraker). Nothing outside your network is contacted.</p>
+<ul>
+  <li><b>Bambu Lab:</b> the printer must be in LAN mode. Type the <b>access code</b> shown on the printer's screen
+  (network settings). Farmchestra tries that code on every new Bambu Lab printer it found and adds each one that
+  accepts it, so you do not need to know which list entry is which printer on the shelf.</li>
+  <li><b>Klipper / Moonraker</b> (for example Creality K2 Plus): no code needed.</li>
+</ul>
+<p>Each new printer blinks its light three times (printers without a light move their bed a little) so you can put
+the right number sticker on it. Printers that later get another IP address from the router are found again
+automatically; no fixed addresses are needed.</p>
+
+<h2>2. Error texts for Bambu Lab printers</h2>
+<p>Bambu Lab printers report errors as codes. Their texts are Bambu's own catalog, which you import once: open
+<b>Settings &gt; Error code catalog</b>, open the address shown there on any computer with internet, save the page
+as a file and import the file. Until then errors show their code and a link to Bambu's wiki.</p>
+
+<h2>3. Slicers</h2>
+<p>To print from the queue, Farmchestra slices each plate for the printer it goes to, with the slicer installed on
+the server computer. Install <b>Bambu Studio</b> and/or <b>OrcaSlicer</b>, then choose in <b>Settings &gt; Slicers and
+presets</b> which slicer slices which printer model.</p>
+
+<h2>4. Projects and the queue</h2>
+<p>Add a project in <b>Projects</b>: a product with variants and the slicer project (3MF) for each. Put a task into
+the <b>Queue</b>: which plates, how many copies, which colours. The queue shows which free printers can print each
+plate; press <b>Start here</b>, check the picture of the sliced plate and confirm.</p>
+
+<h2>5. Watch the farm</h2>
+<ul>
+  <li><b>Operator page</b>: what needs hands now (stopped prints, plates to clear, spools to load).</li>
+  <li><b>Wall monitor</b>: <code>http://farm.local/monitor/</code> on a big screen in the workshop.</li>
+  <li><b>Manager</b>: purchases, filament stock, costs and reports.</li>
+</ul>
+
+<h2>Your data</h2>
+<p>Everything Farmchestra knows is in one data folder (on Windows by default
+<code>%LOCALAPPDATA%\Farmchestra\data</code>): the database, projects, photos, videos, logs and daily database backups.
+Move it to another disk in <b>Settings &gt; Data folder</b>. Back it up like any other important folder.</p>
+
+<h2>Safety on the network</h2>
+<p>The farm page has no login: anyone who can reach it in your network can operate the farm. Keep it in a trusted
+network and <b>never expose it to the internet</b> (no port forwarding). To check the farm from outside, use a VPN
+into your network.</p>

@@ -1,0 +1,63 @@
+# Checks every push and pull request: formatting, vet, tests (Linux and Windows), web page types,
+# the "never online" test, third-party notices and the ASCII-only rule.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Web page
+        working-directory: web
+        run: npm ci && npm run check && npm run build
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "not formatted:"; echo "$out"; exit 1; fi
+      - name: go vet
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+      - name: go test
+        run: go test ./...
+      - name: Third-party notices are up to date
+        run: python3 build/third_party.py --check
+      - name: English and ASCII only
+        run: |
+          bad="$(LC_ALL=C grep -rlI '[^[:print:][:space:]]' --exclude-dir=node_modules --exclude-dir=dist \
+            cmd internal web/src build docs site .github *.md *.yaml *.ps1 2>/dev/null || true)"
+          if [ -n "$bad" ]; then echo "non-ASCII text in:"; echo "$bad"; exit 1; fi
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: go test
+        run: go test ./...
+      - name: Build the Windows programs
+        run: |
+          go build -o farmchestra-server.exe ./cmd/farmchestra-server
+          go build -ldflags "-H windowsgui" -o farmchestra.exe ./cmd/farmchestra

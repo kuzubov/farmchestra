@@ -1,0 +1,475 @@
+<script lang="ts">
+  // Cost price: what the prints of a period cost - filament by the purchase prices, electricity by
+  // the print hours - by project, variant and print. Failed prints count into the project (waste).
+  import { onMount } from 'svelte';
+  import { costReport, saveCostSettings } from '../../lib/api';
+  import type { CostPrint, CostReport, CostSettings, CostSum } from '../../lib/api';
+  import { toast } from '../../lib/toasts.svelte';
+  import PowerMeter from './PowerMeter.svelte';
+
+  type Period = 'month' | 'last_month' | '30' | 'all';
+  const periods: { id: Period; label: string }[] = [
+    { id: 'month', label: 'This month' },
+    { id: 'last_month', label: 'Last month' },
+    { id: '30', label: 'Last 30 days' },
+    { id: 'all', label: 'All time' },
+  ];
+  let period = $state<Period>((localStorage.getItem('reports.cost.period') as Period) || 'all');
+  let report = $state<CostReport | null>(null);
+  let loading = $state(false);
+  let open = $state<Record<string, boolean>>({}); // expanded projects ("p<id>") and variants ("p<id>/<name>")
+  let showPrices = $state(false);
+  let showPower = $state(false);
+  let form = $state<CostSettings | null>(null);
+  let saving = $state(false);
+
+  function iso(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function range(p: Period): [string, string] {
+    const now = new Date();
+    switch (p) {
+      case 'month':
+        return [iso(new Date(now.getFullYear(), now.getMonth(), 1)), ''];
+      case 'last_month':
+        return [iso(new Date(now.getFullYear(), now.getMonth() - 1, 1)), iso(new Date(now.getFullYear(), now.getMonth(), 0))];
+      case '30':
+        return [iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29)), ''];
+      default:
+        return ['', ''];
+    }
+  }
+
+  async function load() {
+    loading = true;
+    localStorage.setItem('reports.cost.period', period);
+    try {
+      const [from, to] = range(period);
+      report = await costReport(from, to);
+      if (!form) form = structuredClone($state.snapshot(report.settings));
+    } catch (err) {
+      toast('error', (err as Error).message, 7000);
+    } finally {
+      loading = false;
+    }
+  }
+  onMount(() => void load());
+
+  async function save() {
+    if (!form) return;
+    saving = true;
+    try {
+      form = await saveCostSettings({ currency: form.currency, filament_kg: Number(form.filament_kg) });
+      toast('ok', 'Prices saved');
+      await load();
+    } catch (err) {
+      toast('error', (err as Error).message, 7000);
+    } finally {
+      saving = false;
+    }
+  }
+
+  const cur = $derived(report?.settings.currency ?? '');
+  function money(v: number): string {
+    return `${v.toFixed(2)} ${cur}`;
+  }
+  function kg(g: number): string {
+    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
+  }
+  function hours(h: number): string {
+    return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
+  }
+  function outcome(s: CostSum): string {
+    return s.failed ? `${s.good} good, ${s.failed} not` : `${s.good} good`;
+  }
+  function result(p: CostPrint): string {
+    if (p.result === 'finished') return p.rejected ? 'found bad' : 'good';
+    if (p.result === 'canceled') return 'stopped';
+    return p.result;
+  }
+  function when(t: string): string {
+    return new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  function toggle(key: string) {
+    open[key] = !open[key];
+  }
+  const photo = (id: number) => `/media/${id}`;
+</script>
+
+<div class="bar">
+  <h2>Cost price</h2>
+  <div class="seg no-print">
+    {#each periods as p (p.id)}
+      <button
+        class:on={period === p.id}
+        disabled={loading}
+        onclick={() => {
+          period = p.id;
+          void load();
+        }}>{p.label}</button
+      >
+    {/each}
+  </div>
+  <span class="grow"></span>
+  <button class="no-print" class:on-btn={showPower} onclick={() => (showPower = !showPower)}>Electricity</button>
+  <button class="no-print" onclick={() => (showPrices = !showPrices)}>{showPrices ? 'Hide prices' : 'Prices'}</button>
+  <button class="no-print" onclick={() => window.print()}>Save as PDF</button>
+</div>
+
+{#if showPower}
+  <PowerMeter onchange={() => void load()} />
+{/if}
+
+{#if showPrices && form && report}
+  <section class="panel prices no-print">
+    <h3>Prices used</h3>
+    <div class="form">
+      <label>Currency <input class="mono w-cur" bind:value={form.currency} maxlength="5" /></label>
+      <label title="For filament no purchase gives a price for; 0 = the average of all purchases">
+        Filament not bought, per kg <input class="mono w-num" type="number" step="0.5" min="0" bind:value={form.filament_kg} />
+      </label>
+    </div>
+    <p class="dim small">
+      Electricity ({money(report.settings.kwh_price)} per kWh) and printer power are set in <a href="#/settings/electricity">Settings &gt; Electricity</a>.
+      Filament prices come from Purchases: an item's own price, else the order's price shared by weight.
+    </p>
+    <button class="primary" disabled={saving} onclick={save}>{saving ? 'Saving...' : 'Save'}</button>
+    {#if report.prices.length}
+      <table class="plist">
+        <tbody>
+          {#each report.prices as fp (fp.material + fp.color)}
+            <tr>
+              <td><span class="swatch" style:background={fp.color}></span> {fp.material} {fp.color_name}</td>
+              <td class="num">{money(fp.per_kg)} / kg</td>
+              <td class="num dim">{kg(fp.bought_g)} bought</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {:else}
+      <p class="warn small">No purchase has a price yet: all filament is priced at the price above.</p>
+    {/if}
+  </section>
+{/if}
+
+{#if report}
+  {@const t = report.total}
+  <div class="tiles">
+    <div class="tile">
+      <div class="v">{money(t.total)}</div>
+      <div class="k">cost of {t.prints} prints</div>
+      <div class="s dim">{outcome(t)}</div>
+    </div>
+    <div class="tile">
+      <div class="v">{money(t.material)}</div>
+      <div class="k">filament</div>
+      <div class="s dim">{kg(t.grams)}</div>
+    </div>
+    <div class="tile">
+      <div class="v">{money(t.power)}</div>
+      <div class="k">electricity</div>
+      <div class="s dim">{t.kwh.toFixed(1)} kWh, {hours(t.hours)} printing</div>
+    </div>
+    <div class="tile">
+      <div class="v">{money(report.idle_cost)}</div>
+      <div class="k">electricity while idle</div>
+      <div class="s dim">{report.idle_kwh.toFixed(1)} kWh, {hours(report.idle_hours)} on and not printing</div>
+    </div>
+    <div class="tile">
+      <div class="v">{t.good ? money(t.per_good) : '-'}</div>
+      <div class="k">per good print</div>
+      <div class="s dim">
+        failed prints included{#if t.good && report.idle_cost > 0}; {money(report.per_good_with_idle)} with idle{/if}
+      </div>
+    </div>
+    <div class="tile" class:bad={t.waste > 0}>
+      <div class="v">{money(t.waste)}</div>
+      <div class="k">lost on failed prints</div>
+      <div class="s dim">{t.total ? Math.round((t.waste / t.total) * 100) : 0}% of the cost</div>
+    </div>
+  </div>
+  {#if t.guessed_g > 0}
+    <p class="note warn">
+      {kg(t.guessed_g)} of filament has no purchase price for its colour: priced by the material's average or the
+      default price (see Prices).
+    </p>
+  {/if}
+
+  <section class="panel">
+    {#if !report.projects.length}
+      <p class="dim">No prints ended in this period.</p>
+    {:else}
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>Project</th>
+            <th class="num">Prints</th>
+            <th class="num">Filament</th>
+            <th class="num">Hours</th>
+            <th class="num">Filament cost</th>
+            <th class="num">Electricity</th>
+            <th class="num">Total</th>
+            <th class="num">Per good print</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each report.projects as p (p.id)}
+            {@const pk = `p${p.id}`}
+            <tr class="proj" onclick={() => toggle(pk)}>
+              <td class="thumb">{#if p.photo_id}<img src={photo(p.photo_id)} alt="" loading="lazy" />{/if}</td>
+              <td>
+                <span class="caret">{#if open[pk]}&#9662;{:else}&#9656;{/if}</span>
+                {#if p.code}<span class="mono dim">{p.code}</span>{/if}
+                {#if p.name}{p.name}{:else}<span class="dim">(name not kept)</span>{/if}
+                {#if p.deleted}<span class="tag">deleted</span>{/if}
+              </td>
+              <td class="num">{p.sum.prints}{#if p.sum.failed}<span class="bad-txt"> ({p.sum.failed} not good)</span>{/if}</td>
+              <td class="num">{kg(p.sum.grams)}</td>
+              <td class="num">{hours(p.sum.hours)}</td>
+              <td class="num">{money(p.sum.material)}</td>
+              <td class="num">{money(p.sum.power)}</td>
+              <td class="num strong">{money(p.sum.total)}</td>
+              <td class="num">{p.sum.good ? money(p.sum.per_good) : '-'}</td>
+            </tr>
+            {#if open[pk]}
+              {#each p.variants as v (v.name)}
+                {@const vk = `${pk}/${v.name}`}
+                <tr class="var" onclick={() => toggle(vk)}>
+                  <td></td>
+                  <td><span class="caret">{#if open[vk]}&#9662;{:else}&#9656;{/if}</span> {v.name}</td>
+                  <td class="num">{v.sum.prints}{#if v.sum.failed}<span class="bad-txt"> ({v.sum.failed} not good)</span>{/if}</td>
+                  <td class="num">{kg(v.sum.grams)}</td>
+                  <td class="num">{hours(v.sum.hours)}</td>
+                  <td class="num">{money(v.sum.material)}</td>
+                  <td class="num">{money(v.sum.power)}</td>
+                  <td class="num">{money(v.sum.total)}</td>
+                  <td class="num">{v.sum.good ? money(v.sum.per_good) : '-'}</td>
+                </tr>
+                {#if open[vk]}
+                  {#each v.prints as pr (pr.job_id)}
+                    <tr class="print" class:failed={pr.good === 0}>
+                      <td class="thumb">
+                        {#if pr.photo_id}<a href={photo(pr.photo_id)} target="_blank" rel="noopener"><img src={photo(pr.photo_id)} alt="" loading="lazy" /></a>{/if}
+                      </td>
+                      <td>
+                        <div>{when(pr.end)} &middot; printer {pr.label} &middot; <span class:bad-txt={pr.good === 0}>{result(pr)}</span></div>
+                        <div class="fils">
+                          {#each pr.filaments as f, i (i)}
+                            <span class="fil" title={`${f.material}: ${f.per_kg.toFixed(2)} ${cur}/kg${f.guessed ? ' (assumed price)' : ''}`}>
+                              <span class="swatch" style:background={f.color}></span>
+                              {Math.round(f.grams)} g = {f.cost.toFixed(2)}{#if f.guessed}*{/if}
+                            </span>
+                          {/each}
+                        </div>
+                      </td>
+                      <td></td>
+                      <td class="num">{kg(pr.grams)}</td>
+                      <td class="num">{hours(pr.hours)}</td>
+                      <td class="num">{money(pr.material)}</td>
+                      <td class="num" title={pr.metered ? 'From a meter reading of this print' : 'Print hours x the printer\'s power'}>
+                        {money(pr.power)}{#if pr.metered}<span class="tag">metered</span>{/if}
+                      </td>
+                      <td class="num">{money(pr.total)}</td>
+                      <td></td>
+                    </tr>
+                  {/each}
+                {/if}
+              {/each}
+            {/if}
+          {/each}
+        </tbody>
+      </table>
+      <p class="note dim">
+        Filament is what the slicer planned for each print (a failed print counts the part printed), not weighed.
+        Electricity is the print hours times the printer's power (a metered print: the meter reading); the idle
+        electricity (printers on, not printing, while the farm saw them) belongs to no print and is shown apart. Tap a
+        project for its variants and prints.
+      </p>
+    {/if}
+  </section>
+{:else}
+  <p class="dim">Loading...</p>
+{/if}
+
+<style>
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .bar h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .grow {
+    flex: 1;
+  }
+  .seg {
+    display: flex;
+    gap: 2px;
+  }
+  .on-btn {
+    border-color: var(--accent);
+  }
+  .seg button.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .prices {
+    margin-bottom: var(--gap);
+  }
+  .form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-bottom: 8px;
+  }
+  .form label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .w-num {
+    width: 80px;
+  }
+  .w-cur {
+    width: 60px;
+  }
+  .plist {
+    width: auto;
+    margin-top: 10px;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: var(--gap);
+    margin-bottom: var(--gap);
+  }
+  .tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+  .tile .v {
+    font-size: 22px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .tile .k {
+    color: var(--text-dim);
+  }
+  .tile .s {
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  .tile.bad .v {
+    color: var(--danger);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th {
+    text-align: left;
+    font-weight: 500;
+    color: var(--text-dim);
+    font-size: 12px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .strong {
+    font-weight: 600;
+  }
+  tr.proj,
+  tr.var {
+    cursor: pointer;
+  }
+  tr.proj:hover td,
+  tr.var:hover td {
+    background: var(--surface-2);
+  }
+  tr.var td {
+    font-size: 13px;
+  }
+  tr.var td:nth-child(2) {
+    padding-left: 26px;
+  }
+  tr.print td {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  tr.print td:nth-child(2) {
+    padding-left: 44px;
+  }
+  .caret {
+    display: inline-block;
+    width: 14px;
+    color: var(--text-dim);
+  }
+  .thumb {
+    width: 64px;
+    padding: 3px 4px;
+  }
+  .thumb img {
+    display: block;
+    width: 60px;
+    height: 40px;
+    object-fit: cover;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  .tag {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    margin-left: 6px;
+  }
+  .bad-txt {
+    color: var(--danger);
+  }
+  .fils {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    margin-top: 2px;
+  }
+  .fil {
+    white-space: nowrap;
+  }
+  .swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    vertical-align: -2px;
+  }
+  .note {
+    font-size: 12px;
+    margin: 10px 0 0;
+  }
+  .small {
+    font-size: 12px;
+  }
+  .warn {
+    color: var(--warn);
+  }
+</style>

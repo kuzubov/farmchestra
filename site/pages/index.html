@@ -1,0 +1,49 @@
+title: Farmchestra - open-source manager for 3D printer farms
+<h1>Conduct your 3D printer farm.</h1>
+<p class="lead">Farmchestra is a free, open-source manager for 3D printer farms of any size and any mix of brands.
+One small server on a Windows or Linux computer watches every printer, keeps the print queue, slices and sends
+the next plate, tells the operator what needs hands, and keeps the numbers.</p>
+
+<div class="buttons">
+  <a class="button" href="install.html">Download and install</a>
+  <a class="button ghost" href="https://github.com/kuzubov/farmchestra">Source code on GitHub</a>
+</div>
+
+<div class="promise">
+  <p><strong>Fully offline.</strong> After installation Farmchestra never connects to the internet. It talks only
+  to the printers and programs on your local network. No account, no cloud, no telemetry, no update checks, no
+  subscription, nothing to sell. Your farm keeps working when the internet does not, and nothing about it leaves
+  your building. <a href="privacy.html">Every connection it makes</a> is documented, and an automatic test in the
+  source code fails if anyone adds an internet address.</p>
+</div>
+
+<h2>Printers</h2>
+<table>
+  <tr><th>Printers</th><th>Connection</th><th>Tested on</th></tr>
+  <tr><td>Bambu Lab, LAN mode with access code</td><td>MQTT, FTPS and camera on the local network</td><td>H2S, H2D, A2L</td></tr>
+  <tr><td>Klipper / Moonraker</td><td>Moonraker API on the local network</td><td>Creality K2 Plus with CFS</td></tr>
+</table>
+<p>Other Bambu Lab and Klipper printers speak the same protocols and are expected to work.
+<a href="https://github.com/kuzubov/farmchestra/issues/new/choose">Tell us</a> how yours does.</p>
+
+<h2>What it does</h2>
+<div class="grid">
+  <div class="card"><h3>Every printer at a glance</h3><p>State, smooth progress and end time, temperatures, AMS and CFS
+  spools, errors with meaning and level, cameras. On the desk and on a wall monitor.</p></div>
+  <div class="card"><h3>Operator page</h3><p>What needs hands now, most urgent first: stopped prints, plates to clear,
+  spools to load. Sound and blinking when a print stops.</p></div>
+  <div class="card"><h3>Projects and queue</h3><p>Products with variants and slicer projects; tasks of plates and copies;
+  colour rules; a plan over all printers with end times.</p></div>
+  <div class="card"><h3>Send with confidence</h3><p>Checks model, nozzle, filament and build plate, slices fresh for that
+  printer, shows a picture of what was sliced and waits for your OK.</p></div>
+  <div class="card"><h3>After the print</h3><p>Photo of the finished plate, print file removed from the printer, videos
+  collected, "print is bad" to reprint.</p></div>
+  <div class="card"><h3>The numbers</h3><p>Filament stock and purchases, cost per print, work by hour, month summary,
+  plates and nozzles with wear.</p></div>
+</div>
+<p><a href="features.html">All features</a></p>
+
+<h2>Free, and staying free</h2>
+<p>Farmchestra is licensed under the GNU Affero General Public License v3.0: you may use it on as many printers
+as you like, study it, change it and share it. There is one version with every feature. Anyone who improves it and
+offers it to others must share the improvements too.</p>

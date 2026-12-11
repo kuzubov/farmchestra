@@ -1,0 +1,243 @@
+# How Farmchestra works
+
+A technical tour of what the server does, for people who want the details. For installing and using
+Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github.io/farmchestra/).
+
+
+- Server in Go, single static program (Windows x64, Linux x64, Linux arm64); on Windows a tray program
+  starts and watches it.
+- SQLite storage (printers, events).
+- Bambu Lab LAN driver (verified on H2S, H2D, A2L): MQTT over TLS, merged delta reports, progress,
+  per-extruder temps and nozzles, AMS units (model, serial, humidity, which extruder they feed),
+  trays and external spools, HMS errors, firmware versions.
+- AMS slots follow the slot sensor (`tray_exist_bits`): filament sensed without a description is
+  "unidentified" (the printer's "?"), an emptied slot is empty even when the AMS keeps its old text.
+  Spools taken out and put in are events (`spool_removed`, `spool_inserted`, with the running job). A
+  spool without a tag put in is "unverified" until someone names it: the AMS gives back the slot's old
+  description and does not read tags of spools put in during a print. The farm can name a slot itself
+  (`ams_filament_setting` + `extrusion_cali_sel`, type and temperatures from Bambu Studio's presets).
+- Printer identity: only IP + access code are configured. The serial comes from SSDP announcements
+  (UDP 2021), MAC from the ARP cache; both are stored in SQLite. When a printer stops answering it is
+  found again via SSDP, then MAC in the ARP cache, then a subnet sweep + MQTT probe.
+- Smooth fractional progress (`internal/progress`): printers only report integer percent and whole
+  minutes left, which looks frozen on long prints. The server derives the total duration from
+  (percent, remaining), advances progress with the clock, never goes backwards and stays within
+  [percent, percent+1). Clients get `progress_exact` + `progress_rate` and animate every second.
+- Klipper / Moonraker driver (verified on Creality K2 Plus): live object subscription over the
+  Moonraker WebSocket, native fractional progress, estimated time left, Creality CFS units and slots,
+  external spool rack; found again after an IP change by its MAC (ARP cache, then port 7125 sweep).
+- Printers are managed in the web UI (Settings), stored in SQLite and started/stopped without a
+  restart. Network scan: Bambu SSDP announcements plus a sweep for open Bambu MQTT (8883) and
+  Moonraker (7125) ports. A Bambu access code typed for one printer is tried on every other new Bambu
+  printer when it does not fit, and every printer that accepts it is added (no need to know which
+  list entry is which printer on the shelf). A newly added printer shows itself: it blinks its light
+  3 times, or, without a light (A series), moves its bed 20 mm forward and back (never while
+  printing). "Identify" does the same on demand. Printers listed in an old config file are imported
+  once.
+- Only `host` (+ `access_code` for Bambu) is needed per printer. The server assigns a stable
+  internal id and a human-readable `label` (sticker number, auto 1, 2, 3... or free text such as
+  `R2-3-04`); a label can change when a printer moves, the id and history stay.
+- Simulated printer (`brand: mock`) for testing without hardware.
+- Events derived from state changes: online/offline, print started/paused/resumed/finished/failed, HMS errors.
+- Printer error codes (Bambu HMS and print errors) decoded with Bambu's public code catalog. The catalog
+  is Bambu Lab's and does not come with Farmchestra; the farm never connects to the internet: the user saves
+  it from Bambu's address on any computer and imports it in Settings (codes change only with new firmware).
+  Without it a code is shown with a link to Bambu's wiki. Each code has a level
+  (critical / warning / info / ignore) derived from its severity; farm-wide rules with a note override
+  it. Ignored codes are hidden and produce no events. Active codes survive a server restart, so they
+  are not reported again.
+- Printer storage: Bambu over FTPS (port 990, microSD or USB drive), Klipper over the Moonraker file
+  API. Scanned at start and every 6 hours while not printing, or on demand: used space by category
+  (print files, camera recordings, timelapse, printer system, other), free space where the printer
+  reports it (Moonraker; Bambu does not), card state from the Bambu report. File browser with
+  deletion; firmware folders are protected, print files cannot be deleted while printing.
+- Print jobs are recorded (start, end, result, file). After a print (3 min delay) videos recorded
+  during it (camera recordings, timelapses) are downloaded to `media_dir/<printer>/<date>_job<N>_<name>/`,
+  linked to the job and deleted from the printer; after a successful print the print file is deleted
+  (kept after a failure). Both are switchable in `after_print`. Files can also be moved to the server
+  by hand from the file browser (download, verify size, then delete).
+- Camera recording (Bambu continuous recording to the printer storage) is off by default: the server
+  turns it off whenever it finds it on. A person can record the next print only (not remembered,
+  back to off after that print or a server restart) or every print (stored). The UI warns before
+  enabling it: storage use, moving videos after each print, slow transfer measured per printer
+  (A2L ~0.17 MB/s vs H2S ~9.5 MB/s), no chamber light on A-series. Timelapse is left to the slicer.
+- Operator UI (Svelte, `web/`): printer list with filters and search, printer page (job, temperatures,
+  filament, device info, event history), label/name editing, commands: pause, resume, stop (with
+  confirmation), chamber light. Commands wait for the printer's acknowledgement.
+- Print projects (Projects page): a catalog of things to print. Each project is a folder
+  `<data_dir>/projects/<name>_P0012/` with `source/` (models: the clean original geometry), `slicer/`
+  (slicer 3MF projects with print settings, one per variant), `photos/`, `other/` and a readable
+  `project.json`. Print files (G-code, .gcode.3mf) are not kept: uploads of them are refused, and a
+  `print/` folder or G-code put there by hand is ignored. Files dropped into the window go to the folder
+  of their kind; files put into the folder by hand (or saved from a slicer) are picked up when the
+  project is opened. 3MF files are read: printer model, nozzle, layer height, plates and their objects,
+  filaments with colours, preview picture.
+  Categories (shop-like, one level, managed on the Projects page) group the products: every project is
+  in one category or none; the catalog shows them as tabs, sorted by recent change or by name.
+  Variants (a size, a font, ...) are sub-folders of `slicer/` (`slicer/50mm/x.3mf`); files right in
+  `slicer/` are the main variant; models and photos are shared. A variant has ONE slicer project, made
+  for any printer model of the farm (a second one replaces it after asking); the farm switches it to
+  the other models (see Switching). The project page lists each variant with its plates and pieces
+  per plate for every printer model (own, "switched from ...", or why it cannot print there, e.g.
+  "does not fit"), the flag "only on its own printer model" (`slicer/<variant>/.variant.json`), and
+  creates, renames and deletes variants. A
+  project has a kind (catalog item printed again on request, or one-off custom order), tags, notes,
+  archive flag, and allowed / denied printer groups and printers; the project page lists the printers
+  it may go to and whether a slicer project for each printer model is there. Folder names are ASCII
+  (Cyrillic names are transliterated). "Open" starts the slicer on the server computer (3MF and model
+  files only).
+- Slicing: each slicer project (3MF) is read (printer model, nozzle, filaments) and sliced in the
+  background on the server into a hidden cache (`.farm/cache/`), only for the time, weight and
+  filament estimates and the checks: Bambu Studio projects with Bambu Studio, OrcaSlicer projects
+  with OrcaSlicer (Settings > Slicers and presets can name the slicer per printer model); Bambu
+  printers get one `.gcode.3mf` with every plate, others `.gcode` per plate (Creality Print has no
+  command-line slicing and its projects do not load in OrcaSlicer). Every project is also sliced
+  switched to each other printer model it can go to (`.farm/cache/<file id>-<model>/`). Starting a print slices the project again at that
+  moment, checks the fresh file, uploads it and starts it, so the print is always the project as it is
+  now (colours, material, plate type). After the print videos and timelapses go to the media folder and
+  the file is deleted from the printer; a print is never started again from a file left on the printer.
+- Switching a project to another printer model: OrcaSlicer's system presets are packed in a format
+  the farm cannot read, so the Orca plugin ("Send to farm") sends them flattened (`POST /api/presets`,
+  kept in `<data_dir>/presets/orca.json`). For a printer model the farm builds the project's
+  `project_settings.config` from the project's settings, then every setting of the target printer
+  preset (same nozzle size), the process preset (same name for that printer, else the standard one of
+  the same layer height, else the nearest layer height) and the filament presets (same name, else
+  `Generic <type>`; filament settings one block per filament), then the settings the person changed
+  over the presets (`different_settings_to_system`: process and each filament; the old printer's own
+  changes are dropped); settings sized per extruder follow the new printer. The objects keep their
+  layout: the slicers keep all plates in one space (plate i at column/row times 1.2 x bed size) and do
+  not move objects when the bed size changes, so the farm moves the build items of every plate to the
+  new plate origin, centred on the new bed (the wipe tower too). A model is not offered when a plate
+  does not fit its bed (checked from the 3MF geometry when the file is read, and again after slicing:
+  every object of every plate must be in the sliced file), when the presets are missing, when the
+  project uses nozzles of two sizes, or when the variant is locked to its own model. A project
+  switched to a Bambu Lab model set to Bambu Studio (Settings, slicers) is sliced with Bambu Studio:
+  it takes the presets by name (OrcaSlicer's Bambu Lab system presets have the same names) and the
+  changes listed in different_settings_to_system. Every other switched project is sliced with
+  OrcaSlicer. OrcaSlicer 2.5 slices thin meshes badly (first layer split into tiny loops, wider
+  strands): Bambu Studio is the better choice for Bambu Lab printers.
+- Print queue (Queue page): printing is started only from here. A task is a variant of a product,
+  every plate of it printed a number of times ("sets"). It names no printer and no slots: the
+  variant's project is printed on its own printer model and on every model it can be switched to
+  (the same plates), and each plate goes to whichever of those printers a person chooses. Tasks are added on the Queue page or with
+  "Queue..." at a variant on the product page. For every open task the queue lists the printers it
+  may go to (allowed groups of the product, a slicer project for the model); free ones (online, idle,
+  bed confirmed clear) come checked for every plate still to start: nozzle, filament, printer state,
+  storage, errors. Filament rule of a task: "exactly as in the file" (each colour of the 3MF must be
+  loaded: CIELAB delta E up to 5 the same colour, up to 15 another shade with a warning; otherwise the
+  check says what is missing) or "choose at start" (same material, any colour: the person picks the
+  slot for each colour of the file when starting; the farm proposes the nearest colours and refuses
+  an empty slot or another material; two colours of the file in one slot print as one, see below) or "same colours on every
+  plate" (as "choose at start", but the material and colour each filament gets at the first start of
+  any plate of the task are fixed for the task: every other plate must be printed with them, so a set
+  of many plates sent to many printers comes out alike; the colours are fixed before the send, so a
+  plate started meanwhile on another printer already takes them, let go when the send fails, and can
+  be reset on the task) or "one spool for all colours" (every colour of the file from one slot of the
+  material, any colour; the farm proposes the slot nearest to the colour the plate uses most; the
+  colour of the first plate started is fixed for the whole task like under "same colours", every
+  filament of every other plate must be printed in it, and it can be reset on the task).
+  Above the tasks, "Filament for the queue" sums the filament the plates left of the active tasks take per
+  stock line (Manage > Stock) against what is left, and names what is short or not in stock; a task's
+  "Left to print" says so per colour too.
+  An unfolded task shows the filament each plate takes (grams per filament of the file, from the
+  background slicing of the first printer model sliced) and the totals per colour for the copies left
+  to print and for the whole task, with the print time; under "one spool" the colours add up to one
+  spool of the material, under "same colours" the fixed colours count. Plates not sliced yet are
+  counted apart.
+  Plan: for every active task the queue proposes which of its plates left each printer should print
+  so that the whole task ends earliest (printers differ in speed, plates in length). Time of a plate
+  on a printer = the slicer's estimate for its model x the printer's pace (median real time / estimate
+  of its last 10 finished farm prints of 20+ minutes, preparation included) + 3 minutes to slice and
+  send; a busy printer is free when its print ends (the printer's remaining time, else the open job's
+  estimate). The split is the best one (branch and bound; past 300k steps the best found after a
+  local search), each printer's plates longest first; tasks are planned in queue order, each after
+  the plans of the tasks before. The task shows the planned end (and the end with plates in number
+  order when later), each printer's plates; a free printer gets the planned plate preselected and
+  marked "planned", and every plate offered shows when it would end if started now (amber after
+  23:00). The person still starts every plate; the plan is made again on every look.
+  Filaments of the file that go to one slot (chosen so, or under "one spool") are printed as one: the
+  farm slices a copy of the project with every part, height range and feature of the later filament
+  on the first one (painted colours are dropped when all filaments become one), so the print has no
+  colour changes, purges or prime tower. Filament presets follow the spools loaded: a Bambu Lab printer reports
+  each slot's filament id (e.g. GFA19), which names a system filament preset of the installed Bambu
+  Studio ("Bambu PLA Pure"); when that is another preset than the project's for the filament (or the
+  system preset the project's own one comes from), the plate is sliced with the spool's preset
+  (PLA Pure loaded, the project made with PLA Matte; support filaments too). When the farm does not
+  know the spool or has no such preset, the project's preset stays and the check says so. Otherwise
+  nothing is adapted
+  except the slot: Bambu gets the AMS mapping with the print command, for Creality the tool numbers in
+  the G-code are pointed at the CFS slots (T0 -> T3), so spools are never moved. The picture the
+  printer shows on its screen is drawn by the farm from the sliced G-code, in the colours of the spools
+  it prints from (colour changes by height too): Bambu Lab shows `plate_N_small.png` of the
+  .gcode.3mf (the farm puts a 512 px picture there and in `plate_N.png`), the Creality K2 the first
+  `; thumbnail begin 300x300` PNG block of the G-code. A picture that cannot be drawn does not stop
+  the print (Settings > Slicers and presets can leave the picture as the slicer made it). Light and
+  shade are even for every colour: black is lifted to a dark grey and white toned down a little, so
+  both keep their relief. Nothing starts by itself, and every start is confirmed: "Start here"
+  slices the plate for the printer and shows it as sliced (a picture in the colours of the spools it
+  takes, time, grams, slots; click the picture for a large one); "Start print" sends and starts it,
+  "Cancel" drops it (a timelapse can be asked for on Bambu). The confirmed picture is kept with the
+  job, next to the photo of the print, in `<media>/photos/<project>/` (`..._sliced.png`). That
+  photo is taken by the printer's camera when the last layer starts (the head may show, but nobody
+  called by the finish chime has taken the print off yet); a print that fails or is canceled is
+  photographed 15 s after its end instead.
+  When the send is done the page plays a short rising tone (a low falling one when the start failed),
+  so the person can go on with the next plate without watching the page; the operator page's Sound
+  button turns it off too. The colour rule of a task can change only until a plate of it is started
+  (a print recorded, sent, or a plate counted done); after that it is fixed (API: 400).
+  A finished print counts the plate as done; a failed or stopped one goes back to "left", so a plate
+  is never printed more often than asked. Prints sent but not started yet count as printing. Needed
+  and done counts can be corrected per plate; a task is done when every plate has its copies, and
+  opens again when more are asked for. Tasks can be reordered, paused and removed (not while
+  printing).
+- Cameras: "Snapshot" (one picture, no updates, for a busy network) and "Live" (a live view while
+  the window is open; closing it stops the stream) on the printer cards and pages of the operator UI
+  and on the wall monitor. Bambu H2/X1 series: RTSPS on port 322 (H.264), decoded on the server with
+  ffmpeg (`ffmpeg` in config.yaml, else PATH or `%LOCALAPPDATA%/Programs/ffmpeg/bin`); Bambu A/P
+  series: the JPEG stream on port 6000; Klipper: the webcams Moonraker lists. A snapshot is shared
+  with other viewers for 2 s; at most 3 live views at once (MJPEG, 8 frames a second, up to 1280 px).
+- Bed confirmation: when a print ends (finished, failed or stopped by the user) the printer shows
+  "remove print" and takes no print from the farm until "Bed is clear" is pressed. A stopped print
+  needs the reason first: a usual one or the user's own words. When the printer stopped it itself,
+  what it reported is filled in for the user to check. Reasons are kept in the job history. Printer warnings left
+  at the end of a print (e.g. a loose belt) are written to the job as "needs attention". Only codes that
+  stop the print are critical. The printer's own calibration shows as "calibrating" with its stage.
+- Printer groups (Settings): "All printers" and one group per printer model are automatic; the user
+  makes their own groups from any printers. Print projects will name groups and single printers to
+  allow or deny (allowed minus denied).
+- Data folder: everything the server stores lives in one folder (`data_dir`), each part in its own
+  sub-folder: `farm.db`, `projects/`, `media/`, `backups/`, `logs/` (server log `farmchestra.log`), `raw/`.
+  Settings shows the sizes and moves the folder elsewhere: the server stops, moves everything (rename on
+  the same disk, copy then delete across disks, rolled back on failure), rewrites `data_dir` in the config
+  file and starts again by itself. Media paths are stored relative to the media folder.
+- Manager (menu "Manager"): Reports - a month at a time: queue tasks done, prints by outcome (good,
+  rejected, failed, stopped), print hours, utilization (hours printed of all hours of the month so far:
+  1 hour a day = 4.2%), filament used by material and colour, money spent; per printer; the last 12
+  months. Purchases - orders of filament, nozzles, build plates, printer parts and other consumables:
+  date, shop, link, bundle (one price for everything) or prices per line, currency; filament lines
+  carry brand, material, colour, spools and weight. Filament stock - by material and colour (all
+  brands together, colours that look alike are one line): the last shelf count or the first purchase,
+  plus purchases, minus what the prints used since (slicer weights, not weighed; prints before are
+  not counted); filament printed that is in no line is listed apart. A shelf count ("Count") sets the
+  amount, for spools bought before purchases were recorded or to correct drift. Build plates - every
+  physical plate one by one (type, name, 1 or 2 sides, the printer it belongs to, a mark for a camera
+  later): prints, hours and filament per material on it in all and per side, the printer it is on now;
+  "Thrown away" with the reason keeps its totals, and "How long plates last" averages them per type.
+  Every print records the plate on the printer at its start (type, plate, side; also prints started at
+  the printer) and a plate read or set while it prints replaces it. Which plate it is: chosen with its
+  side next to "Plate" on the printer, else the same plate when the printer reads the same type again,
+  else the one active plate of that type the printer owns (or the one that belongs to no printer and is
+  on none); otherwise not known.
+- Database backup (Settings): a copy of `farm.db` (`VACUUM INTO`, consistent while the server runs) into
+  `backups/farm-YYYYMMDD-HHMMSS.db` every day at a set time (default 03:00) and at start when the newest copy
+  is older than a day; the newest N copies are kept (default 14). "Back up now" makes one right away.
+- Wall monitor at `/monitor/` with live WebSocket updates. Advertised over mDNS (own responder, A record for `<hostname>.local`) as `http://farm.local`, so phones on the LAN can open it by name. The server answers on port 80 as well as `listen` (config `listen_also`, skipped with a warning when the port is busy), so the address needs no port.
+- Linked spools: spools the printer itself switches between when one runs out (Bambu AMS filament
+  backup, reported per extruder as `filam_bak` slot masks; Creality CFS auto refill, `same_material`
+  groups) carry a chain badge with their group number on the printer page, the operator page's slot
+  maps and the wall monitor; the tooltip names the other slots. The groups are the printer's own, as
+  it reports them now (a spool taken out leaves its group at once). The printer's note "ran out and
+  automatically switched to the slot with the same filament" is info, not a task; a runout with
+  nothing to switch to still stops the print.
+- Operator page (`#/operator`, first menu item): what a person has to do at the printers, most urgent first - stopped prints (a runout shows the slot and asks what was put in: the same filament or another), errors while printing, plates to clear, spools without a tag to name. Tasks close by themselves when the printer reports the thing done; an unanswered spool question counts as the same filament. A runout card draws every slot of the printer big (for a phone at the printer): the slot that ran empty blinks "PUT HERE" with the colour of the spool that goes in, the card says when a spool is in, "Confirm" records the same filament (or another one), and "Resume print" resumes it from the farm. A spool without a tag named while the printer prints is told to the printer (its slot description) when the print is over, if it still does not know it; on a Creality CFS the farm writes the slot over the printer's websocket (port 9999, untested live yet). "Blink printer" flashes the light of a Creality K2 too (output_pin LED). "Spools" on the operator page sets what each slot holds from the filament stock (material and colour as bought, plus the Bambu preset; on a K2 the material code of a slot of that material) instead of the printer's colour palette: tap a slot, tap a stock line, repeat for every slot, then one Confirm sends them all. Printers with a spool the printer does not know (or an open slot question) come first and open; the others are folded. On a phone the menu folds into one button and the camera buttons are hidden. A printer that prints is told when the print is over (kept in the database, so a restart does not lose it; listed as waiting, can be cancelled). The wall monitor shows stopped prints as a blinking red bar (and blinks the printer's card) and things to check as a yellow bar, in both views. A print the printer stopped itself (failed) counts as stopped too: red bar, alarm, a pop-up note on the operator page, until the plate is cleared. A finished print shows a green bar (blinking for the first minute) until the plate is cleared. "Sound: on" plays an alarm when a print stops and a soft chime when one finishes; the operator page also pops up a note for each stopped or finished print. The sounds are the farm's own tones made in the browser. After a reload (the monitor reloads itself when the server restarts) the browser blocks sound until the page is clicked once: the button then blinks "Sound: click to allow", and any click on the page allows it. A wall screen can skip that with Chrome started with `--autoplay-policy=no-user-gesture-required`.
+- Installable on phones and desktops ("Add to Home Screen"): web app manifests and icons for the operator UI (`/`) and the wall monitor (`/monitor/`). There is no service worker: it needs HTTPS, and the farm runs on plain HTTP in the LAN.

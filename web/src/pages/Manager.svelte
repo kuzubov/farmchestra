@@ -1,0 +1,56 @@
+<script lang="ts">
+  // The owner's side of the farm: reports on the work done, what was bought,
+  // the filament left on the shelf, the build plates one by one.
+  import type { ManagerTab } from '../lib/router.svelte';
+  import Reports from '../components/manage/ReportsPage.svelte';
+  import Purchases from '../components/manage/Purchases.svelte';
+  import FilamentStock from '../components/manage/FilamentStock.svelte';
+  import BuildPlates from '../components/manage/BuildPlates.svelte';
+
+  let { tab, report }: { tab: ManagerTab; report?: string } = $props();
+
+  const tabs: { id: ManagerTab; label: string }[] = [
+    { id: 'reports', label: 'Reports' },
+    { id: 'purchases', label: 'Purchases' },
+    { id: 'stock', label: 'Filament stock' },
+    { id: 'plates', label: 'Build plates' },
+  ];
+</script>
+
+<nav class="tabs no-print">
+  {#each tabs as t (t.id)}
+    <a href={`#/manager/${t.id}`} class:active={tab === t.id}>{t.label}</a>
+  {/each}
+</nav>
+
+{#if tab === 'purchases'}
+  <Purchases />
+{:else if tab === 'stock'}
+  <FilamentStock />
+{:else if tab === 'plates'}
+  <BuildPlates />
+{:else}
+  <Reports {report} />
+{/if}
+
+<style>
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tabs a {
+    padding: 6px 14px;
+    color: var(--text-dim);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+  }
+  .tabs a:hover {
+    color: var(--text);
+  }
+  .tabs a.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+  }
+</style>

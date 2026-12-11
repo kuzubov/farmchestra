@@ -1,0 +1,22 @@
+# Farmchestra server configuration (made on the first start; safe to edit).
+# Printers are added in the web page (Settings: find printers or add by hand) and kept in the
+# data folder, not here. A relative path below is relative to the folder of this file.
+
+listen: ":8080"        # web page and API: http://localhost:8080
+listen_also: [":80"]   # the same on port 80 so browsers need no port (skipped if the port is busy)
+data_dir: "data"       # data folder: farm.db, projects, media, backups, logs (movable in Settings)
+hostname: "farm"       # announced on the local network as http://farm.local ; "" turns this off
+raw_log: false         # keep every raw printer message for 7 days (for protocol research)
+media_dir: ""          # videos collected from printers; default <data folder>/media
+
+# Cleanup of the printer storage after every print:
+after_print:
+  collect_videos: true # move recordings/timelapses made during the print to the media folder
+  delete_file: true    # delete the print file after a successful print (kept after a failure)
+
+# Programs on this computer; empty = found in their usual install folders.
+# slicers:
+#   bambu_studio: "C:/Program Files/Bambu Studio/bambu-studio.exe"
+#   orca_slicer: "C:/Program Files/OrcaSlicer/orca-slicer.exe"
+# ffmpeg shows the camera of Bambu Lab H2/X1 printers (snapshot and live view).
+# ffmpeg: "C:/Program Files/ffmpeg/bin/ffmpeg.exe"

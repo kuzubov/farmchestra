@@ -1,0 +1,29 @@
+# local configuration and data (made on the first start)
+config.yaml
+data/
+console/
+/dist/
+# frontend build output (npm run build in web/), embedded into the server
+internal/web/dist/app/
+*.exe
+*.syso
+
+# outcome of a data folder move, read by the next server start
+farmchestra.move.json
+farmd.move.json
+
+# written by a clean server stop, read by the tray program (no restart)
+farmchestra.stopped
+farmd.stopped
+
+# private notes of the maintainer
+my_ideas.txt
+CLAUDE.local.md
+
+# release workflow work files
+/release-windows/
+/goreleaser-out/
+/release-notes.md
+
+# site build output (site/build.py)
+/site/_out/

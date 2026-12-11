@@ -1,0 +1,46 @@
+package manage
+
+import (
+	"testing"
+	"time"
+
+	"github.com/kuzubov/farmchestra/internal/store"
+)
+
+func TestPaintMinutes(t *testing.T) {
+	day := time.Date(2026, 12, 2, 0, 0, 0, 0, time.Local)
+	at := func(h, m int) time.Time { return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	end := day.AddDate(0, 0, 1)
+	now := at(20, 0)
+	// Server ran 8:00 - 18:00 (last mark 17:59).
+	runs := []store.ServerRun{{Start: at(8, 0), Seen: at(17, 59)}}
+	evs := []store.EventAt{
+		{Kind: "online", At: at(9, 0)},
+		{Kind: "bed_clear", At: at(10, 50)},
+		{Kind: "offline", At: at(16, 0)},
+	}
+	jobs := []store.ReportJob{
+		{Start: at(9, 15), End: at(10, 30), Result: "finished"}, // waits 10:30 - 10:50
+		{Start: at(12, 0), End: at(13, 0), Result: "failed"},    // waits until offline at 16:00
+	}
+	tl := paintMinutes(day, end, now, runs, false, evs, jobs)
+	cells := hourCells(tl, day, 1)
+	want := map[int]HourCell{
+		7:  {0, 0, 0, 60, 0},
+		8:  {0, 0, 60, 0, 0},
+		9:  {45, 0, 0, 0, 0},
+		10: {30, 20, 0, 0, 0},
+		11: {0, 0, 0, 0, 0},
+		12: {60, 0, 0, 0, 0},
+		13: {0, 60, 0, 0, 0},
+		15: {0, 60, 0, 0, 0},
+		16: {0, 0, 60, 0, 0},
+		18: {0, 0, 0, 60, 0},
+		20: {0, 0, 0, 0, 60},
+	}
+	for h, w := range want {
+		if cells[h] != w {
+			t.Errorf("hour %d: got %v, want %v", h, cells[h], w)
+		}
+	}
+}

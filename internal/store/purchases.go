@@ -1,0 +1,345 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+// Kinds of purchased items.
+const (
+	ItemFilament = "filament"
+	ItemNozzle   = "nozzle"
+	ItemPlate    = "plate" // build plate
+	ItemPart     = "part"  // spare part or consumable of a printer (wiper, PTFE tube, grease)
+	ItemOther    = "other"
+)
+
+// Purchase is one order: what was bought, when, where and for how much. A
+// bundle has one price for everything in it; otherwise items may carry
+// their own prices.
+type Purchase struct {
+	ID        int64          `json:"id"`
+	BoughtOn  string         `json:"bought_on"` // YYYY-MM-DD
+	Shop      string         `json:"shop"`
+	URL       string         `json:"url"`
+	Bundle    bool           `json:"bundle"`
+	Price     float64        `json:"price"` // the whole order, 0 = not given
+	Currency  string         `json:"currency"`
+	Note      string         `json:"note"`
+	CreatedAt time.Time      `json:"created_at"`
+	Items     []PurchaseItem `json:"items"`
+}
+
+// PurchaseItem is one line of an order.
+type PurchaseItem struct {
+	ID       int64  `json:"id"`
+	Kind     string `json:"kind"`
+	Brand    string `json:"brand"`
+	Product  string `json:"product"` // e.g. "PLA Matte", "Textured PEI plate", "0.4 hardened nozzle"
+	Material string `json:"material"`
+	// Color is #RRGGBB of a filament, ColorName how the maker calls it.
+	Color     string  `json:"color"`
+	ColorName string  `json:"color_name"`
+	Qty       int     `json:"qty"`
+	UnitG     float64 `json:"unit_g"` // filament per spool, grams
+	// Size: nozzle diameter, plate type or size, as the person writes it.
+	Size         string  `json:"size"`
+	PrinterModel string  `json:"printer_model"` // what it is for ("" = any)
+	Price        float64 `json:"price"`         // the line, 0 = not given
+	Note         string  `json:"note"`
+}
+
+// FilamentCount is how much filament of a material and colour a person found
+// on the shelf at a time: the stock is counted on from it.
+type FilamentCount struct {
+	ID        int64     `json:"id"`
+	At        time.Time `json:"at"`
+	Material  string    `json:"material"`
+	Color     string    `json:"color"`
+	ColorName string    `json:"color_name"`
+	Grams     float64   `json:"grams"`
+	Note      string    `json:"note"`
+}
+
+// ErrPurchaseNotFound is returned for an unknown purchase.
+var ErrPurchaseNotFound = errors.New("purchase not found")
+
+// SavePurchase adds an order (ID 0) or replaces one with its items.
+func (s *Store) SavePurchase(ctx context.Context, p *Purchase) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if p.ID == 0 {
+		if p.CreatedAt.IsZero() {
+			p.CreatedAt = time.Now()
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO purchases (bought_on, shop, url, bundle, price, currency, note, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, p.BoughtOn, p.Shop, p.URL, p.Bundle, p.Price, p.Currency, p.Note, ts(p.CreatedAt))
+		if err != nil {
+			return err
+		}
+		if p.ID, err = res.LastInsertId(); err != nil {
+			return err
+		}
+	} else {
+		res, err := tx.ExecContext(ctx, `UPDATE purchases SET bought_on = ?, shop = ?, url = ?, bundle = ?, price = ?, currency = ?, note = ?
+			WHERE id = ?`, p.BoughtOn, p.Shop, p.URL, p.Bundle, p.Price, p.Currency, p.Note, p.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrPurchaseNotFound
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM purchase_items WHERE purchase_id = ?`, p.ID); err != nil {
+			return err
+		}
+	}
+	for i := range p.Items {
+		it := &p.Items[i]
+		res, err := tx.ExecContext(ctx, `INSERT INTO purchase_items (purchase_id, kind, brand, product, material, color, color_name,
+			qty, unit_g, size, printer_model, price, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.ID, it.Kind, it.Brand, it.Product, it.Material, it.Color, it.ColorName, it.Qty, it.UnitG, it.Size, it.PrinterModel, it.Price, it.Note)
+		if err != nil {
+			return err
+		}
+		if it.ID, err = res.LastInsertId(); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Purchases lists the orders with their items, newest first.
+func (s *Store) Purchases(ctx context.Context) ([]Purchase, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, bought_on, shop, url, bundle, price, currency, note, created_at
+		FROM purchases ORDER BY bought_on DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	out := []Purchase{}
+	index := map[int64]int{}
+	for rows.Next() {
+		var p Purchase
+		var created string
+		if err := rows.Scan(&p.ID, &p.BoughtOn, &p.Shop, &p.URL, &p.Bundle, &p.Price, &p.Currency, &p.Note, &created); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		p.CreatedAt = parseTS(created)
+		p.Items = []PurchaseItem{}
+		index[p.ID] = len(out)
+		out = append(out, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	irows, err := s.db.QueryContext(ctx, `SELECT purchase_id, id, kind, brand, product, material, color, color_name, qty, unit_g,
+		size, printer_model, price, note FROM purchase_items ORDER BY purchase_id, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer irows.Close()
+	for irows.Next() {
+		var pid int64
+		var it PurchaseItem
+		if err := irows.Scan(&pid, &it.ID, &it.Kind, &it.Brand, &it.Product, &it.Material, &it.Color, &it.ColorName, &it.Qty,
+			&it.UnitG, &it.Size, &it.PrinterModel, &it.Price, &it.Note); err != nil {
+			return nil, err
+		}
+		if i, ok := index[pid]; ok {
+			out[i].Items = append(out[i].Items, it)
+		}
+	}
+	return out, irows.Err()
+}
+
+// DeletePurchase removes an order and its items.
+func (s *Store) DeletePurchase(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM purchases WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrPurchaseNotFound
+	}
+	return nil
+}
+
+// AddFilamentCount records a count of the filament on the shelf.
+func (s *Store) AddFilamentCount(ctx context.Context, c *FilamentCount) error {
+	if c.At.IsZero() {
+		c.At = time.Now()
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO filament_counts (at, material, color, color_name, grams, note) VALUES (?, ?, ?, ?, ?, ?)`,
+		ts(c.At), c.Material, c.Color, c.ColorName, c.Grams, c.Note)
+	if err != nil {
+		return err
+	}
+	c.ID, err = res.LastInsertId()
+	return err
+}
+
+// FilamentCounts lists the counts, oldest first.
+func (s *Store) FilamentCounts(ctx context.Context) ([]FilamentCount, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, at, material, color, color_name, grams, note FROM filament_counts ORDER BY at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FilamentCount{}
+	for rows.Next() {
+		var c FilamentCount
+		var at string
+		if err := rows.Scan(&c.ID, &at, &c.Material, &c.Color, &c.ColorName, &c.Grams, &c.Note); err != nil {
+			return nil, err
+		}
+		c.At = parseTS(at)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// DeleteFilamentCount removes a count made by mistake.
+func (s *Store) DeleteFilamentCount(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM filament_counts WHERE id = ?`, id)
+	return err
+}
+
+// FilamentUse is the filament one print used from one slot.
+type FilamentUse struct {
+	JobID    int64
+	At       time.Time // when the print ended
+	Material string    // as loaded, else as in the file
+	Color    string    // #RRGGBB as loaded, else as in the file
+	Brand    string    // sub brand of the spool, "" = unknown
+	Grams    float64
+}
+
+// FilamentUses lists the filament used by the prints that ended, oldest
+// first (prints without a known weight are left out).
+func (s *Store) FilamentUses(ctx context.Context) ([]FilamentUse, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.ended_at,
+		CASE WHEN f.loaded_type != '' THEN f.loaded_type ELSE f.type END,
+		CASE WHEN f.loaded_color != '' THEN f.loaded_color ELSE f.color END,
+		f.loaded_brand, f.used_g
+		FROM job_filaments f JOIN print_jobs j ON j.id = f.job_id
+		WHERE j.ended_at != '' AND f.used_g > 0 ORDER BY j.ended_at, j.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FilamentUse{}
+	for rows.Next() {
+		var u FilamentUse
+		var at string
+		var color sql.NullString
+		if err := rows.Scan(&u.JobID, &at, &u.Material, &color, &u.Brand, &u.Grams); err != nil {
+			return nil, err
+		}
+		u.At, u.Color = parseTS(at), color.String
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// ReportJob is a print as the reports need it.
+type ReportJob struct {
+	ID        int64
+	PrinterID string
+	Start     time.Time
+	End       time.Time // zero while it prints
+	Result    string    // finished, failed, canceled ("" while it prints)
+	Rejected  bool      // finished, but a person found it bad
+	TaskID    int64
+	Source    string // farm, direct
+}
+
+// ReportJobs lists the prints that ran at some time in [from, to).
+func (s *Store) ReportJobs(ctx context.Context, from, to time.Time) ([]ReportJob, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, printer_id, started_at, ended_at, result, rejected_at != '', task_id, source
+		FROM print_jobs WHERE started_at < ? AND (ended_at = '' OR ended_at >= ?) ORDER BY started_at, id`, ts(to), ts(from))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ReportJob{}
+	for rows.Next() {
+		var j ReportJob
+		var a, b string
+		if err := rows.Scan(&j.ID, &j.PrinterID, &a, &b, &j.Result, &j.Rejected, &j.TaskID, &j.Source); err != nil {
+			return nil, err
+		}
+		j.Start, j.End = parseTS(a), parseTS(b)
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// TasksDone counts the queue tasks finished in [from, to).
+func (s *Store) TasksDone(ctx context.Context, from, to time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE status = 'done' AND done_at >= ? AND done_at < ?`,
+		ts(from), ts(to)).Scan(&n)
+	return n, err
+}
+
+// CostJob is an ended print for the cost report.
+type CostJob struct {
+	ID          int64
+	PrinterID   string
+	Name        string
+	Start, End  time.Time
+	Result      string // finished, failed, canceled, unknown
+	Rejected    bool
+	ProjectID   int64
+	ProjectPath string // file printed inside the project folder, "" = unknown
+	ProjectName string // also of a deleted project
+	ProjectGone bool   // the project was deleted
+	Category    string // the project's category name, "" = none
+	OneOff      bool   // a one-off order
+	PhotoID     int64  // the end-of-print photo, 0 = none
+}
+
+// CostJobs lists the prints that ended in [from, to), oldest first.
+func (s *Store) CostJobs(ctx context.Context, from, to time.Time) ([]CostJob, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.printer_id, j.name, j.started_at, j.ended_at, j.result,
+		j.rejected_at != '', j.project_id, j.project_path,
+		COALESCE(p.name, d.name, ''), j.project_id > 0 AND p.id IS NULL,
+		COALESCE(c.name, d.category, ''), COALESCE(p.kind, d.kind, '') = 'one_off',
+		COALESCE((SELECT MIN(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0)
+		FROM print_jobs j
+		LEFT JOIN projects p ON p.id = j.project_id
+		LEFT JOIN deleted_projects d ON d.project_id = j.project_id
+		LEFT JOIN categories c ON c.id = p.category_id
+		WHERE j.ended_at != '' AND j.ended_at >= ? AND j.ended_at < ? ORDER BY j.ended_at, j.id`, ts(from), ts(to))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []CostJob{}
+	for rows.Next() {
+		var j CostJob
+		var a, b string
+		if err := rows.Scan(&j.ID, &j.PrinterID, &j.Name, &a, &b, &j.Result, &j.Rejected, &j.ProjectID, &j.ProjectPath,
+			&j.ProjectName, &j.ProjectGone, &j.Category, &j.OneOff, &j.PhotoID); err != nil {
+			return nil, err
+		}
+		j.Start, j.End = parseTS(a), parseTS(b)
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// FirstJobStart is the start of the oldest print the farm knows (zero: none).
+func (s *Store) FirstJobStart(ctx context.Context) (time.Time, error) {
+	var a sql.NullString
+	if err := s.db.QueryRowContext(ctx, `SELECT MIN(started_at) FROM print_jobs WHERE started_at != ''`).Scan(&a); err != nil {
+		return time.Time{}, err
+	}
+	return parseTS(a.String), nil
+}

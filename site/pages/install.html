@@ -1,0 +1,51 @@
+title: Install Farmchestra
+<h1>Install</h1>
+<p>Farmchestra runs on one computer in the same network as the printers: a workshop PC, a small server or a
+Raspberry Pi 4/5. Everything else (desk computers, phones, the wall monitor) just opens its web page.
+All downloads are on the <a href="https://github.com/kuzubov/farmchestra/releases/latest">latest release</a> page.</p>
+
+<h2>Windows 10 and 11 (64-bit)</h2>
+<h3>Installer</h3>
+<p>Download <code>Farmchestra-&lt;version&gt;-setup.exe</code> and run it. It installs for your user only (no
+administrator rights needed) into <code>%LOCALAPPDATA%\Programs\Farmchestra</code> and adds Start menu and desktop
+shortcuts. "Start with Windows" is an option you can tick; it is off unless you choose it.</p>
+<h3>winget or Scoop</h3>
+<pre><code>winget install Farmchestra.Farmchestra</code></pre>
+<pre><code>scoop bucket add farmchestra https://github.com/kuzubov/scoop-bucket
+scoop install farmchestra/farmchestra</code></pre>
+<p>(The package manager entries appear shortly after the first signed release.)</p>
+<h3>Portable zip</h3>
+<p>Unpack <code>Farmchestra-&lt;version&gt;-windows-x64.zip</code> anywhere you can write (not Program Files) and run
+<code>farmchestra.exe</code>. The configuration and the farm data stay in that folder.</p>
+<h3>First start</h3>
+<p>Start <b>Farmchestra</b>. The server starts in the background and an icon appears by the clock (green = running).
+Windows may ask whether to allow the server on private networks: allow it, so that phones and other computers can
+open the farm page. Then open <a href="http://localhost:8080/">http://localhost:8080</a>. Continue with
+<a href="start.html">Getting started</a>.</p>
+
+<h2>Linux (x64 and ARM64)</h2>
+<p>Download <code>farmchestra-server-&lt;version&gt;-linux-amd64.tar.gz</code> (PCs) or
+<code>-linux-arm64.tar.gz</code> (Raspberry Pi 4/5 with a 64-bit system), unpack and run it:</p>
+<pre><code>tar xzf farmchestra-server-*-linux-arm64.tar.gz
+cd farmchestra-server-*-linux-arm64
+./farmchestra-server</code></pre>
+<p>The configuration is made on the first start in <code>~/.config/farmchestra/config.yaml</code>. To run it as a
+service, use the included <code>farmchestra.service</code> (instructions inside the file).</p>
+
+<h2>Optional programs</h2>
+<table>
+  <tr><th>Program</th><th>What for</th></tr>
+  <tr><td>Bambu Studio and/or OrcaSlicer</td><td>Slicing projects when printing from the queue (installed in their usual place, or set in the config file)</td></tr>
+  <tr><td>ffmpeg</td><td>Camera of Bambu Lab H2 and X1 printers (snapshot and live view)</td></tr>
+</table>
+<p>Farmchestra starts these programs on the same computer; it never downloads anything itself.</p>
+
+<h2>Verify the download</h2>
+<p>Each release has <code>SHA256SUMS.txt</code> and a build provenance attestation; the Windows programs and the
+installer are code-signed. See <a href="verify.html">Verify a download</a>.</p>
+
+<h2>Update and uninstall</h2>
+<p>To update, install the new version over the old one: the installer stops the farm, replaces the programs and
+starts it again. Your data is kept. To uninstall, use Windows Settings &gt; Apps &gt; Farmchestra; you are asked
+whether to delete the farm data too (default: keep it). Portable: delete the folder. Linux: stop the service and
+delete the program; the data is in the folder named in the config file.</p>

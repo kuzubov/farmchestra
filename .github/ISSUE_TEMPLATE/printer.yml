@@ -1,0 +1,27 @@
+name: Printer support
+description: A printer model is not shown correctly, or you tested one that is not on the list
+labels: [printer]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Printer model and firmware
+    validations:
+      required: true
+  - type: dropdown
+    id: works
+    attributes:
+      label: How well does it work?
+      options:
+        - Works fully
+        - Works with problems
+        - Does not connect
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What is wrong or missing?
+      description: |
+        Raw printer messages help most: set `raw_log: true` in config.yaml, restart, reproduce, then attach
+        files from <data folder>/raw/. Remove anything you consider private first (they include the serial number).

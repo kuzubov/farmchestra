@@ -1,0 +1,36 @@
+# Farmchestra server configuration.
+# Copy to config.yaml. config.yaml is git-ignored.
+# Printers are added in the web UI (Settings: network scan or by hand) and stored in data/farm.db.
+
+listen: ":8080"        # web UI and API
+listen_also: [":80"]   # the same on port 80, so browsers need no port: http://farm.local (skipped if busy)
+data_dir: "data"       # data folder: farm.db, projects, media, backups, logs (movable in Settings)
+hostname: "farm"       # advertised over mDNS as http://farm.local ; empty string disables mDNS
+raw_log: true          # dump every raw printer message to data/raw/<id>.jsonl (useful while researching protocols)
+media_dir: ""          # videos collected from printers; default data/media
+
+# Cleanup of the printer storage after every print (both on by default):
+after_print:
+  collect_videos: true # move recordings/timelapses made during the print to media_dir/<printer>/<job>/
+  delete_file: true    # delete the print file after a successful print (kept after a failure)
+
+# Programs on the server computer; empty = found in the usual install folders.
+# slicers:
+#   bambu_studio: "C:/Program Files/Bambu Studio/bambu-studio.exe"
+#   orca_slicer: "C:/Program Files/OrcaSlicer/orca-slicer.exe"
+# ffmpeg decodes the camera video of Bambu H2/X1 printers (snapshot and live view).
+# ffmpeg: "C:/Users/me/AppData/Local/Programs/ffmpeg/bin/ffmpeg.exe"
+
+# Optional, one-time import: printers listed here are copied into the database on the first
+# start and ignored afterwards (manage them in Settings). Same fields as in the UI:
+#   host         IP address; access_code  Bambu Lab only (printer screen), selects the Bambu driver
+#   brand        bambu | klipper (any Moonraker printer, e.g. Creality K1/K2) | mock (simulator)
+#   label        printer number for stickers, e.g. "17" or "R2-3-04"; auto-numbered when empty
+#   name         display name; defaults to the model reported by the printer
+# printers:
+#   - host: 192.168.1.50
+#     access_code: "12345678"
+#   - host: 192.168.1.60
+#     label: "R1-2-03"
+#   - brand: mock
+#     name: "Demo printer"

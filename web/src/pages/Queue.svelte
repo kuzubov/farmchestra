@@ -1,0 +1,1551 @@
+<script lang="ts">
+  // The print queue: tasks (a variant of a product, every plate printed N times) in
+  // order. A task names no printer: each task lists the printers it may go to, and a
+  // person chooses where to start it. Free printers come checked for every plate
+  // still to start; under the colour rule "manual" the person also picks the slot
+  // for each colour of the file. The plate is sliced at start. A finished print
+  // counts the plate as done; failed or stopped prints go back to "left".
+  import {
+    projectThumbURL,
+    createTask,
+    deleteTask,
+    getProject,
+    getQueue,
+    listProjects,
+    orderTasks,
+    setTaskPlate,
+    cancelPrepared,
+    prepareQueued,
+    startPrepared,
+    stockCover,
+    taskIssuesSeen,
+    updateTask,
+  } from '../lib/api';
+  import type {
+    CheckResult,
+    TaskPrinter,
+    ColorRule,
+    PlateCheck,
+    ProjectSummary,
+    QueueOverview,
+    QueueTask,
+    SlotRef,
+    StockCover,
+    StockNeed,
+    TaskPrint,
+    Variant,
+  } from '../lib/api';
+  import BedClear from '../components/BedClear.svelte';
+  import StartConfirm from '../components/StartConfirm.svelte';
+  import Icon from '../components/Icon.svelte';
+  import ProgressBar from '../components/ProgressBar.svelte';
+  import type { Tray } from '../lib/types';
+  import { fmtMinutes, slotName } from '../lib/format';
+  import { failTone, sentTone, soundOn, unlockSound } from '../lib/chime';
+  import { live } from '../lib/live.svelte';
+  import { printerHref, projectHref } from '../lib/router.svelte';
+  import { toast } from '../lib/toasts.svelte';
+
+  let { project = undefined, variant = undefined }: { project?: number; variant?: string } = $props();
+
+  let q = $state<QueueOverview | null>(null);
+  let loadError = $state('');
+  let showDone = $state(false);
+
+  async function load() {
+    try {
+      q = await getQueue();
+      loadError = '';
+    } catch (err) {
+      loadError = (err as Error).message;
+    }
+    void loadCover();
+  }
+
+  // ---- Filament stock against the queue ----
+  // The filament the plates left of the active tasks take, matched to the
+  // stock by the server (as prints are counted). Asked again when the needs
+  // change, or once a minute.
+  let cover = $state<StockCover | null>(null);
+  let coverSig = '';
+  let coverAt = 0;
+  async function loadCover() {
+    const needs: StockNeed[] = [];
+    for (const t of (q?.tasks ?? []).filter((x) => x.status === 'active')) {
+      for (const f of need(t, true).items) needs.push({ key: `${t.id}|${f.key}`, material: f.type, color: f.color, g: f.g });
+    }
+    const sig = JSON.stringify(needs);
+    if (sig === coverSig && Date.now() - coverAt < 60000) return;
+    coverSig = sig;
+    coverAt = Date.now();
+    if (!needs.length) {
+      cover = null;
+      return;
+    }
+    try {
+      cover = await stockCover(needs);
+    } catch {
+      /* no stock module: nothing shown */
+    }
+  }
+  type Short = { line?: StockCover['lines'][number]; any?: number; missing?: boolean };
+  // stockOf tells how the stock stands for one filament of a task's plates left.
+  function stockOf(t: QueueTask, key: string): Short {
+    const n = cover?.needs.find((x) => x.key === `${t.id}|${key}`);
+    if (!n) return {};
+    if (n.any) return { any: n.any_left_g ?? 0 };
+    if (n.line < 0) return { missing: true };
+    return { line: cover!.lines[n.line] };
+  }
+  // The queue as a whole: per stock line, and the needs with no line.
+  const coverSummary = $derived.by(() => {
+    if (!cover || !q) return null;
+    const missing = new Map<string, { type: string; color: string; g: number }>();
+    const any = new Map<string, { type: string; g: number; left: number }>();
+    for (const t of q.tasks.filter((x) => x.status === 'active')) {
+      for (const f of need(t, true).items) {
+        const n = cover.needs.find((x) => x.key === `${t.id}|${f.key}`);
+        if (!n) continue;
+        if (n.any) {
+          const a = any.get(f.type) ?? { type: f.type, g: 0, left: n.any_left_g ?? 0 };
+          a.g += f.g;
+          any.set(f.type, a);
+        } else if (n.line < 0) {
+          const m = missing.get(f.key) ?? { type: f.type, color: f.color, g: 0 };
+          m.g += f.g;
+          missing.set(f.key, m);
+        }
+      }
+    }
+    return { lines: cover.lines, missing: [...missing.values()], any: [...any.values()] };
+  });
+
+  // Refresh every few seconds, but not while the user types or chooses on the
+  // page: a field keeps the focus after a choice, so only recent input counts.
+  let lastInput = 0;
+  $effect(() => {
+    load();
+    const touch = () => (lastInput = Date.now());
+    document.addEventListener('input', touch, true);
+    document.addEventListener('keydown', touch, true);
+    document.addEventListener('pointerdown', touch, true);
+    const t = setInterval(() => {
+      const el = document.activeElement;
+      const typing = el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && Date.now() - lastInput < 8000;
+      if (!typing && !starting && !prep) load();
+    }, 4000);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('input', touch, true);
+      document.removeEventListener('keydown', touch, true);
+      document.removeEventListener('pointerdown', touch, true);
+    };
+  });
+
+  const open = $derived((q?.tasks ?? []).filter((t) => t.status !== 'done'));
+  const done = $derived((q?.tasks ?? []).filter((t) => t.status === 'done'));
+
+  function time(s?: number): string {
+    return s ? fmtMinutes(Math.round(s / 60)) : '';
+  }
+
+  function totals(t: QueueTask) {
+    let copies = 0,
+      doneN = 0,
+      printing = 0;
+    for (const p of t.plates) {
+      copies += p.copies;
+      doneN += Math.min(p.done, p.copies);
+      printing += p.printing;
+    }
+    return { copies, done: doneN, printing };
+  }
+
+  // The frame of a task shows what needs a person first: red for failed or
+  // stopped prints and printer errors, amber for prints waiting on the bed,
+  // green while it prints.
+  function taskState(t: QueueTask): 'error' | 'bed' | 'printing' | '' {
+    if (t.issues.length || t.prints.some((p) => p.error || (p.state === 'on_bed' && p.result !== 'finished')))
+      return 'error';
+    if (t.prints.some((p) => p.state === 'on_bed')) return 'bed';
+    if (t.prints.length) return 'printing';
+    return '';
+  }
+
+  const printText: Record<TaskPrint['state'], string> = {
+    sending: 'slicing and sending',
+    printing: 'printing',
+    paused: 'paused',
+    on_bed: 'done, on the bed',
+  };
+  const bedResult: Record<string, string> = {
+    finished: 'done, on the bed',
+    failed: 'stopped by the printer, on the bed',
+    canceled: 'stopped by a person, on the bed',
+  };
+
+  function when(s: string): string {
+    const d = new Date(s);
+    return d.toDateString() === new Date().toDateString()
+      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
+  const ruleText: Record<ColorRule, string> = {
+    file: 'colours as in the file',
+    manual: 'colours chosen at start',
+    same: 'same colours on every plate',
+    one: 'one spool for all colours',
+  };
+
+  // picksSlots: under these rules a person picks the slot of every filament at start.
+  function picksSlots(t: QueueTask): boolean {
+    return t.colors === 'manual' || t.colors === 'same' || t.colors === 'one';
+  }
+
+  // sharedSlots: filaments of the file a person put in one slot (printed as one).
+  function sharedSlots(t: QueueTask, c: TaskPrinter, pc: PlateCheck): string {
+    const by = new Map<string, number[]>();
+    for (const f of pc.check.filaments) {
+      const v = slotValue(t, c, pc, f.slot);
+      if (v) by.set(v, [...(by.get(v) ?? []), f.slot]);
+    }
+    const groups = [...by.values()].filter((g) => g.length > 1);
+    if (!groups.length) return '';
+    return `Filaments ${groups.map((g) => g.join(' + ')).join(', ')} from one spool: the plate is sliced again in one colour, with no colour changes.`;
+  }
+
+  // setAllSlots: under "one spool" one choice sets the slot of every filament.
+  function setAllSlots(t: QueueTask, c: TaskPrinter, pc: PlateCheck, v: string) {
+    for (const f of pc.check.filaments) slotSel[`${ck(t, c)}:${pc.plate}:${f.slot}`] = v;
+  }
+
+  // fixedColours are the colours fixed for the task under "same", by filament
+  // number; under "one" the one colour of the whole task (first filament fixed).
+  // ---- Filament needed ----
+  type Need = { key: string; type: string; color: string; g: number };
+  // need sums the filament the plates take (left: the copies not started yet;
+  // otherwise every copy), per filament colour. Under rule "one" every
+  // filament comes from one spool; under "same" the fixed colours count.
+  function need(t: QueueTask, left: boolean): { items: Need[]; unknown: number; timeS: number } {
+    const fixed = new Map(fixedColours(t).map((f) => [f.n, f]));
+    const oneFx = t.colors === 'one' ? fixedColours(t)[0] : undefined;
+    const byKey = new Map<string, Need>();
+    let unknown = 0,
+      timeS = 0;
+    for (const p of t.plates) {
+      const n = left ? p.left : p.copies;
+      if (n <= 0) continue;
+      timeS += (p.time_s ?? 0) * n;
+      if (!p.grams?.length) {
+        unknown += n;
+        continue;
+      }
+      for (const gr of p.grams) {
+        const file = t.filaments.find((f) => f.slot === gr.slot);
+        const fx = oneFx ?? fixed.get(gr.slot);
+        const type = fx?.type || file?.type || '?';
+        const color = t.colors === 'one' ? (oneFx?.color ?? '').toUpperCase() : (fx?.color || file?.color || '').toUpperCase();
+        const key = `${type} ${color}`;
+        const cur = byKey.get(key) ?? { key, type, color, g: 0 };
+        cur.g += gr.used_g * n;
+        byKey.set(key, cur);
+      }
+    }
+    return { items: [...byKey.values()].sort((a, b) => b.g - a.g), unknown, timeS };
+  }
+  function grams(g: number): string {
+    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
+  }
+  function fileColour(t: QueueTask, slot: number): string {
+    return t.filaments.find((f) => f.slot === slot)?.color || 'transparent';
+  }
+
+  function fixedColours(t: QueueTask): { n: number; type: string; color: string }[] {
+    if ((t.colors !== 'same' && t.colors !== 'one') || !t.color_set) return [];
+    const list = Object.entries(t.color_set)
+      .map(([n, c]) => ({ n: Number(n), type: c.type, color: c.color }))
+      .filter((c) => c.color)
+      .sort((a, b) => a.n - b.n);
+    return t.colors === 'one' ? list.slice(0, 1) : list;
+  }
+
+  function resetColours(t: QueueTask) {
+    act(
+      () => updateTask(t.id, { name: rawName(t), notes: t.notes, colors: t.colors, reset_colors: true }),
+      'Colours reset: the next plate started fixes them again',
+    );
+  }
+
+  // ---- New task ----
+  let adding = $state(false);
+  let products = $state<ProjectSummary[]>([]);
+  let draft = $state({ project: 0, variant: '', sets: 1, colors: 'file' as ColorRule, name: '', notes: '' });
+  let variants = $state<Variant[]>([]);
+  let saving = $state(false);
+
+  async function openAdd(pid = 0, v = '') {
+    adding = true;
+    draft = { project: pid, variant: v, sets: 1, colors: 'file', name: '', notes: '' };
+    try {
+      products = (await listProjects()).filter((p) => !p.archived && p.models.length > 0);
+    } catch (err) {
+      toast('error', (err as Error).message);
+    }
+    await loadVariants(v);
+  }
+
+  async function loadVariants(keep = '') {
+    variants = [];
+    if (!draft.project) return;
+    try {
+      const d = await getProject(draft.project);
+      variants = d.variants.filter((x) => x.models.length > 0);
+      draft.variant = variants.some((x) => x.name === keep) ? keep : (variants[0]?.name ?? '');
+    } catch (err) {
+      toast('error', (err as Error).message);
+    }
+  }
+
+  // Opened from a product page: #/queue?project=5&variant=50mm
+  $effect(() => {
+    if (project) openAdd(project, variant ?? '');
+  });
+
+  const chosen = $derived(variants.find((x) => x.name === draft.variant));
+
+  async function add(e: Event) {
+    e.preventDefault();
+    if (!draft.project || !chosen) return;
+    saving = true;
+    try {
+      await createTask({
+        project_id: draft.project,
+        variant: draft.variant,
+        sets: draft.sets,
+        colors: draft.colors,
+        name: draft.name,
+        notes: draft.notes,
+      });
+      adding = false;
+      if (project) location.hash = '#/queue';
+      toast('ok', 'Task added to the queue');
+      await load();
+    } catch (err) {
+      toast('error', (err as Error).message);
+    } finally {
+      saving = false;
+    }
+  }
+
+  // ---- Task actions ----
+  let confirmDelete = $state<number | null>(null);
+  let editing = $state<number | null>(null);
+  let editDraft = $state({ name: '', notes: '', colors: 'file' as ColorRule });
+
+  async function act(fn: () => Promise<unknown>, ok = '') {
+    try {
+      await fn();
+      if (ok) toast('ok', ok);
+    } catch (err) {
+      toast('error', (err as Error).message);
+    }
+    await load();
+  }
+
+  // The view names unnamed tasks after the product; keep them unnamed when saving.
+  function rawName(t: QueueTask): string {
+    const auto = `${t.project_code} ${t.project_name}${t.variant ? ' / ' + t.variant : ''}`;
+    return t.name === auto ? '' : t.name;
+  }
+
+  function setStatus(t: QueueTask, status: 'active' | 'paused') {
+    act(() => updateTask(t.id, { name: rawName(t), notes: t.notes, colors: t.colors, status }));
+  }
+
+  // colourOnly: under "exactly as in the file" only the filaments (colour or
+  // material) stop the print, so "any colour" (choose the slot at start, another
+  // material sliced again for it) may make it ready.
+  function colourOnly(t: QueueTask, problems: { code: string }[]): boolean {
+    return !t.started && t.colors === 'file' && problems.length > 0 && problems.every((p) => p.code === 'filament');
+  }
+
+  function oneSpool(t: QueueTask) {
+    act(
+      () => updateTask(t.id, { name: rawName(t), notes: t.notes, colors: 'one' }),
+      'One spool: every colour of the file prints from one spool of the material, sliced in one colour',
+    );
+  }
+
+  function anyColour(t: QueueTask) {
+    act(
+      () => updateTask(t.id, { name: rawName(t), notes: t.notes, colors: 'manual' }),
+      'Any colour: choose the slot for each colour (another material is sliced again for it), then start',
+    );
+  }
+
+  function move(t: QueueTask, dir: -1 | 1) {
+    const ids = open.map((x) => x.id);
+    const i = ids.indexOf(t.id);
+    const j = i + dir;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    act(() => orderTasks(ids));
+  }
+
+  // plateText names a plate of a task: its number and, when the slicer project
+  // gives one, its name.
+  // endText: a clock time, with the day when it is not today ("tomorrow 01:40").
+  function endText(at?: string): string {
+    if (!at) return '';
+    const d = new Date(at);
+    const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((day(d) - day(new Date())) / 86400000);
+    if (days === 0) return hm;
+    if (days === 1) return `tomorrow ${hm}`;
+    return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${hm}`;
+  }
+  const lateHour = (at?: string) => {
+    if (!at) return false;
+    const h = new Date(at).getHours();
+    return h >= 23 || h < 7;
+  };
+
+  function plateText(t: QueueTask, plate: number, name?: string): string {
+    const n = name || t.plates.find((p) => p.plate === plate)?.name;
+    return n ? `plate ${plate} (${n})` : `plate ${plate}`;
+  }
+
+  function plateChange(t: QueueTask, plate: number, field: 'copies' | 'done', e: Event) {
+    const v = Math.max(0, Math.round(Number((e.currentTarget as HTMLInputElement).value)));
+    const p = t.plates.find((x) => x.plate === plate);
+    if (!p || Number.isNaN(v)) return;
+    const copies = field === 'copies' ? v : p.copies;
+    const doneN = field === 'done' ? v : p.done;
+    act(() => setTaskPlate(t.id, plate, copies, doneN));
+  }
+
+  // ---- Where to print ----
+  // Chosen plate per task and printer, and chosen slot per filament of the file.
+  let plateSel = $state<Record<string, number>>({});
+  let slotSel = $state<Record<string, string>>({});
+  // The print sliced and waiting for the person's confirmation.
+  let prep = $state<{
+    id: string;
+    t: QueueTask;
+    c: TaskPrinter;
+    plate: number;
+    result: CheckResult;
+    picture: boolean;
+    expires?: string;
+  } | null>(null);
+  let phase = $state<'slicing' | 'sending'>('slicing');
+  let starting = $state<string | null>(null);
+  let timelapse = $state<Record<string, boolean>>({});
+
+  // Task blocks fold: by default only the first task and the ones printing
+  // now are open; a person's choice for a task is kept (in this browser).
+  let folds = $state<Record<number, boolean>>(JSON.parse(localStorage.getItem('queue.folds') || '{}'));
+  function isOpen(t: QueueTask, i: number): boolean {
+    if (editing === t.id) return true;
+    const own = folds[t.id];
+    if (own !== undefined) return own;
+    return i === 0 || totals(t).printing > 0;
+  }
+  function toggle(t: QueueTask, i: number) {
+    folds[t.id] = !isOpen(t, i);
+    // Keep only the choices for tasks still in the queue.
+    const keep: Record<number, boolean> = {};
+    for (const x of open) if (folds[x.id] !== undefined) keep[x.id] = folds[x.id];
+    folds = keep;
+    localStorage.setItem('queue.folds', JSON.stringify(keep));
+  }
+
+  const ck = (t: QueueTask, c: TaskPrinter) => `${t.id}:${c.printer_id}`;
+
+  // Default plate per printer: the free printers of a task get different plates
+  // (as long as copies are left), in the order they are listed; a plate chosen by
+  // hand counts too.
+  const defaults = $derived.by(() => {
+    const out: Record<string, number> = {};
+    for (const t of q?.tasks ?? []) {
+      const left: Record<number, number> = {};
+      for (const p of t.plates) left[p.plate] = p.left;
+      for (const c of t.printers) {
+        const want = plateSel[ck(t, c)];
+        if (want !== undefined && c.plates.some((p) => p.plate === want)) left[want] = (left[want] ?? 0) - 1;
+      }
+      for (const c of t.printers) {
+        if (plateSel[ck(t, c)] !== undefined) continue;
+        const planned = c.plates.find((p) => p.plate === c.next && p.check.ok && (left[p.plate] ?? 0) > 0);
+        const pick =
+          planned ?? c.plates.find((p) => p.check.ok && (left[p.plate] ?? 0) > 0) ?? c.plates.find((p) => p.check.ok);
+        if (pick) {
+          out[ck(t, c)] = pick.plate;
+          left[pick.plate] = (left[pick.plate] ?? 0) - 1;
+        }
+      }
+    }
+    return out;
+  });
+
+  function currentPlate(t: QueueTask, c: TaskPrinter): PlateCheck | undefined {
+    const want = plateSel[ck(t, c)] ?? defaults[ck(t, c)];
+    return c.plates.find((p) => p.plate === want) ?? c.plates.find((p) => p.check.ok) ?? c.plates[0];
+  }
+
+  const trayKey = (r?: { unit: number; slot: number; ext_id?: number }) => (r ? `${r.unit}:${r.slot}:${r.ext_id ?? 0}` : '');
+
+  function loadedTrays(printerID: string): Tray[] {
+    return (live.printers[printerID]?.trays ?? []).filter((t) => !t.empty);
+  }
+
+  function trayLabel(printerID: string, t: Tray): string {
+    const p = live.printers[printerID];
+    const left = t.rfid && t.remain_g >= 0 ? ` (${t.remain_g} g left)` : '';
+    return `${p ? slotName(p, t) : `${t.unit}/${t.slot}`} ${t.type ?? '?'} #${t.color ?? ''}${left}`;
+  }
+
+  // lowFilament warns when a chosen slot (spools with a tag only) holds less
+  // filament than the plate takes from it; filaments fed from one slot add up.
+  function lowFilament(t: QueueTask, c: TaskPrinter, pc: PlateCheck): string[] {
+    const need = new Map<string, { tray: Tray; used: number; nums: number[] }>();
+    for (const f of pc.check.filaments) {
+      const v = slotValue(t, c, pc, f.slot);
+      if (!v || !f.used_g) continue;
+      const tray = loadedTrays(c.printer_id).find((x) => trayKey({ unit: x.unit, slot: x.slot, ext_id: x.ext_id }) === v);
+      if (!tray || !tray.rfid || tray.remain_g < 0) continue;
+      const n = need.get(v) ?? { tray, used: 0, nums: [] };
+      n.used += f.used_g;
+      n.nums.push(f.slot);
+      need.set(v, n);
+    }
+    const out: string[] = [];
+    for (const n of need.values()) {
+      if (n.tray.remain_g >= n.used) continue;
+      const p = live.printers[c.printer_id];
+      const name = p ? slotName(p, n.tray) : `${n.tray.unit}/${n.tray.slot}`;
+      const what = n.nums.length > 1 ? `filaments ${n.nums.join(', ')}` : `filament ${n.nums[0]}`;
+      out.push(
+        `Not enough filament in ${name}: about ${n.tray.remain_g} g left, the print needs ${Math.round(n.used)} g (${what}).`,
+      );
+    }
+    return out;
+  }
+
+  // warningsOf: under manual colours the low-filament warnings follow the slots
+  // a person chose, not the ones the farm proposed.
+  function warningsOf(t: QueueTask, c: TaskPrinter, pc: PlateCheck): string[] {
+    const w = pc.check.warnings.map((i) => i.text);
+    if (!picksSlots(t)) return w;
+    return [
+      ...pc.check.warnings.filter((i) => i.code !== 'filament_low' && i.code !== 'merge').map((i) => i.text),
+      ...lowFilament(t, c, pc),
+    ];
+  }
+
+  // otherMaterial is the material of the chosen slot when it is not the
+  // file's ("" when the same or unknown).
+  function otherMaterial(printerID: string, key: string, fileType: string): string {
+    const t = loadedTrays(printerID).find((x) => trayKey({ unit: x.unit, slot: x.slot, ext_id: x.ext_id }) === key);
+    const base = (s: string) => s.trim().split(' ')[0].toUpperCase();
+    if (!t?.type || !fileType || base(t.type) === base(fileType)) return '';
+    return t.type;
+  }
+
+  function trayColor(printerID: string, key: string): string {
+    const t = loadedTrays(printerID).find((x) => trayKey({ unit: x.unit, slot: x.slot, ext_id: x.ext_id }) === key);
+    return t?.color ? `#${t.color.slice(0, 6)}` : 'transparent';
+  }
+
+  function slotValue(t: QueueTask, c: TaskPrinter, pc: PlateCheck, slot: number): string {
+    return slotSel[`${ck(t, c)}:${pc.plate}:${slot}`] ?? trayKey(pc.check.filaments.find((f) => f.slot === slot)?.tray);
+  }
+
+  function chosenSlots(t: QueueTask, c: TaskPrinter, pc: PlateCheck): Record<number, SlotRef> {
+    const out: Record<number, SlotRef> = {};
+    for (const f of pc.check.filaments) {
+      const v = slotValue(t, c, pc, f.slot);
+      if (!v) continue;
+      const [unit, slot, ext] = v.split(':').map(Number);
+      out[f.slot] = { unit, slot, ext_id: ext || undefined };
+    }
+    return out;
+  }
+
+  // Start: the plate is sliced for the printer and shown; nothing is sent before the confirmation.
+  async function start(t: QueueTask, c: TaskPrinter) {
+    const pc = currentPlate(t, c);
+    if (!pc) return;
+    unlockSound(); // inside the click: the browser then lets the page play the tone at the end
+    starting = ck(t, c);
+    phase = 'slicing';
+    const slots = picksSlots(t) ? chosenSlots(t, c, pc) : {};
+    const res = await prepareQueued(c.printer_id, t.id, pc.plate, !!timelapse[ck(t, c)], slots);
+    if (!res.ok || !res.id || !res.result) {
+      starting = null;
+      if (soundOn()) failTone();
+      const why = res.result?.problems?.map((i) => i.text).join(' ') || res.error || 'not sliced';
+      toast('error', `Not started: ${why}`, 9000);
+      await load();
+      return;
+    }
+    prep = { id: res.id, t, c, plate: pc.plate, result: res.result, picture: !!res.picture, expires: res.expires };
+  }
+
+  async function confirmPrint() {
+    if (!prep) return;
+    const { id, t, c, plate } = prep;
+    prep = null;
+    phase = 'sending';
+    unlockSound();
+    const res = await startPrepared(id);
+    starting = null;
+    for (const k of Object.keys(plateSel)) if (k.startsWith(`${t.id}:`)) delete plateSel[k];
+    if (soundOn()) (res.ok ? sentTone : failTone)();
+    if (res.ok) {
+      toast(res.confirmed ? 'ok' : 'warn', res.message || `${plateText(t, plate)} started on #${c.label}`);
+      const low = res.result?.warnings?.filter((i) => i.code === 'filament_low').map((i) => i.text) ?? [];
+      if (low.length) toast('warn', low.join(' '), 12000);
+    } else {
+      const why = res.result?.problems?.map((i) => i.text).join(' ') || res.error || 'not started';
+      toast('error', `Not started: ${why}`, 9000);
+    }
+    await load();
+  }
+
+  async function cancelPrint() {
+    if (!prep) return;
+    const id = prep.id;
+    prep = null;
+    starting = null;
+    await cancelPrepared(id).catch(() => {});
+    await load();
+  }
+</script>
+
+<div class="head">
+  <h2>Print queue</h2>
+  <span class="spacer"></span>
+  {#if !adding}<button class="primary" onclick={() => openAdd()}>Add task</button>{/if}
+</div>
+
+{#if loadError}<p class="bad">{loadError}</p>{/if}
+
+{#if prep}
+  <StartConfirm
+    id={prep.id}
+    title="Start {plateText(prep.t, prep.plate)} on #{prep.c.label}?"
+    result={prep.result}
+    picture={prep.picture}
+    expires={prep.expires}
+    onstart={confirmPrint}
+    oncancel={cancelPrint}
+  />
+{/if}
+
+{#if adding}
+  <form class="panel add" onsubmit={add}>
+    <h3>New task</h3>
+    <label
+      >Product
+      <select bind:value={draft.project} onchange={() => loadVariants()} required>
+        <option value={0} disabled>choose...</option>
+        {#each products as p (p.id)}<option value={p.id}>{p.code} {p.name}</option>{/each}
+      </select>
+    </label>
+    {#if draft.project}
+      <label
+        >Variant
+        <select bind:value={draft.variant}>
+          {#each variants as v (v.name)}<option value={v.name}>{v.name || 'Main'}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if chosen}
+      <div class="dim small">
+        Slicer projects for:
+        {#each chosen.models as m, i (m.model)}
+          {i ? ', ' : ''}<b>{m.model}</b> ({m.plates.length} plate{m.plates.length === 1 ? '' : 's'}{m.plates.some((p) => p.pieces)
+            ? `, ${m.plates.map((p) => p.pieces || '?').join(' + ')} pcs`
+            : ''}{m.time_s ? `, ${time(m.time_s)}` : ''})
+        {/each}
+        <br />They are alternatives: each plate is printed on whichever of these printers you choose.
+      </div>
+    {:else if draft.project}
+      <p class="bad small">This product has no slicer project for a printer.</p>
+    {/if}
+    <label
+      >Sets
+      <input type="number" min="1" max="10000" bind:value={draft.sets} />
+      <span class="dim small">every plate is printed this many times</span>
+    </label>
+    <fieldset>
+      <legend>Filament</legend>
+      <label class="radio"
+        ><input type="radio" bind:group={draft.colors} value="file" /> Exactly as in the file
+        <span class="dim small">only printers with these colours loaded; otherwise the queue says what to load</span></label
+      >
+      <label class="radio"
+        ><input type="radio" bind:group={draft.colors} value="manual" /> Choose at start
+        <span class="dim small">same material, any colour: pick the slot for each colour when starting</span></label
+      >
+      <label class="radio"
+        ><input type="radio" bind:group={draft.colors} value="same" /> Same colours on every plate
+        <span class="dim small"
+          >any colours, picked at the first start; every other plate must then be printed in the same colours</span
+        ></label
+      >
+      <label class="radio"
+        ><input type="radio" bind:group={draft.colors} value="one" /> One spool for all colours
+        <span class="dim small">the design prints in one colour from one spool of the material (any colour, picked at the first start; every other plate must then be printed in that colour)</span></label
+      >
+    </fieldset>
+    <label>Name <input bind:value={draft.name} placeholder="optional, e.g. order 1234" maxlength="120" /></label>
+    <label>Notes <input bind:value={draft.notes} maxlength="500" /></label>
+    <div class="row">
+      <button class="primary" type="submit" disabled={!chosen || saving || draft.sets < 1}>Add to queue</button>
+      <button
+        type="button"
+        onclick={() => {
+          adding = false;
+          if (project) location.hash = '#/queue';
+        }}>Cancel</button
+      >
+    </div>
+  </form>
+{/if}
+
+{#if coverSummary && (coverSummary.lines.length || coverSummary.missing.length || coverSummary.any.length)}
+  <div class="stockbar" title="The filament the plates left of the active tasks take, against the filament stock (Manage > Stock)">
+    <span class="dim">Filament for the queue:</span>
+    {#each coverSummary.lines as l (l.material + l.color)}
+      <span class="fil" class:short={l.need_g > l.left_g}
+        ><span class="dot" style:background={l.color}></span>{l.material} {l.color_name || l.color}
+        <b>{grams(l.need_g)}</b>
+        <span class="dim">of {grams(Math.max(0, l.left_g))}</span>{#if l.need_g > l.left_g}<span class="bad"
+            >&nbsp;short {grams(l.need_g - Math.max(0, l.left_g))}</span
+          >{/if}</span
+      >
+    {/each}
+    {#each coverSummary.missing as m (m.type + m.color)}
+      <span class="fil short"
+        ><span class="dot" style:background={m.color}></span>{m.type} <b>{grams(m.g)}</b><span class="bad">&nbsp;not in stock</span></span
+      >
+    {/each}
+    {#each coverSummary.any as a (a.type)}
+      <span class="fil" class:short={a.g > a.left}
+        >{a.type} any colour <b>{grams(a.g)}</b> <span class="dim">of {grams(Math.max(0, a.left))} (all colours)</span></span
+      >
+    {/each}
+  </div>
+{/if}
+
+{#if q && open.length === 0}
+  <p class="dim">The queue is empty. Add a task here or with "Queue..." at a variant on a product page.</p>
+{/if}
+
+{#each open as t, i (t.id)}
+  {@const sum = totals(t)}
+  {@const ts = taskState(t)}
+  {@const bars = t.prints.filter((p) => (p.state === 'printing' || p.state === 'paused') && live.printers[p.printer_id])}
+  {@const unfolded = isOpen(t, i)}
+  <div class="task panel st-{ts || 'none'}" class:paused={t.status === 'paused'} class:folded={!unfolded}>
+    <div class="tmain">
+    <a class="tpic" href={projectHref(t.project_id)} title={`${t.project_code} ${t.project_name}`}>
+      {#if t.cover}
+        <img src={projectThumbURL(t.project_id, t.cover, t.cover_time, 's')} alt="" loading="lazy" />
+      {/if}
+    </a>
+    <div class="tbody">
+    <div class="trow">
+      <button
+        class="fold"
+        title={unfolded ? 'Fold the task' : 'Show the task'}
+        aria-label={unfolded ? 'Fold the task' : 'Show the task'}
+        aria-expanded={unfolded}
+        onclick={() => toggle(t, i)}><Icon name={unfolded ? 'chevron-down' : 'chevron-right'} size={16} /></button
+      >
+      <span class="pos">{i + 1}</span>
+      {#if editing === t.id}
+        <input class="tname" bind:value={editDraft.name} placeholder={`${t.project_code} ${t.project_name}`} maxlength="120" />
+      {:else}
+        <b>{t.name}</b>
+      {/if}
+      <a class="small" href={projectHref(t.project_id)}>{t.project_code}{t.variant ? ' / ' + t.variant : ''}</a>
+      <span class="badge" title="Filament rule">{ruleText[t.colors] ?? t.colors}</span>
+      {#if t.status === 'paused'}<span class="badge warn">paused</span>{/if}
+      <span class="dim small">{sum.done} / {sum.copies} plates done{sum.printing ? `, ${sum.printing} printing` : ''}</span>
+      <span class="spacer"></span>
+      <button title="Earlier" disabled={i === 0} onclick={() => move(t, -1)}>&uarr;</button>
+      <button title="Later" disabled={i === open.length - 1} onclick={() => move(t, 1)}>&darr;</button>
+      {#if t.status === 'paused'}
+        <button onclick={() => setStatus(t, 'active')}>Resume</button>
+      {:else}
+        <button title="Keep it, but do not offer it" onclick={() => setStatus(t, 'paused')}>Pause</button>
+      {/if}
+      {#if editing === t.id}
+        <button
+          class="primary"
+          onclick={() => {
+            const inp = { name: editDraft.name, notes: editDraft.notes, colors: editDraft.colors };
+            editing = null;
+            act(() => updateTask(t.id, inp));
+          }}>Save</button
+        >
+        <button onclick={() => (editing = null)}>Cancel</button>
+      {:else}
+        <button
+          onclick={() => {
+            editing = t.id;
+            editDraft = { name: rawName(t), notes: t.notes, colors: t.colors };
+          }}>Edit</button
+        >
+      {/if}
+      {#if confirmDelete === t.id}
+        <span class="ask small">Remove the task?</span>
+        <button class="danger solid" onclick={() => ((confirmDelete = null), act(() => deleteTask(t.id), 'Task removed'))}
+          >Remove</button
+        >
+        <button onclick={() => (confirmDelete = null)}>Cancel</button>
+      {:else}
+        <button class="danger" onclick={() => (confirmDelete = t.id)}>Remove</button>
+      {/if}
+    </div>
+    {#if !unfolded}
+      <!-- folded: the header, what prints now and what needs a look -->
+    {:else if editing === t.id}
+      <div class="editrow small">
+        {#if t.started}
+          <span class="dim" title="The plates already printed followed this rule, so the others must too"
+            >Colours: {ruleText[t.colors]} (fixed: the task is started)</span
+          >
+        {:else}
+          <label class="radio"><input type="radio" bind:group={editDraft.colors} value="file" /> exactly as in the file</label>
+          <label class="radio"><input type="radio" bind:group={editDraft.colors} value="manual" /> choose at start</label>
+          <label class="radio"><input type="radio" bind:group={editDraft.colors} value="same" /> same colours on every plate</label>
+          <label class="radio"><input type="radio" bind:group={editDraft.colors} value="one" /> one spool for all colours</label>
+        {/if}
+        <label>Notes <input bind:value={editDraft.notes} maxlength="500" /></label>
+      </div>
+    {:else if t.notes}
+      <div class="dim small">{t.notes}</div>
+    {/if}
+    {#if unfolded && t.filaments.length}
+      <div class="fils">
+        <span class="dim">File:</span>
+        {#each t.filaments as f, k (k)}
+          <span class="fil"><span class="dot" style:background={f.color || 'transparent'}></span>{f.type || '?'}</span>
+        {/each}
+      </div>
+    {/if}
+    {#if unfolded}
+      {#each [need(t, true), need(t, false)] as nd, k (k)}
+        {#if k === 0 ? t.plates.some((p) => p.left > 0) : true}
+          <div class="fils need">
+            <span class="dim">{k === 0 ? 'Left to print:' : 'Whole task:'}</span>
+            {#each nd.items as f (f.key)}
+              {@const sk = k === 0 && t.status === 'active' ? stockOf(t, f.key) : {}}
+              <span class="fil" title={t.colors === 'one' ? 'one spool for all colours' : `${f.type} ${f.color}`}
+                >{#if f.color}<span class="dot" style:background={f.color}></span>{/if}{f.type}{t.colors === 'one'
+                  ? ' (one spool)'
+                  : ''}
+                <b>{grams(f.g)}</b>{#if sk.missing}<span class="bad small">&nbsp;not in stock</span>{:else if sk.line && f.g > sk.line.left_g}<span
+                    class="bad small">&nbsp;stock {grams(Math.max(0, sk.line.left_g))}</span
+                  >{/if}</span
+              >
+            {/each}
+            {#if nd.timeS}<span class="dim small">{time(nd.timeS)} of printing</span>{/if}
+            {#if nd.unknown}<span class="warn small">+ {nd.unknown} plate{nd.unknown === 1 ? '' : 's'} not sliced yet</span>{/if}
+          </div>
+        {/if}
+      {/each}
+    {/if}
+    {#if unfolded && (t.colors === 'same' || t.colors === 'one')}
+      {@const fx = fixedColours(t)}
+      <div class="fils">
+        <span class="dim">{t.colors === 'one' ? 'Colour:' : 'Colours:'}</span>
+        {#if fx.length}
+          {#each fx as f (f.n)}
+            {#if t.colors === 'one'}
+              <span class="fil" title={`Every plate of this task is printed in ${f.type} ${f.color}`}
+                ><span class="dot" style:background={f.color}></span>{f.type}</span
+              >
+            {:else}
+              <span class="fil" title={`Filament ${f.n}: every plate is printed in ${f.type} ${f.color}`}
+                ><span class="dot" style:background={f.color}></span>{f.n}: {f.type}</span
+              >
+            {/if}
+          {/each}
+          <button class="small" title="Forget these colours: the next plate started fixes them again" onclick={() => resetColours(t)}
+            >Reset colours</button
+          >
+        {:else}
+          <span class="dim small"
+            >{t.colors === 'one'
+              ? 'not fixed yet: the first plate started fixes the colour for all plates'
+              : 'not fixed yet: the first plate started fixes them for all plates'}</span
+          >
+        {/if}
+      </div>
+    {/if}
+    {#if t.problem}<div class="issue bad">{t.problem}</div>{/if}
+    {#if t.prints.length}
+      <div class="now small">
+        {#each t.prints as p (p.printer_id)}
+          <span class="pr {p.state}" class:err={p.error || (p.state === 'on_bed' && p.result !== 'finished')}>
+            <a href={printerHref(p.printer_id)}><span class="label-chip">{p.label}</span></a>
+            {plateText(t, p.plate)}: {p.state === 'on_bed' ? (bedResult[p.result ?? ''] ?? printText.on_bed) : printText[p.state]}
+            {#if p.error}<b class="bad">{p.error}</b>{/if}
+          </span>
+        {/each}
+      </div>
+      {#each t.prints.filter((p) => p.state === 'on_bed' && live.printers[p.printer_id]) as p (p.printer_id)}
+        <BedClear p={live.printers[p.printer_id]} />
+      {/each}
+    {/if}
+    {#if t.issues.length}
+      <div class="issues small">
+        {#each t.issues as is (is.job_id)}
+          <div>
+            <b class="bad">{plateText(t, is.plate, is.plate_name)} {is.result === 'canceled' ? 'stopped by a person' : is.result === 'rejected' ? 'came out bad, to print again' : 'failed'}</b>
+            on <a href={printerHref(is.printer_id)}><span class="label-chip">{is.label || '?'}</span></a>
+            at {when(is.ended_at)}{is.reason ? `: ${is.reason}` : ''}
+          </div>
+        {/each}
+        <button class="small" title="The task is no longer shown red for these prints" onclick={() => act(() => taskIssuesSeen(t.id))}
+          >Seen</button
+        >
+      </div>
+    {/if}
+
+    {#if unfolded}
+    <table class="plates small">
+      <thead>
+        <tr><th>Plate</th><th>Pieces</th><th>Time</th><th>Filament</th><th>Needed</th><th>Done</th><th>Left</th><th>Description</th><th>Printing</th></tr>
+      </thead>
+      <tbody>
+        {#each t.plates as p (p.plate)}
+          <tr class:complete={p.done >= p.copies}>
+            <td>{p.plate}</td>
+            <td>{p.pieces || '?'}</td>
+            <td>{time(p.time_s)}</td>
+            <td class="grams">
+              {#each p.grams ?? [] as gr (gr.slot)}
+                <span title={`Filament ${gr.slot}`}><span class="dot" style:background={fileColour(t, gr.slot)}></span>{grams(gr.used_g)}</span>
+              {/each}
+            </td>
+            <td><input type="number" min="0" max="10000" value={p.copies} onchange={(e) => plateChange(t, p.plate, 'copies', e)} /></td>
+            <td>
+              <input type="number" min="0" max="10000" value={p.done} onchange={(e) => plateChange(t, p.plate, 'done', e)} />
+              {#if p.manual_done}<span class="dim small" title="set by hand, not counted from prints"
+                  >{p.manual_done > 0 ? '+' : ''}{p.manual_done} by hand</span
+                >{/if}
+            </td>
+            <td>{p.left || ''}</td>
+            <td class="desc">
+              {#if !p.models.length}<span class="bad">no printer can print this plate</span>{:else}{p.name ?? ''}{/if}
+            </td>
+            <td class="prog">
+              {#each bars.filter((b) => b.plate === p.plate) as b (b.printer_id)}
+                <div class="pbar" title={`#${b.label} ${plateText(t, b.plate)}`}>
+                  <ProgressBar p={live.printers[b.printer_id]} />
+                </div>
+              {:else}
+                {p.printing || ''}
+              {/each}
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+
+    {/if}
+
+    {#if unfolded && t.status === 'active' && t.plates.some((p) => p.left > 0)}
+      <div class="where">
+        {#if t.plan}
+          {@const pl = t.plan}
+          <div class="plan small">
+            <div>
+              <b>Plan:</b> the task ends about <b class:late={lateHour(pl.done_at)}>{endText(pl.done_at)}</b>
+              {#if pl.in_order_at}<span class="dim">(plates in number order: {endText(pl.in_order_at)})</span>{/if}
+              {#if !pl.exact}<span class="dim">- a good split, maybe not the best</span>{/if}
+              {#if pl.unknown?.length}<span class="warn">- not sliced yet, left out: {pl.unknown.map((n) => `plate ${n}`).join(', ')}</span>{/if}
+            </div>
+            {#each pl.printers as pp (pp.printer_id)}
+              <div class="plan-row">
+                <span class="label-chip">{pp.label}</span>
+                <span class="dim">{new Date(pp.free_at).getTime() <= Date.now() + 60000 ? 'free now' : `free ${endText(pp.free_at)}`}:</span>
+                {#if pp.plates.length}
+                  {#each pp.plates as x, i (i)}<span title={`${endText(x.start_at)} - ${endText(x.end_at)}`}
+                      >{i ? ' > ' : ''}{x.plate}</span
+                    >{/each}
+                  <span class="dim">- done {endText(pp.plates[pp.plates.length - 1].end_at)}</span>
+                {:else}
+                  <span class="dim">nothing of this task</span>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+        <div class="dim small">Where to print:</div>
+        {#if t.printers.length === 0}
+          <div class="issue bad">No printer may print this task: no slicer project for their models, or the product is not allowed there.</div>
+        {/if}
+        {#each t.printers as c (c.printer_id)}
+          {@const key = ck(t, c)}
+          {@const pc = currentPlate(t, c)}
+          {@const lp = live.printers[c.printer_id]}
+          <div class="cand" class:ready={c.ready} class:busy={!c.free}>
+            <div class="crow">
+              <a href={printerHref(c.printer_id)}><span class="label-chip">{c.label}</span></a>
+              <b>{c.name || c.model}</b>
+              <span class="dim small">{c.model}</span>
+              {#if c.switched && !c.cannot_print}
+                <span
+                  class="dim small switched"
+                  title={`The variant's project is made for ${c.from}; the farm switches it to ${c.model} with the OrcaSlicer presets`}
+                  >switched from {(c.from ?? '').replace(/^(Bambu Lab|Creality)\s+/i, '')}</span
+                >
+              {/if}
+              {#if c.cannot_print}
+                <span class="warn small">{c.reason}</span>
+              {:else if !c.free}
+                <span class="dim small">{c.reason}</span>
+              {:else if c.plates.length === 0}
+                <span class="dim small">free; its slicer project has none of the plates still to print</span>
+              {:else}
+                {#if c.plates.length > 1}
+                  <select
+                    value={pc?.plate}
+                    onchange={(e) => (plateSel[key] = Number((e.currentTarget as HTMLSelectElement).value))}
+                  >
+                    {#each c.plates as p (p.plate)}<option value={p.plate}
+                        >{plateText(t, p.plate)}{p.end_at ? ` - ends ${endText(p.end_at)}` : ''}{p.plate === c.next
+                          ? ' - planned'
+                          : ''}{p.check.ok ? '' : ' - not ready'}</option
+                      >{/each}
+                  </select>
+                {:else}
+                  <span class="small">{pc ? plateText(t, pc.plate) : ''}</span>
+                {/if}
+                {#if pc?.check.time_s}<span class="dim small">{time(pc.check.time_s)}</span>{/if}
+                {#if pc?.end_at}<span
+                    class="small ends"
+                    class:late={lateHour(pc.end_at)}
+                    title="When the plate ends if started now: the slicer's time at this printer's usual pace, with slicing and sending"
+                    >ends {endText(pc.end_at)}</span
+                  >{/if}
+                {#if c.next && pc && pc.plate === c.next}<span class="planned small" title="The plan gives this plate to this printer: the whole task ends earliest so"
+                    >planned</span
+                  >{/if}
+                <span class="spacer"></span>
+                {#if pc?.check.ok}
+                  {#if lp?.brand === 'bambu'}
+                    <label class="small"><input type="checkbox" bind:checked={timelapse[key]} /> timelapse</label>
+                  {/if}
+                  {#if starting === key}
+                    <span class="warn small">
+                      {#if phase === 'slicing'}
+                        {prep ? 'Waiting for confirmation...' : 'Slicing...'}
+                      {:else}
+                        Sending...
+                        {#if lp?.storage_task?.kind === 'upload' && !lp.storage_task.finished_at && lp.storage_task.total_bytes}
+                          {Math.round((100 * lp.storage_task.bytes) / lp.storage_task.total_bytes)}%
+                        {/if}
+                      {/if}
+                    </span>
+                  {:else}
+                    <button class="primary" disabled={starting !== null} onclick={() => start(t, c)}>Start here</button>
+                  {/if}
+                {:else}
+                  <span class="bad small">not ready</span>
+                  {#if pc && colourOnly(t, pc.check.problems)}
+                    <button
+                      title="Switch this task to 'choose at start': you pick the slot for each colour; a slot of another material is used with that material's slicer preset (the farm slices the project again)"
+                      onclick={() => anyColour(t)}>Any colour / material</button
+                    >
+                    {#if pc.check.filaments.length > 1}
+                      <button
+                        title="Switch this task to 'one spool for all colours': the plate prints in one colour from one spool of the material"
+                        onclick={() => oneSpool(t)}>One spool</button
+                      >
+                    {/if}
+                  {/if}
+                {/if}
+              {/if}
+            </div>
+            {#if c.free && pc}
+              {#if t.colors === 'one' && pc.check.filaments.length}
+                {@const v = slotValue(t, c, pc, pc.check.filaments[0].slot)}
+                <div class="slots small">
+                  <label>
+                    {#each pc.check.filaments as f (f.slot)}<span class="dot" style:background={f.color || 'transparent'}></span>{/each}
+                    all colours &rarr;
+                    <span class="dot" style:background={trayColor(c.printer_id, v)}></span>
+                    <select value={v} onchange={(e) => setAllSlots(t, c, pc, (e.currentTarget as HTMLSelectElement).value)}>
+                      <option value="" disabled>choose a slot</option>
+                      {#each loadedTrays(c.printer_id) as tr (trayKey(tr))}
+                        <option value={trayKey(tr)}>{trayLabel(c.printer_id, tr)}</option>
+                      {/each}
+                    </select>
+                    {#if otherMaterial(c.printer_id, v, pc.check.filaments[0].type)}
+                      <span class="warn">prints as {otherMaterial(c.printer_id, v, pc.check.filaments[0].type)} (sliced again)</span>
+                    {/if}
+                  </label>
+                </div>
+              {:else if picksSlots(t) && pc.check.filaments.length}
+                <div class="slots small">
+                  {#each pc.check.filaments as f (f.slot)}
+                    {@const v = slotValue(t, c, pc, f.slot)}
+                    <label>
+                      <span class="dot" style:background={f.color || 'transparent'}></span>
+                      {f.type}{#if (t.colors === 'same' && t.color_set?.[f.slot]) || (t.colors === 'one' && fixedColours(t).length)}<span class="dim">(fixed)</span>{/if} &rarr;
+                      <span class="dot" style:background={trayColor(c.printer_id, v)}></span>
+                      <select
+                        value={v}
+                        onchange={(e) => (slotSel[`${key}:${pc.plate}:${f.slot}`] = (e.currentTarget as HTMLSelectElement).value)}
+                      >
+                        <option value="" disabled>choose a slot</option>
+                        {#each loadedTrays(c.printer_id) as tr (trayKey(tr))}
+                          <option value={trayKey(tr)}>{trayLabel(c.printer_id, tr)}</option>
+                        {/each}
+                      </select>
+                      {#if otherMaterial(c.printer_id, v, f.type)}
+                        <span class="warn">prints as {otherMaterial(c.printer_id, v, f.type)} (sliced again)</span>
+                      {/if}
+                    </label>
+                  {/each}
+                </div>
+              {:else if pc.check.filaments.length}
+                <div class="fils">
+                  {#each pc.check.filaments as f (f.slot)}
+                    <span class="fil {f.match}" title={f.match === 'none' ? 'not loaded' : f.match === 'close' ? 'different shade' : 'loaded'}>
+                      <span class="dot" style:background={f.color || 'transparent'}></span>
+                      {f.type}
+                      {#if f.tray_name && f.match !== 'none'}<span class="dim">in {f.tray_name}</span>{/if}
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              {#each pc.check.problems as is (is.text)}<div class="issue bad">{is.text}</div>{/each}
+              {#if picksSlots(t) && sharedSlots(t, c, pc)}<div class="issue note">{sharedSlots(t, c, pc)}</div>{/if}
+              {#each warningsOf(t, c, pc) as text (text)}<div class="issue warn">{text}</div>{/each}
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+    </div>
+    </div>
+    {#if bars.length && !unfolded}
+      <div class="bars">
+        {#each bars as p (p.printer_id)}
+          <div class="barrow" title={`#${p.label} ${plateText(t, p.plate)}`}>
+            {#if bars.length > 1}<span class="blabel">{p.label}</span>{/if}
+            <div class="bar"><ProgressBar p={live.printers[p.printer_id]} showText={false} /></div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/each}
+
+{#if done.length}
+  <button class="link" onclick={() => (showDone = !showDone)}>{showDone ? 'Hide' : 'Show'} finished tasks ({done.length})</button>
+  {#if showDone}
+    {#each done as t (t.id)}
+      {@const sum = totals(t)}
+      <div class="task panel finished">
+        <div class="trow">
+          {#if t.cover}
+            <img class="mini" src={projectThumbURL(t.project_id, t.cover, t.cover_time, 's')} alt="" loading="lazy" />
+          {/if}
+          <b>{t.name}</b>
+          <a class="small" href={projectHref(t.project_id)}>{t.project_code}{t.variant ? ' / ' + t.variant : ''}</a>
+          <span class="good small">done {sum.done} / {sum.copies} plates</span>
+          <span class="dim small">{t.done_at ? new Date(t.done_at).toLocaleString() : ''}</span>
+          <span class="spacer"></span>
+          <button
+            title="Print one more set"
+            onclick={() => act(() => Promise.all(t.plates.map((p) => setTaskPlate(t.id, p.plate, p.copies + 1, p.done))))}
+            >One more set</button
+          >
+          <button class="danger" onclick={() => act(() => deleteTask(t.id), 'Task removed')}>Remove</button>
+        </div>
+      </div>
+    {/each}
+  {/if}
+{/if}
+
+<style>
+  .stockbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .stockbar .fil.short {
+    border-color: var(--bad, #ef4444);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .add {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 680px;
+    margin: 10px 0;
+  }
+  .add label {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .add label.radio {
+    align-items: baseline;
+  }
+  .add input[type='number'] {
+    width: 6em;
+  }
+  fieldset {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .task {
+    margin: 10px 0;
+  }
+  .tmain {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .task.st-printing {
+    border: 2px solid var(--st-printing);
+  }
+  .task.st-bed {
+    border: 2px solid var(--st-bed);
+  }
+  .task.st-error {
+    border: 2px solid var(--st-failed);
+  }
+  .now {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-top: 6px;
+  }
+  .pr {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pr.printing {
+    color: var(--st-printing);
+  }
+  .pr.sending {
+    color: var(--st-preparing);
+  }
+  .pr.paused {
+    color: var(--st-paused);
+  }
+  .pr.on_bed {
+    color: var(--st-bed);
+  }
+  .pr.err {
+    color: var(--st-failed);
+  }
+  .issues {
+    margin-top: 6px;
+    padding: 4px 10px;
+    border-left: 3px solid var(--st-failed);
+    background: var(--surface-2);
+    border-radius: 0 6px 6px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+  .bars {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .barrow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .barrow .bar {
+    flex: 1;
+  }
+  .plates td.prog {
+    min-width: 150px;
+  }
+  .pbar + .pbar {
+    margin-top: 3px;
+  }
+  .blabel {
+    font-size: 11px;
+    color: var(--text-dim);
+    min-width: 1.5em;
+  }
+  .tbody {
+    flex: 1;
+    min-width: 0;
+  }
+  .tpic {
+    flex: none;
+    width: 80px;
+    height: 80px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .tpic img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .mini {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+    border-radius: 4px;
+    background: var(--surface-2);
+  }
+  @media (max-width: 640px) {
+    .tpic {
+      width: 56px;
+      height: 56px;
+    }
+  }
+  .task.paused {
+    opacity: 0.7;
+  }
+  .trow,
+  .crow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .pos {
+    font-weight: 700;
+    color: var(--text-dim);
+    min-width: 1.5em;
+  }
+  .tname {
+    min-width: 260px;
+  }
+  .badge {
+    font-size: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0 8px;
+    color: var(--text-dim);
+  }
+  .badge.warn {
+    border-color: var(--warn);
+    color: var(--warn);
+  }
+  .editrow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-top: 6px;
+  }
+  .fils {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .fil {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0 8px;
+  }
+  .fil.none {
+    border-color: var(--danger);
+  }
+  .fil.close {
+    border-color: var(--warn);
+  }
+  .plan {
+    margin: 4px 0 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .plan-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-top: 2px;
+  }
+  .ends.late,
+  .plan .late {
+    color: #f59e0b;
+  }
+  .planned {
+    color: #22c55e;
+    border: 1px solid #22c55e;
+    border-radius: 8px;
+    padding: 0 6px;
+  }
+  .need b {
+    margin-left: 4px;
+  }
+  .grams {
+    white-space: nowrap;
+  }
+  .grams > span + span {
+    margin-left: 8px;
+  }
+  .grams .dot {
+    margin-right: 3px;
+  }
+  .dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .plates {
+    margin-top: 6px;
+    border-collapse: collapse;
+  }
+  .plates th,
+  .plates td {
+    text-align: left;
+    padding: 2px 10px 2px 0;
+  }
+  .plates th {
+    color: var(--text-dim);
+    font-weight: normal;
+  }
+  .plates td.desc {
+    max-width: 28em;
+    overflow-wrap: anywhere;
+  }
+  .plates input {
+    width: 4.5em;
+    padding: 1px 4px;
+  }
+  .plates tr.complete td {
+    color: var(--ok);
+  }
+  .where {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .cand {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+  }
+  .switched {
+    font-style: italic;
+  }
+  .cand.ready {
+    border-color: var(--ok);
+  }
+  .cand.busy {
+    opacity: 0.65;
+  }
+  .slots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-top: 4px;
+  }
+  .slots label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .issue {
+    font-size: 13px;
+    margin-top: 3px;
+  }
+  .issue.note {
+    color: var(--text-dim);
+  }
+  .bad {
+    color: var(--danger);
+  }
+  .warn {
+    color: var(--warn);
+  }
+  .good {
+    color: var(--ok);
+  }
+  .dim {
+    color: var(--text-dim);
+  }
+  .small {
+    font-size: 13px;
+  }
+  .ask {
+    color: var(--warn);
+  }
+  button.link {
+    background: none;
+    border: none;
+    color: var(--accent, var(--text));
+    padding: 0;
+    margin-top: 8px;
+    cursor: pointer;
+  }
+  .fold {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 4px;
+    line-height: 1;
+    background: transparent;
+  }
+  .task.folded {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  .task.folded .tpic {
+    width: 32px;
+    height: 32px;
+  }
+  .task.folded .tmain {
+    align-items: center;
+  }
+</style>

@@ -1,0 +1,285 @@
+<script lang="ts">
+  // Filament left on the shelf by material and colour (all brands and spools
+  // together): bought or counted, minus what the prints used since.
+  import { onMount } from 'svelte';
+  import { addFilamentCount, deleteFilamentCount, getStock } from '../../lib/api';
+  import type { Stock } from '../../lib/api';
+  import { toast } from '../../lib/toasts.svelte';
+
+  let stock = $state<Stock | null>(null);
+  let showCounts = $state(false);
+
+  // The count being entered: for a line (key) or a new material and colour.
+  type CountForm = { key: string; material: string; color: string; color_name: string; kg: number | null; note: string };
+  let form = $state<CountForm | null>(null);
+  let saving = $state(false);
+
+  async function load() {
+    try {
+      stock = await getStock();
+    } catch (err) {
+      toast('error', (err as Error).message, 7000);
+    }
+  }
+  onMount(() => void load());
+
+  function kg(g: number): string {
+    const neg = g < 0;
+    g = Math.abs(g);
+    const s = g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
+    return neg ? `-${s}` : s;
+  }
+
+  function day(t?: string): string {
+    return t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  }
+
+  function startCount(key: string, material = '', color = '#FFFFFF', color_name = '', leftG?: number) {
+    form = { key, material, color, color_name, kg: leftG !== undefined ? Math.max(0, Math.round(leftG / 100) / 10) : null, note: '' };
+  }
+
+  async function saveCount(e: Event) {
+    e.preventDefault();
+    if (!form || form.kg === null) return;
+    saving = true;
+    try {
+      await addFilamentCount({
+        material: form.material,
+        color: form.color,
+        color_name: form.color_name,
+        grams: Math.round(form.kg * 1000),
+        note: form.note,
+      });
+      form = null;
+      await load();
+    } catch (err) {
+      toast('error', (err as Error).message, 7000);
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function removeCount(id: number) {
+    try {
+      await deleteFilamentCount(id);
+      await load();
+    } catch (err) {
+      toast('error', (err as Error).message, 7000);
+    }
+  }
+</script>
+
+{#snippet countForm(f: CountForm, isNew: boolean)}
+  <form class="countform" onsubmit={saveCount}>
+    {#if isNew}
+      <input list="materials-stock" bind:value={f.material} placeholder="PLA" class="w-mat" required />
+      <input type="color" bind:value={f.color} title="Colour" />
+      <input bind:value={f.color_name} placeholder="colour name" class="w-cname" />
+    {/if}
+    <label>on the shelf now <input type="number" min="0" step="0.05" bind:value={f.kg} class="w-kg" required /> kg</label>
+    <input bind:value={f.note} placeholder="note" class="w-note" />
+    <button class="primary" disabled={saving}>Save count</button>
+    <button type="button" onclick={() => (form = null)}>Cancel</button>
+  </form>
+{/snippet}
+
+<datalist id="materials-stock">
+  {#each ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'PVA'] as m (m)}<option value={m}></option>{/each}
+</datalist>
+
+<div class="head">
+  <button onclick={() => startCount('new')} disabled={form?.key === 'new'}>Count filament on the shelf</button>
+  <span class="dim">For spools bought before purchases were recorded, or to correct the numbers.</span>
+</div>
+{#if form?.key === 'new'}
+  <div class="panel newcount">{@render countForm(form, true)}</div>
+{/if}
+
+{#if stock}
+  {#if stock.lines.length}
+    <section class="panel">
+      <table>
+        <thead>
+          <tr>
+            <th>Filament</th><th>Brands</th><th class="num">Left</th><th class="num">Bought</th><th class="num">Used</th><th>Counted from</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each stock.lines as l (l.material + l.color)}
+            {@const key = l.material + l.color}
+            <tr>
+              <td>
+                <span class="swatch" style:background={l.color} title={l.color}></span>
+                <strong>{l.material}</strong>
+                {l.color_name || ''}
+                <span class="dim mono small">{l.color}</span>
+              </td>
+              <td class="dim">{l.brands.join(', ')}</td>
+              <td class="num left" class:low={l.left_g < 300} class:neg={l.left_g < 0}>{kg(l.left_g)}</td>
+              <td class="num dim">{l.bought_g ? `${kg(l.bought_g)} (${l.spools} sp.)` : ''}</td>
+              <td class="num dim" title={`${l.prints} prints`}>{l.used_g ? kg(l.used_g) : ''}</td>
+              <td class="dim small">
+                {#if l.last_count}counted {day(l.last_count)}{:else}bought {day(l.since)}{/if}
+              </td>
+              <td><button onclick={() => startCount(key, l.material, l.color, l.color_name, l.left_g)}>Count</button></td>
+            </tr>
+            {#if form?.key === key}
+              <tr class="formrow"><td colspan="7">{@render countForm(form, false)}</td></tr>
+            {/if}
+          {/each}
+        </tbody>
+      </table>
+      <p class="dim note">
+        Colours that look alike are one line (one material). Used = what the slicer planned for the prints since the count or
+        the first purchase, not weighed: count the shelf now and then to stay close.
+      </p>
+    </section>
+  {:else}
+    <p class="dim">Nothing yet: add a purchase with filament or count the filament on the shelf.</p>
+  {/if}
+
+  {#if stock.unmatched.length}
+    <section class="panel unmatched">
+      <h3>Printed with filament not in the stock</h3>
+      <table>
+        <tbody>
+          {#each stock.unmatched as u (u.material + u.color)}
+            {@const key = 'u' + u.material + u.color}
+            <tr>
+              <td><span class="swatch" style:background={u.color || 'transparent'}></span> <strong>{u.material}</strong> <span class="dim mono small">{u.color}</span></td>
+              <td class="num dim">{kg(u.used_g)} in {u.prints} prints</td>
+              <td><button onclick={() => startCount(key, u.material, u.color || '#FFFFFF')}>Count it</button></td>
+            </tr>
+            {#if form?.key === key}
+              <tr class="formrow"><td colspan="3">{@render countForm(form, false)}</td></tr>
+            {/if}
+          {/each}
+        </tbody>
+      </table>
+      <p class="dim note">Nothing of these colours was bought or counted, so their use is not subtracted anywhere.</p>
+    </section>
+  {/if}
+
+  {#if stock.counts.length}
+    <button class="link" onclick={() => (showCounts = !showCounts)}>{showCounts ? 'Hide' : 'Show'} the counts made ({stock.counts.length})</button>
+    {#if showCounts}
+      <section class="panel">
+        <table>
+          <tbody>
+            {#each [...stock.counts].reverse() as c (c.id)}
+              <tr>
+                <td class="dim small">{day(c.at)}</td>
+                <td><span class="swatch" style:background={c.color}></span> {c.material} {c.color_name}</td>
+                <td class="num">{kg(c.grams)}</td>
+                <td class="dim">{c.note}</td>
+                <td><button class="danger" onclick={() => removeCount(c.id)}>Delete</button></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
+    {/if}
+  {/if}
+{/if}
+
+<style>
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .newcount {
+    margin-bottom: 12px;
+  }
+  section {
+    margin-bottom: 12px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th {
+    text-align: left;
+    font-weight: 500;
+    color: var(--text-dim);
+    font-size: 12px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .left {
+    font-weight: 600;
+  }
+  .left.low {
+    color: var(--warn);
+  }
+  .left.neg {
+    color: var(--danger);
+  }
+  .small {
+    font-size: 12px;
+  }
+  .swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    vertical-align: -2px;
+  }
+  .note {
+    font-size: 12px;
+    margin: 10px 0 0;
+  }
+  .countform {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .countform label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-dim);
+  }
+  input[type='color'] {
+    width: 40px;
+    height: 32px;
+    padding: 2px;
+  }
+  .w-mat {
+    width: 80px;
+  }
+  .w-cname {
+    width: 130px;
+  }
+  .w-kg {
+    width: 80px;
+  }
+  .w-note {
+    width: 200px;
+  }
+  .formrow td {
+    background: var(--surface-2);
+  }
+  .unmatched h3 {
+    margin-top: 0;
+  }
+  button.link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    margin-bottom: 8px;
+  }
+</style>

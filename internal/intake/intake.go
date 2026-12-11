@@ -1,0 +1,546 @@
+// Package intake receives print projects from other programs (a model
+// generator, a design tool): one call puts slicer projects (3MF) into the
+// catalog - finding or creating the category, the product and the variant -
+// and may add a print task to the queue. Printing itself is still started by
+// a person from the queue.
+//
+// The rules a sender relies on are documented for it in pack/ (a skill for an
+// AI assistant plus a Python client); keep them in step with this file.
+package intake
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/kuzubov/farmchestra/internal/projects"
+	"github.com/kuzubov/farmchestra/internal/queue"
+	"github.com/kuzubov/farmchestra/internal/store"
+)
+
+// APIVersion changes when a sender would have to change.
+// 2: one slicer project per variant, switched by the farm to the other
+// printer models; lock_model; printers in the answer.
+const APIVersion = 2
+
+// Error codes a sender can act on (Error.Code).
+const (
+	CodeBadRequest = "bad_request" // the meta is wrong: fix the request
+	CodeBadFile    = "bad_file"    // a file cannot be used: fix the file
+	CodeExists     = "exists"      // the variant has a slicer project already: ask, then send with replace
+	CodeQueue      = "queue"       // saved, but the task could not be added
+)
+
+// Error is a refusal with a code for the sender.
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"error"`
+	// Existing lists the files already there (code exists).
+	Existing []Existing `json:"existing,omitempty"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func fail(code, format string, a ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, a...)}
+}
+
+// Existing is a slicer project already in the variant (with its printer model).
+type Existing struct {
+	Model string `json:"model"`
+	File  string `json:"file"`
+}
+
+// Meta is what the sender says about the files.
+type Meta struct {
+	Source   string `json:"source"`   // the sending program, e.g. "shop_generators"
+	Category string `json:"category"` // display name; created when missing
+	Product  string `json:"product"`  // matched by name (case, spaces, "_" and "-" ignored)
+	Variant  string `json:"variant"`  // "" = the main variant
+	OneOff   bool   `json:"one_off"`  // a single order: hidden from the catalog, deleted after printing
+	Replace  bool   `json:"replace"`  // replace the variant's slicer project
+	// LockModel: print the variant only on the printer model of its project,
+	// never switched to another one; nil keeps the variant's setting.
+	LockModel *bool    `json:"lock_model"`
+	Notes     string   `json:"notes"` // product notes, used when the product is created
+	Tags      []string `json:"tags"`  // added to the product
+	// Params are the settings the variant was made with, kept as ParamsFile.
+	Params json.RawMessage `json:"params"`
+	// Queue adds a print task for the variant when set.
+	Queue *QueueRequest `json:"queue"`
+}
+
+// QueueRequest is the task to add.
+type QueueRequest struct {
+	Sets   int    `json:"sets"`   // how many times every plate is printed, default 1
+	Colors string `json:"colors"` // "file" (colours of the 3MF, default) or "manual"
+	Name   string `json:"name"`
+	Notes  string `json:"notes"`
+}
+
+// Upload is a received file, stored in a temporary file by the caller.
+type Upload struct {
+	Name string
+	Path string
+}
+
+// Result tells the sender what happened.
+type Result struct {
+	Project  ProjectRef `json:"project"`
+	Category *NamedRef  `json:"category"`
+	Variant  VariantRef `json:"variant"`
+	Files    []FileRef  `json:"files"`
+	// Printers tells, for every printer model of the farm, whether the
+	// variant can be printed on it.
+	Printers []PrinterRef `json:"printers"`
+	Task     *TaskRef     `json:"task"`
+	Warnings []string     `json:"warnings"`
+}
+
+// PrinterRef is one printer model of the farm and the variant.
+type PrinterRef struct {
+	Model string `json:"model"`
+	// How: "own" (the project is made for it), "switched" (the farm switches
+	// the project to it) or "no" (Problem and Text tell why).
+	How     string `json:"how"`
+	Problem string `json:"problem,omitempty"` // does_not_fit, no_presets, no_process, no_filament, nozzles, locked
+	Text    string `json:"text,omitempty"`
+	// Process is the process preset used when switched; ProcessFrom the
+	// project's own when the printer has no preset of that name.
+	Process     string `json:"process,omitempty"`
+	ProcessFrom string `json:"process_from,omitempty"`
+}
+
+// ProjectRef names the product.
+type ProjectRef struct {
+	ID      int64  `json:"id"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	OneOff  bool   `json:"one_off"`
+	Created bool   `json:"created"`
+	URL     string `json:"url"` // path in the farm UI
+}
+
+// NamedRef names a category.
+type NamedRef struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Created bool   `json:"created"`
+}
+
+// VariantRef names the variant.
+type VariantRef struct {
+	Name      string `json:"name"`
+	Created   bool   `json:"created"`
+	LockModel bool   `json:"lock_model"`
+}
+
+// FileRef is one stored slicer project.
+type FileRef struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Model    string `json:"model"`
+	Plates   int    `json:"plates"`
+	Replaced bool   `json:"replaced"`
+	// TowerIssues: plates whose wipe tower stands on or too close to the
+	// parts; the farm's slicer refuses such a file. Each says how to fix it
+	// (fix_x/fix_y, or disable). Also in warnings.
+	TowerIssues []projects.TowerIssue `json:"tower_issues,omitempty"`
+}
+
+// TaskRef is the added queue task.
+type TaskRef struct {
+	ID   int64  `json:"id"`
+	Sets int    `json:"sets"`
+	URL  string `json:"url"`
+}
+
+// Service receives projects; one at a time.
+type Service struct {
+	log      *slog.Logger
+	store    *store.Store
+	projects *projects.Manager
+	queue    *queue.Queue
+
+	mu sync.Mutex
+}
+
+// New creates the service.
+func New(log *slog.Logger, st *store.Store, pm *projects.Manager, q *queue.Queue) *Service {
+	return &Service{log: log, store: st, projects: pm, queue: q}
+}
+
+// checked is a 3MF that passed the checks.
+type checked struct {
+	Upload
+	model  string
+	plates int
+	tower  []projects.TowerIssue
+}
+
+// Receive stores the slicer projects of a sender and adds the task. Every
+// file is checked before anything is created, so a refused request changes
+// nothing.
+func (s *Service) Receive(ctx context.Context, m Meta, files []Upload, preview *Upload) (*Result, error) {
+	m.Category = strings.Join(strings.Fields(m.Category), " ")
+	m.Product = strings.Join(strings.Fields(m.Product), " ")
+	m.Variant = strings.TrimSpace(m.Variant)
+	if m.Product == "" {
+		return nil, fail(CodeBadRequest, "product is required")
+	}
+	if len(files) == 0 {
+		return nil, fail(CodeBadRequest, "no slicer project (3MF) sent")
+	}
+	if len(files) > 1 {
+		return nil, fail(CodeBadRequest, "%d slicer projects sent: send ONE per variant, made for any farm printer - the farm switches it to the other printer models",
+			len(files))
+	}
+	if m.Variant != "" {
+		v, err := projects.VariantName(m.Variant)
+		if err != nil {
+			return nil, fail(CodeBadRequest, "bad variant name %q", m.Variant)
+		}
+		m.Variant = v
+	}
+	if len(m.Params) > 0 && !json.Valid(m.Params) {
+		return nil, fail(CodeBadRequest, "params must be JSON")
+	}
+	if m.Queue != nil {
+		if m.Queue.Sets == 0 {
+			m.Queue.Sets = 1
+		}
+		if m.Queue.Sets < 1 || m.Queue.Sets > 10000 {
+			return nil, fail(CodeBadRequest, "queue.sets must be 1 to 10000")
+		}
+		if c := m.Queue.Colors; c != "" && c != store.ColorsFile && c != store.ColorsManual && c != store.ColorsSame && c != store.ColorsOne {
+			return nil, fail(CodeBadRequest, "queue.colors must be %q, %q, %q or %q", store.ColorsFile, store.ColorsManual, store.ColorsSame, store.ColorsOne)
+		}
+	}
+	if preview != nil && projects.KindOf(preview.Name) != projects.FileImage {
+		return nil, fail(CodeBadFile, "%s: the preview must be a picture (PNG, JPEG)", preview.Name)
+	}
+
+	c, err := check(files[0])
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res := &Result{Files: []FileRef{}, Warnings: []string{}}
+
+	kind := store.ProjectPermanent
+	if m.OneOff {
+		kind = store.ProjectOneOff
+	}
+	p, err := s.findProject(ctx, m.Product, kind)
+	if err != nil {
+		return nil, err
+	}
+
+	// A variant has one slicer project: one already there is replaced only
+	// when the sender says so (asked before anything is created).
+	var existing []projects.File
+	if p != nil {
+		all, err := s.projects.Sync(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range all {
+			if f.Kind == projects.FileSlicer && f.Variant == m.Variant {
+				existing = append(existing, f)
+			}
+		}
+		if len(existing) > 0 && !m.Replace {
+			e := fail(CodeExists, "%s / %s already has a slicer project (%s): send again with replace to put the new one in its place",
+				p.Name, variantLabel(m.Variant), existing[0].Name)
+			for _, f := range existing {
+				e.Existing = append(e.Existing, Existing{Model: projects.PrinterModel(f.ProjectFile), File: f.Path})
+			}
+			return nil, e
+		}
+	}
+
+	if m.Category != "" && (p == nil || p.CategoryID == 0) {
+		cat, created, err := s.category(ctx, m.Category)
+		if err != nil {
+			return nil, err
+		}
+		res.Category = &NamedRef{ID: cat.ID, Name: cat.Name, Created: created}
+	}
+	if p == nil {
+		in := projects.Input{Name: &m.Product, Kind: &kind, Notes: &m.Notes, Tags: &m.Tags}
+		if res.Category != nil {
+			in.Category = &res.Category.ID
+		}
+		if p, err = s.projects.Create(ctx, in); err != nil {
+			return nil, fail(CodeBadRequest, "cannot create the product: %v", err)
+		}
+		res.Project.Created = true
+	} else {
+		in := projects.Input{}
+		if res.Category != nil {
+			in.Category = &res.Category.ID
+		}
+		if len(m.Tags) > 0 {
+			tags := append(append([]string{}, p.Tags...), m.Tags...)
+			in.Tags = &tags
+		}
+		if in.Category != nil || in.Tags != nil {
+			if p, err = s.projects.Update(ctx, p.ID, in); err != nil {
+				return nil, err
+			}
+		}
+		if res.Category == nil && p.CategoryID != 0 {
+			res.Category = &NamedRef{ID: p.CategoryID, Name: s.store.CategoryName(ctx, p.CategoryID)}
+		}
+	}
+	res.Project = ProjectRef{ID: p.ID, Code: p.Code, Name: p.Name, OneOff: p.Kind == store.ProjectOneOff,
+		Created: res.Project.Created, URL: fmt.Sprintf("#/projects/%d", p.ID)}
+
+	res.Variant.Name = m.Variant
+	if m.Variant != "" {
+		if _, err := s.projects.CreateVariant(ctx, p, m.Variant); err == nil {
+			res.Variant.Created = true
+		} else if !errors.Is(err, projects.ErrVariantExists) {
+			return nil, err
+		}
+	}
+
+	ref := FileRef{Name: c.Name, Model: c.model, Plates: c.plates, TowerIssues: c.tower}
+	for _, is := range c.tower {
+		res.Warnings = append(res.Warnings, c.Name+": "+is.Text)
+	}
+	stored, err := s.store3MF(ctx, p, m.Variant, c, m.Replace)
+	if err != nil {
+		return nil, err
+	}
+	ref.Name, ref.Path = stored.Name, stored.Path
+	// The new project is in (the catalog removed the old ones of the variant).
+	ref.Replaced = len(existing) > 0
+	res.Files = append(res.Files, ref)
+	if m.LockModel != nil {
+		if err := s.projects.SetVariantSettings(ctx, p, m.Variant, projects.VariantSettings{LockModel: *m.LockModel}); err != nil {
+			res.Warnings = append(res.Warnings, "lock_model not saved: "+err.Error())
+		}
+	}
+	res.Variant.LockModel = s.projects.VariantSettings(p, m.Variant).LockModel
+	res.Printers = s.printers(ctx, p, stored.Path)
+	for _, pr := range res.Printers {
+		if pr.How == "no" && pr.Problem != "locked" {
+			res.Warnings = append(res.Warnings, pr.Model+": "+pr.Text)
+		}
+	}
+
+	if len(m.Params) > 0 {
+		doc, _ := json.MarshalIndent(map[string]any{"source": m.Source, "sent_at": time.Now().UTC().Format(time.RFC3339),
+			"params": m.Params}, "", "  ")
+		if _, err := s.projects.SaveVariantFile(ctx, p, m.Variant, projects.ParamsFile, bytes.NewReader(doc)); err != nil {
+			res.Warnings = append(res.Warnings, "parameters not saved: "+err.Error())
+		}
+	}
+	if preview != nil {
+		if err := s.savePreview(ctx, p, m.Variant, *preview); err != nil {
+			res.Warnings = append(res.Warnings, "preview not saved: "+err.Error())
+		}
+	}
+
+	if m.Queue != nil {
+		t, err := s.queue.Create(ctx, queue.TaskInput{ProjectID: p.ID, Variant: m.Variant, Sets: m.Queue.Sets,
+			Colors: m.Queue.Colors, Name: m.Queue.Name, Notes: m.Queue.Notes})
+		if err != nil {
+			// The files are stored: the sender reports it, the task can be added in the farm.
+			res.Warnings = append(res.Warnings, "the print task was not added: "+err.Error())
+		} else {
+			res.Task = &TaskRef{ID: t.ID, Sets: t.Sets, URL: "#/queue"}
+		}
+	}
+	s.log.Info("intake", "source", m.Source, "project", p.Code, "name", p.Name, "variant", m.Variant,
+		"files", len(res.Files), "created", res.Project.Created, "task", res.Task != nil, "warnings", len(res.Warnings))
+	return res, nil
+}
+
+// check reads one sent file: a slicer project for a known printer model.
+func check(f Upload) (checked, error) {
+	if projects.KindOf(f.Name) != projects.FileSlicer {
+		if projects.KindOf(f.Name) == projects.FilePrint {
+			return checked{}, fail(CodeBadFile, "%s: G-code is not accepted, send the slicer project (3MF): the farm slices it when it prints", f.Name)
+		}
+		return checked{}, fail(CodeBadFile, "%s: only slicer projects (.3mf) are accepted", f.Name)
+	}
+	meta, _ := projects.ReadAs(f.Path, f.Name)
+	switch {
+	case meta.Error != "":
+		return checked{}, fail(CodeBadFile, "%s: cannot be read: %s", f.Name, meta.Error)
+	case meta.Sliced:
+		return checked{}, fail(CodeBadFile, "%s: a sliced plate (G-code inside), send the slicer project instead", f.Name)
+	case meta.IsGeometryOnly():
+		return checked{}, fail(CodeBadFile, "%s: geometry only, no printer settings: save it as a Bambu Studio / OrcaSlicer project", f.Name)
+	case meta.PrinterModel == "":
+		return checked{}, fail(CodeBadFile, "%s: the printer model is not set in the project", f.Name)
+	}
+	return checked{Upload: f, model: meta.PrinterModel, plates: len(projects.PlatesOf(meta)), tower: projects.TowerIssues(meta)}, nil
+}
+
+func (s *Service) store3MF(ctx context.Context, p *store.Project, variant string, c checked, replace bool) (projects.File, error) {
+	r, err := os.Open(c.Path)
+	if err != nil {
+		return projects.File{}, err
+	}
+	defer r.Close()
+	f, err := s.projects.UploadTo(ctx, p, variant, c.Name, r, replace)
+	if errors.Is(err, projects.ErrExists) {
+		return f, &Error{Code: CodeExists, Message: fmt.Sprintf("%s: a file with this name is already in %s: rename it or send with replace",
+			c.Name, p.Name)}
+	}
+	return f, err
+}
+
+func (s *Service) savePreview(ctx context.Context, p *store.Project, variant string, u Upload) error {
+	r, err := os.Open(u.Path)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	// One preview per variant: the old one (maybe another format) goes.
+	files, _ := s.projects.Sync(ctx, p)
+	for _, f := range files {
+		if f.Variant == variant && projects.IsRender(f.ProjectFile) {
+			_ = s.projects.DeleteFile(ctx, p, f.ID)
+		}
+	}
+	_, err = s.projects.SaveVariantFile(ctx, p, variant, projects.RenderName+strings.ToLower(path.Ext(u.Name)), r)
+	return err
+}
+
+// printers tells for every printer model of the farm whether the variant's
+// new project (path) can be printed on it.
+func (s *Service) printers(ctx context.Context, p *store.Project, path string) []PrinterRef {
+	out := []PrinterRef{}
+	files, err := s.projects.Sync(ctx, p)
+	if err != nil {
+		return out
+	}
+	for _, f := range files {
+		if f.Path != path {
+			continue
+		}
+		own := projects.PrinterModel(f.ProjectFile)
+		var meta projects.Meta
+		_ = json.Unmarshal(f.Meta, &meta)
+		ownFit := projects.OwnFit(meta)
+		for _, model := range s.projects.FarmModels() {
+			if projects.SameModel(model, own) {
+				if ownFit != "" {
+					out = append(out, PrinterRef{Model: model, How: "no", Problem: "does_not_fit", Text: ownFit})
+				} else {
+					out = append(out, PrinterRef{Model: model, How: "own"})
+				}
+			}
+		}
+		if len(out) == 0 {
+			out = append(out, PrinterRef{Model: own, How: "own", Text: "no printer of this model on the farm"})
+		}
+		for _, ms := range f.Models {
+			pr := PrinterRef{Model: ms.Model, How: "switched"}
+			if ms.Slice != nil && ms.Slice.Switch != nil {
+				sw := ms.Slice.Switch
+				pr.Process, pr.ProcessFrom = sw.Process, sw.ProcessFrom
+				if !sw.OK() {
+					pr = PrinterRef{Model: ms.Model, How: "no", Problem: sw.Problem, Text: sw.Text}
+				}
+			}
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// findProject finds a product by name among products of the same kind.
+func (s *Service) findProject(ctx context.Context, name, kind string) (*store.Project, error) {
+	list, err := s.store.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	key := nameKey(name)
+	for _, p := range list {
+		if p.Kind == kind && nameKey(p.Name) == key {
+			return s.store.GetProject(ctx, p.ID)
+		}
+	}
+	return nil, nil
+}
+
+// category finds a category by name (case ignored) or creates it.
+func (s *Service) category(ctx context.Context, name string) (store.Category, bool, error) {
+	list, err := s.store.ListCategories(ctx)
+	if err != nil {
+		return store.Category{}, false, err
+	}
+	for _, c := range list {
+		if strings.EqualFold(c.Name, name) {
+			return c, false, nil
+		}
+	}
+	c, err := s.store.CreateCategory(ctx, name)
+	if err != nil {
+		return c, false, fail(CodeBadRequest, "cannot create the category: %v", err)
+	}
+	return c, true, nil
+}
+
+// nameKey makes product names comparable: case, spaces, "_" and "-" ignored.
+func nameKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || r == '_' || r == '-' {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, s)
+}
+
+// targetPath is where a slicer project of the variant is stored.
+func targetPath(variant, name string) string {
+	n, err := projects.CleanName(name)
+	if err != nil {
+		return ""
+	}
+	if variant == "" {
+		return "slicer/" + n
+	}
+	return "slicer/" + variant + "/" + n
+}
+
+func variantLabel(v string) string {
+	if v == "" {
+		return "main variant"
+	}
+	return v
+}
+
+// Copy saves a received part into a temporary file.
+func Copy(dir, name string, r io.Reader) (Upload, error) {
+	f, err := os.CreateTemp(dir, "intake-*")
+	if err != nil {
+		return Upload{}, err
+	}
+	_, err = io.Copy(f, r)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return Upload{}, err
+	}
+	return Upload{Name: name, Path: f.Name()}, nil
+}

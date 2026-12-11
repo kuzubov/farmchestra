@@ -1,0 +1,59 @@
+title: Network use and privacy - Farmchestra
+<h1>Network use and privacy</h1>
+
+<div class="promise">
+  <p><strong>This program will not transfer any information to other networked systems unless specifically
+  requested by the user or the person installing or operating it.</strong></p>
+  <p>Farmchestra never connects to the internet. There is no account, no telemetry, no crash reporting, no update
+  check and no licence check. It works the same with the internet cable unplugged.</p>
+</div>
+
+<h2>Every connection Farmchestra makes</h2>
+<p>All of them stay inside your local network, and all of them go to devices you added or programs on the same computer.</p>
+<table>
+  <tr><th>To</th><th>How</th><th>Why</th></tr>
+  <tr><td>Bambu Lab printers</td><td>MQTT over TLS, port 8883</td><td>Printer state and commands (start, pause, light, AMS slots)</td></tr>
+  <tr><td>Bambu Lab printers</td><td>FTPS, port 990</td><td>Upload print files, list and clean the printer's storage, collect videos</td></tr>
+  <tr><td>Bambu Lab printers</td><td>RTSPS port 322 (H2/X1, through ffmpeg) or TLS port 6000 (A/P)</td><td>Camera pictures, only while a page shows them or a photo is taken</td></tr>
+  <tr><td>Bambu Lab printers</td><td>UDP port 2021 (listening)</td><td>The printers' own announcements, to find them and their address</td></tr>
+  <tr><td>Klipper / Moonraker printers</td><td>HTTP and WebSocket, port 7125; Creality port 9999 and camera port 8000</td><td>Printer state, files, commands, spool slots, camera</td></tr>
+  <tr><td>Your own subnet</td><td>TCP connection attempts to ports 8883 and 7125</td><td>Finding printers: when you press "Find printers", and when a printer you added stops answering at its old address</td></tr>
+  <tr><td>Your local network</td><td>mDNS, UDP port 5353 (answers only)</td><td>So that <code>farm.local</code> opens the farm page</td></tr>
+  <tr><td>Browsers in your network</td><td>HTTP, ports 8080 and 80 (serving)</td><td>The farm pages and their API</td></tr>
+</table>
+
+<h2>Programs on the same computer</h2>
+<p>Farmchestra starts these programs only for the work named, and only if you installed them:</p>
+<ul>
+  <li><b>Bambu Studio / OrcaSlicer</b> (command line) to slice a project before a print. These are other vendors'
+  programs; what they do on their own is up to them.</li>
+  <li><b>ffmpeg</b> to decode the camera of Bambu Lab H2/X1 printers.</li>
+  <li>On Windows: <b>PowerShell</b> to create the desktop shortcut when you ask for it, and <b>shutdown.exe</b> only when
+  you choose "Restart the computer" or "Shut down the computer" in Settings &gt; Farm power.</li>
+</ul>
+
+<h2>Links you click</h2>
+<p>A few pages show links to the internet: Bambu's error wiki next to an error code, the address of Bambu's error
+catalog, shop links you typed yourself for purchases, and the project's source code in Settings &gt; About. They
+open in your browser only when you click them; the Farmchestra server itself never opens them.</p>
+
+<h2>What is stored, and where</h2>
+<p>Everything stays in the data folder on the server computer: printers (with their access codes), projects, print
+history, photos and videos, settings, logs. Nothing is sent anywhere. Raw printer messages are recorded only if you
+turn on <code>raw_log</code> in the config file (for reporting printer problems), and are deleted after 7 days.</p>
+
+<h2>Changes to your system</h2>
+<p>Farmchestra changes nothing in Windows unless you ask: "Start with Windows" (a value under
+<code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>) is off until you turn it on in the installer or the
+tray menu, and is removed on uninstall. It does not change firewall rules: Windows asks you whether to allow the
+server on your network.</p>
+
+<h2>This website</h2>
+<p>This site is a set of static pages on GitHub Pages. It uses no cookies, no analytics, no scripts, no web fonts and
+no third-party content. GitHub, which hosts it, may log visits (for example IP addresses) for security reasons; see the
+<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub General Privacy Statement</a>.
+Downloads come from GitHub Releases under the same statement.</p>
+
+<h2>Third-party components</h2>
+<p>The open-source libraries built into Farmchestra do not send data anywhere either; their licenses are listed in
+<a href="https://github.com/kuzubov/farmchestra/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>

@@ -1,0 +1,111 @@
+# HTTP API
+
+Every client of Farmchestra (operator page, wall monitor, phone, other programs) uses this API on the
+farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the local network.
+
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/printers` | live status of all printers |
+| `GET /api/printers/{id}` | live status of one printer |
+| `POST /api/printers` | add by hand: `{"brand": "bambu" or "klipper", "host", "access_code", "label", "name"}`; checks the printer answers (and accepts the code) first |
+| `DELETE /api/printers/{id}` | remove from the farm (nothing is changed on the printer; jobs and media stay) |
+| `POST /api/discovery/scan` | find printers on the network; entries already in the farm carry `printer_id` and `label` |
+| `POST /api/discovery/code` | `{"code", "host"}`: try a Bambu access code on that printer, then on every other new one; adds those that accept it |
+| `PATCH /api/printers/{id}` | change `label` and/or `name` (label must be unique) |
+| `POST /api/printers/{id}/command` | `{"action": "..."}` with `pause`, `resume`, `stop`, `light_on`, `light_off`, `identify` (blink / move the bed); 200 = confirmed by the printer, 202 = sent but not confirmed, 409 = rejected, 503 = offline |
+| `POST /api/printers/{id}/slots` | `{"unit", "slot", "profile_id", "color": "RRGGBB"}`: tell a Bambu printer what an AMS slot without a tag holds; 200 = confirmed, 202 = sent but not confirmed, 409 = empty slot / tagged spool / rejected |
+| `GET /api/filaments` | Bambu Studio system filaments: `id` (e.g. GFA19), `name`, `type`, `nozzle_min`, `nozzle_max` |
+| `GET /api/operator` | Operator tasks, most urgent first (`stopped`, `error`, `bed`, `spool`), and spool questions closed in the last 24 h |
+| `POST /api/operator/asks/{id}/answer` | What a spool is: `{"same":true}` or `{"profile_id","color"}` / `{"type","color"}`; an idle Bambu printer gets the slot set |
+| `POST /api/operator/errors/hide` | `{"printer_id", "code"}`: hide an error the printer keeps reporting although nothing is to be done (operator page "Hide"); it shows again once the printer has not reported it for 2 min and then does |
+| `GET /api/events?printer=<id>&limit=<n>` | stored events, newest first |
+| `GET /api/printers/{id}/files?dir=/` | list one storage folder (folder sizes are totals) |
+| `POST /api/printers/{id}/files/delete` | `{"paths": [...]}`, returns deleted count and rejected files |
+| `POST /api/printers/{id}/storage/scan` | rescan storage now; the result is also in the printer status |
+| `POST /api/printers/{id}/files/archive` | `{"paths": [...]}`: download to the server, then delete (background, progress in `storage_task`) |
+| `PUT /api/printers/{id}/recording` | `{"mode": "off" or "once" or "always"}` camera recording policy |
+| `GET /api/jobs?printer=<id>&limit=<n>` | print jobs with cleanup notes and their media |
+| `GET /api/media?printer=<id>&unlinked=1` | media files (unlinked = moved by hand, not tied to a job) |
+| `GET /media/{id}` | the media file itself (`?download=1` to save) |
+| `GET /api/hms/catalog` | error code catalog in use: version, number of codes, source ("imported" or "" when none yet), download address |
+| `POST /api/hms/catalog` | import a catalog file (body: Bambu's JSON, or gzipped); 409 when not newer |
+| `GET /api/hms/rules` | farm-wide error code rules |
+| `PUT /api/hms/rules/{code}` | `{"level": "critical" or "warning" or "info" or "ignore", "note": "..."}` |
+| `DELETE /api/hms/rules/{code}` | back to the default level |
+| `GET /api/discovered` | Bambu printers announced on the network (configured or not) |
+| `GET /api/projects` | project catalog: projects with preview file id, file counts by kind, printer models with a print file |
+| `GET /api/projects/tags` | tags in use with counts |
+| `POST /api/projects` | `{"name", "kind", "tags", "notes", "allow", "deny"}`: new project (allowed on all printers by default) |
+| `GET /api/projects/{id}` | project, its files (folder re-read first) and target printers with `ready` |
+| `PATCH /api/projects/{id}` | change any of name (renames the folder), kind, archived, notes, tags, allow, deny |
+| `DELETE /api/projects/{id}` | delete the project with its folder |
+| `POST /api/projects/{id}/files` | multipart upload (field `files`), `?replace=1` overwrites files of the same name, `?variant=` puts slicer projects into a variant; G-code is refused |
+| `POST /api/projects/{id}/variants` | `{"name"}`: new variant (a sub-folder of slicer/) |
+| `PUT /api/projects/{id}/variants/{name}` | `{"name"}`: rename a variant |
+| `DELETE /api/projects/{id}/variants/{name}` | delete a variant with its files (refused while one of them is printing) |
+| `GET /api/categories` | product categories in their order, with product counts |
+| `POST /api/categories` | `{"name"}`: new category |
+| `PUT /api/categories/{id}` | `{"name"}`: rename |
+| `DELETE /api/categories/{id}` | delete; its products are left without a category |
+| `PUT /api/categories/order` | `{"ids": [...]}`: order of the categories |
+| `GET /api/projects/{id}/files/{fid}` | the file (`?download=1` to save); `/thumb` its preview |
+| `DELETE /api/projects/{id}/files/{fid}` | delete one file |
+| `POST /api/projects/{id}/open` | `{"file_id"}`: open the folder, or a 3MF/model file with its program, on the server computer |
+| `POST /api/projects/{id}/files/{fid}/slice` | slice a slicer project again for the estimate |
+| `POST /api/printers/{id}/bed-clear` | `{"reason"}`: the print was taken off the bed (a stopped print needs the reason) |
+| `GET /api/plates` | build plate types (id, name, slicer name, Bambu key, marker codes) |
+| `PUT /api/printers/{id}/plate` | `{"plate"}`: the plate type on the printer, set by hand (`""` = unknown); or `{"unit", "side"}`: which of the farm's plates and its side (`unit` -1 = the type stays, which plate not known) |
+| `GET /api/plate-units` | the farm's plates with what each printed (`use`: total and per side), where each is now, and `life`: averages of thrown away plates per type |
+| `POST /api/plate-units` | `{"type", "name", "sides", "home_printer", "mark", "note"}`: add a plate |
+| `PUT /api/plate-units/{id}` | the same fields (type stays): edit |
+| `POST /api/plate-units/{id}/retire` | `{"reason"}`: thrown away; `/restore` back in use |
+| `DELETE /api/plate-units/{id}` | remove a plate entered by mistake (only with no prints) |
+| `POST /api/printers/{id}/plate/check` | the printer reads its plate marker (Bambu H2; homes first when needed), camera as backup |
+| `PUT /api/jobs/{id}/stop-reason` | `{"reason"}`: why the print was stopped |
+| `GET /api/groups` | printer groups: `all`, `model:<model>` (automatic), then user groups `grp-...` |
+| `POST /api/groups` | `{"name", "printer_ids"}`: create a user group |
+| `PUT /api/groups/{id}` | `{"name", "printer_ids"}`: replace a user group |
+| `DELETE /api/groups/{id}` | delete a user group (the printers stay) |
+| `GET /api/server/storage` | data folder: paths, sizes per part, free space, outcome of the last move |
+| `POST /api/server/storage/check` | `{"path"}`: can the data folder move there (absolute, new or empty folder) |
+| `POST /api/server/storage/move` | `{"path"}`: move the data folder there; the server restarts by itself |
+| `GET /api/server/folders?path=` | sub-folders of a server folder, for the folder picker (empty path = disks) |
+| `GET /api/server/backups` | backup settings, next scheduled copy, last result, copies in the folder |
+| `PUT /api/server/backups/settings` | `{"enabled", "time": "HH:MM", "keep"}`: backup schedule and copies to keep |
+| `POST /api/server/backups` | make a database copy now |
+| `GET /api/server/health` | `{"ok", "version"}`: the server is up |
+| `POST /api/server/stop` | stop the server cleanly; accepted only from the server computer itself |
+| `GET /api/printers/{id}/camera/snapshot` | one JPEG from the printer's camera |
+| `GET /api/printers/{id}/camera/live` | live camera view as MJPEG (`multipart/x-mixed-replace`) until the client closes it |
+| `GET /api/queue` | tasks in queue order (plates: needed, done, printing, left) with the printers each may go to, free ones checked per plate |
+| `POST /api/queue/tasks` | `{"project_id", "variant", "sets", "colors": "file"\|"manual"\|"same"\|"one", "name", "notes"}`: new task (a task carries `color_set`: the colours fixed under "same" or "one", by filament number) |
+| `PUT /api/queue/tasks/{id}` | `{"name", "notes", "colors", "status": "active"\|"paused", "reset_colors"}` (reset_colors: forget the colours fixed under "same") |
+| `DELETE /api/queue/tasks/{id}` | remove a task (409 while its plates are printing) |
+| `PUT /api/queue/tasks/{id}/plates/{plate}` | `{"copies", "done", "reason"}`: correct the counts of a plate by hand (recorded; `manual_done` of the plate = done set by hand) |
+| `GET /api/queue/tasks/{id}/plate_edits` | the changes made by hand to the plate counts of a task: when, from, to, reason |
+| `PUT /api/queue/order` | `{"ids"}`: these tasks first, in this order |
+| `GET /api/manage/purchases` | orders of filament, nozzles, build plates, parts: date, shop, link, bundle, price, currency, items |
+| `POST /api/manage/purchases`, `PUT /api/manage/purchases/{id}`, `DELETE ...` | add, replace, remove an order |
+| `GET /api/manage/stock` | filament left by material and colour (last shelf count or first purchase, plus purchases, minus prints since), filament printed that is in no line, the counts made |
+| `DELETE /api/printers/{id}/slots/pending?unit=&slot=` | forget a slot setting kept for after the print |
+| `POST /api/manage/stock/cover` | `{"needs": [{"key", "material", "color", "g"}]}`: the stock lines the needs go to (matched as prints are counted) with the grams they take; `color` "" = any colour |
+| `POST /api/manage/stock/counts` | `{"material", "color", "color_name", "grams", "note"}`: filament of this material and colour on the shelf now; `DELETE /api/manage/stock/counts/{id}` |
+| `GET /api/manage/report?month=YYYY-MM` | a month: tasks done, prints by outcome, print hours, utilization (hours printed of the month so far), filament, money spent; per printer; the last 12 months |
+| `GET /api/manage/hours?days=N&from=YYYY-MM-DD` | the printers hour by hour (default 7 days ending today, at most 92): per printer and local hour the minutes printing, waiting for the operator (print ended, bed not cleared), off, unknown (farm server not running), not yet |
+| `POST /api/queue/start` | `{"printer_id", "task_id", "plate", "timelapse", "slots": {"1": {"unit", "slot"}}}`: slice, send and start (slots: rules "manual", "same" and "one"); 409 with the check result when it does not fit |
+| `POST /api/queue/prepare` | same body as start: slice and draw only; answers `{"id", "result", "expires", "picture"}`. The print waits 10 min for its confirmation and holds the printer and the copy meanwhile (the queue page always goes this way) |
+| `GET /api/queue/prepared/{id}/picture` | the prepared print drawn from its G-code (PNG 720x720, colours of the loaded spools) |
+| `POST /api/queue/prepared/{id}/start` | send and start the prepared print (the printer is checked again: changed slots or state refuse it) |
+| `POST /api/queue/prepared/{id}/cancel` | drop the prepared print: nothing is sent |
+| `GET/PUT /api/print/screen-picture` | `{"source": "farm" \| "slicer"}`: who makes the picture printers show (farm = drawn in the loaded spool colours) |
+| `GET /api/intake` | for sending programs: printer models, categories, catalog products with variants (API version 2) |
+| `POST /api/intake` | multipart `meta` (JSON) + ONE `file` (3MF for any farm printer model) + `preview`: find or create category, product, variant; store the project (409 `exists` when the variant has one, unless `replace`); `lock_model`; answer lists every farm printer model (`own`, `switched`, `no` with the reason); optional queue task. Full contract: `internal/intake/pack/REFERENCE.md` |
+| `PUT /api/projects/{id}/variant-settings?variant=` | `{"lock_model"}`: print the variant only on the model of its project |
+| `GET /api/presets` | stored OrcaSlicer presets: summary, and per farm printer model the printer presets, process and filament counts, ready |
+| `POST /api/presets` | `{"source", "slicer", "slicer_version", "presets": [{"type": "machine"\|"process"\|"filament", "name", "user", "config": {...}}]}` (plain or gzip): add or replace flattened presets (every setting, no `inherits`) |
+| `DELETE /api/presets` | forget every preset |
+| `GET`/`PUT /api/slicers` | installed slicers; `{"models": [{"model", "slicer": ""\|"bambu"\|"orca"}]}` which slicer slices each model's own projects |
+| `GET`/`PUT /api/intake/settings` | `{"keep_days"}`: one-off products are deleted this many days after their tasks are done |
+| `GET /api/intake/pack.zip` | knowledge pack for a sending program's AI assistant (SKILL.md, REFERENCE.md, farm_intake.py) |
+| `GET /ws` | WebSocket: `snapshot`, then `status` and `event` messages |

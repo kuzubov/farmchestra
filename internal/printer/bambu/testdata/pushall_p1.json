@@ -1,0 +1,38 @@
+{
+  "print": {
+    "command": "push_status",
+    "gcode_state": "RUNNING",
+    "mc_percent": 42,
+    "mc_remaining_time": 75,
+    "layer_num": 120,
+    "total_layer_num": 300,
+    "subtask_name": "bracket_x4",
+    "gcode_file": "/data/Metadata/plate_1.gcode",
+    "nozzle_temper": 219.8,
+    "nozzle_target_temper": 220,
+    "bed_temper": 54.9,
+    "bed_target_temper": 55,
+    "chamber_temper": 31,
+    "wifi_signal": "-45dBm",
+    "print_error": 0,
+    "hms": [
+      { "attr": 50331904, "code": 65543 }
+    ],
+    "ams": {
+      "tray_now": "1",
+      "ams": [
+        {
+          "id": "0",
+          "humidity": "4",
+          "tray": [
+            { "id": "0", "tray_type": "PLA", "tray_sub_brands": "PLA Basic", "tray_color": "FFFFFFFF", "remain": 80, "tag_uid": "A1B2C3D4E5F60708" },
+            { "id": "1", "tray_type": "PETG", "tray_sub_brands": "", "tray_color": "000000FF", "remain": -1, "tag_uid": "0000000000000000" },
+            { "id": "2" },
+            { "id": "3", "tray_type": "PLA", "tray_color": "FF0000FF", "remain": "15", "tag_uid": "1122334455667788" }
+          ]
+        }
+      ]
+    },
+    "vt_tray": { "id": "254", "tray_type": "TPU", "tray_color": "00FF00FF", "remain": 0, "tag_uid": "0000000000000000" }
+  }
+}

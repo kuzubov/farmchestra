@@ -1,0 +1,295 @@
+{
+ "webhooks": {
+  "state": "ready",
+  "state_message": "Printer is ready"
+ },
+ "print_stats": {
+  "filename": "",
+  "total_duration": 0.0,
+  "print_duration": 0.0,
+  "filament_used": 0.0,
+  "state": "standby",
+  "message": "",
+  "info": {
+   "total_layer": null,
+   "current_layer": null
+  },
+  "power_loss": 0,
+  "z_pos": 173.0
+ },
+ "display_status": {
+  "progress": 0.0,
+  "message": null
+ },
+ "virtual_sdcard": {
+  "file_path": null,
+  "progress": 0.0,
+  "is_active": false,
+  "file_position": 0,
+  "file_size": 0,
+  "first_layer_stop": false,
+  "layer": 0,
+  "layer_count": 0,
+  "run_dis": 0.0,
+  "bed_mesh_calibate_state": false,
+  "klipper_capture": false,
+  "klipper_capture_cnt": 0,
+  "cur_print_data": {}
+ },
+ "idle_timeout": {
+  "state": "Ready",
+  "printing_time": 0.0
+ },
+ "extruder": {
+  "temperature": 19.75,
+  "target": 0.0,
+  "power": 0.0,
+  "can_extrude": false,
+  "extrude_below_min_temp_err_is_report": false,
+  "nozzle_diameter": 0.4,
+  "pressure_advance": 0.038,
+  "smooth_time": 0.038
+ },
+ "heater_bed": {
+  "temperature": 20.35,
+  "target": 0.0,
+  "power": 0.0
+ },
+ "temperature_sensor chamber_temp": {
+  "temperature": 21.11,
+  "measured_min_temp": 20.27,
+  "measured_max_temp": 21.37
+ },
+ "box": {
+  "filament": 1,
+  "state": "connect",
+  "auto_refill": 1,
+  "enable": 1,
+  "filament_useup": 1,
+  "same_material": [
+   [
+    "001001",
+    "08a43ff",
+    [
+     "T1D"
+    ],
+    "PLA"
+   ]
+  ],
+  "map": {
+   "T1A": "T1A",
+   "T1B": "T1B",
+   "T1C": "T1C",
+   "T1D": "T1D",
+   "T2A": "T2A",
+   "T2B": "T2B",
+   "T2C": "T2C",
+   "T2D": "T2D",
+   "T3A": "T3A",
+   "T3B": "T3B",
+   "T3C": "T3C",
+   "T3D": "T3D",
+   "T4A": "T4A",
+   "T4B": "T4B",
+   "T4C": "T4C",
+   "T4D": "T4D"
+  },
+  "T1": {
+   "state": "connect",
+   "filament": "None",
+   "temperature": "21",
+   "dry_and_humidity": "46",
+   "filament_detected": "None",
+   "measuring_wheel": "None",
+   "version": "1.5.3",
+   "sn": "TESTCFSSERIAL",
+   "mode": "0",
+   "vender": [
+    "none",
+    "none",
+    "none",
+    "unknown"
+   ],
+   "remain_len": [
+    "0",
+    "0",
+    "0",
+    "0"
+   ],
+   "color_value": [
+    "-1",
+    "-1",
+    "-1",
+    "08a43ff"
+   ],
+   "material_type": [
+    "-1",
+    "-1",
+    "-1",
+    "001001"
+   ],
+   "uuid": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "change_color_num": [
+    "-1",
+    "-1",
+    "-1",
+    "1"
+   ],
+   "type": "CFS",
+   "slot_rfid_scrap": "0"
+  },
+  "T2": {
+   "state": "None",
+   "filament": "None",
+   "temperature": "None",
+   "dry_and_humidity": "None",
+   "filament_detected": "None",
+   "measuring_wheel": "None",
+   "version": "-1",
+   "sn": "-1",
+   "mode": "-1",
+   "vender": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "remain_len": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "color_value": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "material_type": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "uuid": "None",
+   "change_color_num": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "type": "None",
+   "slot_rfid_scrap": "None"
+  },
+  "T3": {
+   "state": "None",
+   "filament": "None",
+   "temperature": "None",
+   "dry_and_humidity": "None",
+   "filament_detected": "None",
+   "measuring_wheel": "None",
+   "version": "-1",
+   "sn": "-1",
+   "mode": "-1",
+   "vender": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "remain_len": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "color_value": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "material_type": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "uuid": "None",
+   "change_color_num": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "type": "None",
+   "slot_rfid_scrap": "None"
+  },
+  "T4": {
+   "state": "None",
+   "filament": "None",
+   "temperature": "None",
+   "dry_and_humidity": "None",
+   "filament_detected": "None",
+   "measuring_wheel": "None",
+   "version": "-1",
+   "sn": "-1",
+   "mode": "-1",
+   "vender": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "remain_len": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "color_value": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "material_type": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "uuid": "None",
+   "change_color_num": [
+    "-1",
+    "-1",
+    "-1",
+    "-1"
+   ],
+   "type": "None",
+   "slot_rfid_scrap": "None"
+  }
+ },
+ "filament_rack": {
+  "vender": "-1",
+  "color_value": "-1",
+  "material_type": "-1",
+  "remain_material_color": "0ffffff",
+  "remain_material_type": "001001",
+  "remain_material_velocity": 575.0
+ }
+}

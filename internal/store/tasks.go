@@ -1,0 +1,645 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Colour rules of a task.
+const (
+	ColorsFile   = "file"   // exactly the colours set in the slicer project
+	ColorsManual = "manual" // a person picks the slots at start (same material, any colour)
+	// ColorsSame: like ColorsManual at the first print of each filament; the
+	// colour it was printed in is then fixed for every other plate of the task
+	// (see Task.ColorSet), so all plates come out in the same colours.
+	ColorsSame = "same"
+	// ColorsOne: the whole print from one spool of the material, any colour
+	// (a design in several colours printed in one). The colour of the first
+	// print is then fixed for every other plate of the task (Task.ColorSet).
+	ColorsOne = "one"
+)
+
+// TaskColor is the material and colour a filament of a task is printed in
+// under ColorsSame, fixed by the first print that used the filament.
+type TaskColor struct {
+	Type  string `json:"type"`
+	Color string `json:"color"` // #RRGGBB
+}
+
+// Task states.
+const (
+	TaskActive = "active"
+	TaskPaused = "paused"
+	TaskDone   = "done"
+)
+
+// Task is one entry of the print queue: a variant of a product, every plate of
+// it printed Copies times.
+type Task struct {
+	ID        int64  `json:"id"`
+	ProjectID int64  `json:"project_id"`
+	Variant   string `json:"variant"`
+	Name      string `json:"name"`
+	Sets      int    `json:"sets"` // how many times the whole variant was asked for
+	Colors    string `json:"colors"`
+	// ColorSet are the fixed colours under ColorsSame and ColorsOne, by filament number of
+	// the project (1-based).
+	ColorSet  map[int]TaskColor `json:"color_set,omitempty"`
+	Status    string            `json:"status"`
+	Position  int               `json:"position"`
+	Notes     string            `json:"notes"`
+	CreatedAt time.Time         `json:"created_at"`
+	DoneAt    time.Time         `json:"done_at,omitzero"`
+	Plates    []TaskPlate       `json:"plates"`
+}
+
+// TaskPlate is how often one plate of a task is needed and how often it came
+// out well.
+type TaskPlate struct {
+	Plate  int `json:"plate"`
+	Copies int `json:"copies"`
+	Done   int `json:"done"`
+	// ManualDone is how much of Done a person set by hand (see
+	// TaskPlateEdit), not counted from prints; negative when taken off.
+	ManualDone int `json:"manual_done,omitempty"`
+}
+
+// TaskPlateEdit is one change a person made by hand to the counts of a task
+// plate.
+type TaskPlateEdit struct {
+	ID         int64     `json:"id"`
+	TaskID     int64     `json:"task_id"`
+	Plate      int       `json:"plate"`
+	At         time.Time `json:"at"`
+	CopiesFrom int       `json:"copies_from"`
+	CopiesTo   int       `json:"copies_to"`
+	DoneFrom   int       `json:"done_from"`
+	DoneTo     int       `json:"done_to"`
+	Reason     string    `json:"reason"`
+}
+
+// plateCols reads a task plate with the part of its done count set by hand.
+const plateCols = `tp.task_id, tp.plate, tp.copies, tp.done,
+	(SELECT COALESCE(SUM(e.done_to - e.done_from), 0) FROM task_plate_edits e WHERE e.task_id = tp.task_id AND e.plate = tp.plate)`
+
+// Errors for unknown tasks and plates.
+var (
+	ErrTaskNotFound  = errors.New("task not found")
+	ErrTaskPlateGone = errors.New("the task has no such plate")
+)
+
+// CreateTask adds a task at the end of the queue.
+func (s *Store) CreateTask(ctx context.Context, t *Task) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if t.CreatedAt.IsZero() {
+		t.CreatedAt = time.Now()
+	}
+	if t.Status == "" {
+		t.Status = TaskActive
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) + 1 FROM tasks`).Scan(&t.Position); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, ts(t.CreatedAt))
+	if err != nil {
+		return err
+	}
+	if t.ID, err = res.LastInsertId(); err != nil {
+		return err
+	}
+	for _, p := range t.Plates {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO task_plates (task_id, plate, copies, done) VALUES (?, ?, ?, ?)`,
+			t.ID, p.Plate, p.Copies, p.Done); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+const taskCols = `id, project_id, variant, name, sets, colors, status, position, notes, created_at, done_at, color_set`
+
+func scanTask(r scanner) (Task, error) {
+	var t Task
+	var created, done, set string
+	err := r.Scan(&t.ID, &t.ProjectID, &t.Variant, &t.Name, &t.Sets, &t.Colors, &t.Status, &t.Position, &t.Notes, &created, &done, &set)
+	t.CreatedAt, t.DoneAt = parseTS(created), parseTS(done)
+	if set != "" {
+		_ = json.Unmarshal([]byte(set), &t.ColorSet)
+	}
+	t.Plates = []TaskPlate{}
+	return t, err
+}
+
+// ListTasks returns the open tasks in queue order, then the finished ones,
+// newest first (at most doneLimit of them).
+func (s *Store) ListTasks(ctx context.Context, doneLimit int) ([]Task, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+taskCols+` FROM (
+		SELECT * FROM (SELECT * FROM tasks WHERE status != 'done' ORDER BY position, id)
+		UNION ALL
+		SELECT * FROM (SELECT * FROM tasks WHERE status = 'done' ORDER BY done_at DESC, id DESC LIMIT ?))`, doneLimit)
+	if err != nil {
+		return nil, err
+	}
+	var out []Task
+	index := map[int64]int{}
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		index[t.ID] = len(out)
+		out = append(out, t)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	prow, err := s.db.QueryContext(ctx, `SELECT `+plateCols+` FROM task_plates tp ORDER BY tp.task_id, tp.plate`)
+	if err != nil {
+		return nil, err
+	}
+	defer prow.Close()
+	for prow.Next() {
+		var id int64
+		var p TaskPlate
+		if err := prow.Scan(&id, &p.Plate, &p.Copies, &p.Done, &p.ManualDone); err != nil {
+			return nil, err
+		}
+		if i, ok := index[id]; ok {
+			out[i].Plates = append(out[i].Plates, p)
+		}
+	}
+	return out, prow.Err()
+}
+
+// GetTask returns one task with its plates.
+func (s *Store) GetTask(ctx context.Context, id int64) (*Task, error) {
+	t, err := scanTask(s.db.QueryRowContext(ctx, `SELECT `+taskCols+` FROM tasks WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTaskNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+plateCols+` FROM task_plates tp WHERE tp.task_id = ? ORDER BY tp.plate`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p TaskPlate
+		var task int64
+		if err := rows.Scan(&task, &p.Plate, &p.Copies, &p.Done, &p.ManualDone); err != nil {
+			return nil, err
+		}
+		t.Plates = append(t.Plates, p)
+	}
+	return &t, rows.Err()
+}
+
+// UpdateTask saves the name, notes, colour rule and state (active or paused;
+// done is set by the plates).
+func (s *Store) UpdateTask(ctx context.Context, t *Task) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET name = ?, notes = ?, colors = ?, status = ? WHERE id = ?`,
+		t.Name, t.Notes, t.Colors, t.Status, t.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrTaskNotFound
+	}
+	return s.settleTask(ctx, t.ID)
+}
+
+// FixTaskColors fixes the colours of the filaments of a task that have none
+// yet (a filament already fixed keeps its colour) and returns the set.
+func (s *Store) FixTaskColors(ctx context.Context, id int64, add map[int]TaskColor) (map[int]TaskColor, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var raw string
+	if err := tx.QueryRowContext(ctx, `SELECT color_set FROM tasks WHERE id = ?`, id).Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrTaskNotFound
+		}
+		return nil, err
+	}
+	set := map[int]TaskColor{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &set)
+	}
+	changed := false
+	for n, c := range add {
+		if _, ok := set[n]; !ok && n > 0 && c.Color != "" {
+			set[n] = c
+			changed = true
+		}
+	}
+	if !changed {
+		return set, nil
+	}
+	b, _ := json.Marshal(set)
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET color_set = ? WHERE id = ?`, string(b), id); err != nil {
+		return nil, err
+	}
+	return set, tx.Commit()
+}
+
+// UnfixTaskColors lets go of the colours of some filaments of a task (a print
+// that fixed them was not sent).
+func (s *Store) UnfixTaskColors(ctx context.Context, id int64, filaments []int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var raw string
+	if err := tx.QueryRowContext(ctx, `SELECT color_set FROM tasks WHERE id = ?`, id).Scan(&raw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrTaskNotFound
+		}
+		return err
+	}
+	set := map[int]TaskColor{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &set)
+	}
+	for _, n := range filaments {
+		delete(set, n)
+	}
+	out := ""
+	if len(set) > 0 {
+		b, _ := json.Marshal(set)
+		out = string(b)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET color_set = ? WHERE id = ?`, out, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ClearTaskColors forgets the fixed colours of a task: the next print fixes them again.
+func (s *Store) ClearTaskColors(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET color_set = '' WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrTaskNotFound
+	}
+	return nil
+}
+
+// DeleteTask removes a task (its jobs keep their history).
+func (s *Store) DeleteTask(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM tasks WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrTaskNotFound
+	}
+	return nil
+}
+
+// OrderTasks puts the given tasks first, in this order.
+func (s *Store) OrderTasks(ctx context.Context, ids []int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET position = ? WHERE id = ?`, i+1, id); err != nil {
+			return err
+		}
+	}
+	list, _ := json.Marshal(ids)
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET position = position + ? WHERE id NOT IN (SELECT value FROM json_each(?))`,
+		len(ids), string(list)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SetTaskPlate sets by hand how often a plate is needed and how often it came
+// out well, and records the change (see TaskPlateEdit). It returns the change,
+// nil when the counts were already so.
+func (s *Store) SetTaskPlate(ctx context.Context, taskID int64, p TaskPlate, reason string, at time.Time) (*TaskPlateEdit, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	e := &TaskPlateEdit{TaskID: taskID, Plate: p.Plate, At: at, CopiesTo: p.Copies, DoneTo: p.Done, Reason: reason}
+	err = tx.QueryRowContext(ctx, `SELECT copies, done FROM task_plates WHERE task_id = ? AND plate = ?`, taskID, p.Plate).
+		Scan(&e.CopiesFrom, &e.DoneFrom)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTaskPlateGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	if e.CopiesFrom == e.CopiesTo && e.DoneFrom == e.DoneTo {
+		return nil, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task_plates SET copies = ?, done = ? WHERE task_id = ? AND plate = ?`,
+		p.Copies, p.Done, taskID, p.Plate); err != nil {
+		return nil, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO task_plate_edits (task_id, plate, at, copies_from, copies_to, done_from, done_to, reason)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, taskID, p.Plate, ts(at), e.CopiesFrom, e.CopiesTo, e.DoneFrom, e.DoneTo, reason)
+	if err != nil {
+		return nil, err
+	}
+	if e.ID, err = res.LastInsertId(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return e, s.settleTask(ctx, taskID)
+}
+
+// TaskPlateEdits returns the changes made by hand to the plates of a task,
+// oldest first.
+func (s *Store) TaskPlateEdits(ctx context.Context, taskID int64) ([]TaskPlateEdit, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, task_id, plate, at, copies_from, copies_to, done_from, done_to, reason
+		FROM task_plate_edits WHERE task_id = ? ORDER BY id`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TaskPlateEdit{}
+	for rows.Next() {
+		var e TaskPlateEdit
+		var at string
+		if err := rows.Scan(&e.ID, &e.TaskID, &e.Plate, &at, &e.CopiesFrom, &e.CopiesTo, &e.DoneFrom, &e.DoneTo, &e.Reason); err != nil {
+			return nil, err
+		}
+		e.At = parseTS(at)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// JobRejected is the result shown for a finished print a person found bad.
+const JobRejected = "rejected"
+
+// RejectJob records that a person found a finished print bad. A queue print
+// is taken back: its plate counts one print less, so the task is open again
+// and the plate offered once more. Rejecting twice changes nothing.
+func (s *Store) RejectJob(ctx context.Context, id int64, reason string, at time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var result, rejected string
+	var task int64
+	var plate int
+	if err := tx.QueryRowContext(ctx, `SELECT result, rejected_at, task_id, task_plate FROM print_jobs WHERE id = ?`, id).
+		Scan(&result, &rejected, &task, &plate); err != nil {
+		return err
+	}
+	if result != "finished" {
+		return fmt.Errorf("only a finished print can be rejected (this one: %s)", result)
+	}
+	if rejected != "" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE print_jobs SET rejected_at = ?, reject_reason = ? WHERE id = ?`,
+		ts(at), reason, id); err != nil {
+		return err
+	}
+	if task > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE task_plates SET done = done - 1 WHERE task_id = ? AND plate = ? AND done > 0`,
+			task, plate); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if task > 0 {
+		return s.settleTask(ctx, task)
+	}
+	return nil
+}
+
+// TaskPlatePrinted counts one good print of a plate.
+func (s *Store) TaskPlatePrinted(ctx context.Context, taskID int64, plate int) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE task_plates SET done = done + 1 WHERE task_id = ? AND plate = ?`,
+		taskID, plate); err != nil {
+		return err
+	}
+	return s.settleTask(ctx, taskID)
+}
+
+// settleTask marks a task done when every plate has its copies, and open
+// again when a plate is missing (copies raised, a print taken back).
+func (s *Store) settleTask(ctx context.Context, id int64) error {
+	var missing int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_plates WHERE task_id = ? AND done < copies`, id).Scan(&missing); err != nil {
+		return err
+	}
+	if missing == 0 {
+		_, err := s.db.ExecContext(ctx, `UPDATE tasks SET status = 'done', done_at = ? WHERE id = ? AND status != 'done'`,
+			ts(time.Now()), id)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET status = 'active', done_at = '' WHERE id = ? AND status = 'done'`, id)
+	return err
+}
+
+// TaskPrinting counts the prints of each task plate that are running now:
+// task id -> plate -> prints.
+func (s *Store) TaskPrinting(ctx context.Context) (map[int64]map[int]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT task_id, task_plate, COUNT(*) FROM print_jobs
+		WHERE task_id > 0 AND ended_at = '' GROUP BY task_id, task_plate`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]map[int]int{}
+	for rows.Next() {
+		var id int64
+		var plate, n int
+		if err := rows.Scan(&id, &plate, &n); err != nil {
+			return nil, err
+		}
+		if out[id] == nil {
+			out[id] = map[int]int{}
+		}
+		out[id][plate] = n
+	}
+	return out, rows.Err()
+}
+
+// JobTask returns the task and plate a job was printed for (0 when none).
+func (s *Store) JobTask(ctx context.Context, jobID int64) (int64, int, error) {
+	var id int64
+	var plate int
+	err := s.db.QueryRowContext(ctx, `SELECT task_id, task_plate FROM print_jobs WHERE id = ?`, jobID).Scan(&id, &plate)
+	return id, plate, err
+}
+
+// TaskJob is a print the queue sent for a task.
+type TaskJob struct {
+	JobID     int64     `json:"job_id"`
+	PrinterID string    `json:"printer_id"`
+	TaskID    int64     `json:"task_id"`
+	Plate     int       `json:"plate"`
+	PlateName string    `json:"plate_name,omitempty"` // the plate's name in the slicer
+	Result    string    `json:"result,omitempty"`     // "" while printing, finished, failed, canceled, rejected
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at,omitzero"`
+	// Reason is why it stopped: what a person or the printer said.
+	Reason string `json:"reason,omitempty"`
+}
+
+const taskJobCols = `id, printer_id, task_id, task_plate, plate_name, result, started_at, ended_at, stop_reason, printer_reason,
+	rejected_at, reject_reason`
+
+func (s *Store) taskJobs(ctx context.Context, where string, args ...any) ([]TaskJob, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+taskJobCols+` FROM print_jobs WHERE task_id > 0 AND `+where+
+		` ORDER BY id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TaskJob
+	for rows.Next() {
+		var j TaskJob
+		var started, ended, stop, why, rejected, rejectWhy string
+		if err := rows.Scan(&j.JobID, &j.PrinterID, &j.TaskID, &j.Plate, &j.PlateName, &j.Result, &started, &ended, &stop, &why,
+			&rejected, &rejectWhy); err != nil {
+			return nil, err
+		}
+		j.StartedAt, j.EndedAt = parseTS(started), parseTS(ended)
+		j.Reason = stop
+		if j.Reason == "" {
+			j.Reason = why
+		}
+		if rejected != "" {
+			// Shown as of when it was found bad, so it is not hidden by an
+			// earlier "seen".
+			j.Result, j.Reason, j.EndedAt = JobRejected, rejectWhy, parseTS(rejected)
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// OpenTaskJobs returns the queue prints that have not ended.
+func (s *Store) OpenTaskJobs(ctx context.Context) ([]TaskJob, error) {
+	return s.taskJobs(ctx, `ended_at = ''`)
+}
+
+// TaskJobsByID returns the queue prints among the given jobs.
+func (s *Store) TaskJobsByID(ctx context.Context, ids []int64) ([]TaskJob, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	q := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		q[i], args[i] = "?", id
+	}
+	return s.taskJobs(ctx, `id IN (`+strings.Join(q, ",")+`)`, args...)
+}
+
+// TaskIssues returns, per open task, the failed and stopped prints a person
+// has not marked as seen yet.
+func (s *Store) TaskIssues(ctx context.Context) (map[int64][]TaskJob, error) {
+	seen := map[int64]time.Time{}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, issues_seen_at FROM tasks WHERE status != 'done'`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var at string
+		if err := rows.Scan(&id, &at); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		seen[id] = parseTS(at)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	jobs, err := s.taskJobs(ctx, `(result IN ('failed', 'canceled') OR rejected_at != '')`)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]TaskJob{}
+	for _, j := range jobs {
+		at, open := seen[j.TaskID]
+		if open && j.EndedAt.After(at) {
+			out[j.TaskID] = append(out[j.TaskID], j)
+		}
+	}
+	return out, nil
+}
+
+// SetTaskIssuesSeen marks the failed prints of a task so far as seen.
+func (s *Store) SetTaskIssuesSeen(ctx context.Context, id int64, at time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET issues_seen_at = ? WHERE id = ?`, ts(at), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrTaskNotFound
+	}
+	return nil
+}
+
+// ProjectTaskActivity tells how many tasks of a project are still open and
+// when its tasks were last added or finished (zero when it has none).
+func (s *Store) ProjectTaskActivity(ctx context.Context, projectID int64) (int, time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT created_at, done_at FROM tasks WHERE project_id = ?`, projectID)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	defer rows.Close()
+	open := 0
+	var last time.Time
+	for rows.Next() {
+		var created, done string
+		if err := rows.Scan(&created, &done); err != nil {
+			return 0, time.Time{}, err
+		}
+		if done == "" {
+			open++
+		}
+		for _, t := range []time.Time{parseTS(created), parseTS(done)} {
+			if t.After(last) {
+				last = t
+			}
+		}
+	}
+	return open, last, rows.Err()
+}
+
+// TaskHasJob tells whether any print of the task was ever started (whatever
+// its outcome).
+func (s *Store) TaskHasJob(ctx context.Context, taskID int64) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1 FROM print_jobs WHERE task_id = ? LIMIT 1)`, taskID).Scan(&n)
+	return n > 0, err
+}

@@ -1,0 +1,141 @@
+/*
+ * Theme. All colors, sizes and radii live in variables so the look can be
+ * changed in one place later (light theme, branding, density).
+ */
+:root {
+  --bg: #0f1216;
+  --surface: #171b21;
+  --surface-2: #1f242c;
+  --border: #2a313b;
+  --text: #e6e9ee;
+  --text-dim: #8b95a3;
+  --accent: #3b82f6;
+
+  --st-printing: #22c55e;
+  --st-paused: #eab308;
+  --st-preparing: #38bdf8;
+  --st-failed: #ef4444;
+  --st-finished: #a78bfa;
+  --st-idle: #64748b;
+  --st-calibrating: #06b6d4;
+  --st-bed: #f59e0b;
+  --st-offline: #3a404a;
+
+  --ok: #22c55e;
+  --warn: #eab308;
+  --danger: #ef4444;
+
+  --radius: 8px;
+  --gap: 12px;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 var(--font);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--text-dim);
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+button.danger.solid {
+  background: var(--danger);
+  color: #fff;
+}
+
+input {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+.panel h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dim {
+  color: var(--text-dim);
+}
+.mono {
+  font-family: var(--mono);
+}
+.label-chip {
+  display: inline-block;
+  min-width: 28px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Printing a report (Save as PDF): only the report sheet, on white. */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000;
+  }
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+}

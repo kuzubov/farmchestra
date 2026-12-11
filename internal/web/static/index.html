@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Farmchestra Monitor</title>
+  <meta name="theme-color" content="#0f1216">
+  <link rel="manifest" href="/monitor/manifest.json">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Monitor">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Farmchestra Monitor</h1>
+    <div id="summary" class="summary"></div>
+    <div class="right">
+      <div id="cam-mode" class="seg" hidden>
+        <button data-mode="snapshots" title="Pictures, refreshed in turn">Snapshots</button>
+        <button data-mode="live" title="Live video on every tile (up to 8 printers)">Live</button>
+      </div>
+      <div class="seg views">
+        <button data-view="status" title="Printer status">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg>
+        </button>
+        <button data-view="cameras" title="Cameras">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M4 6h11a2 2 0 0 1 2 2v1.5l4-2.5v10l-4-2.5V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg>
+        </button>
+      </div>
+      <button id="order" class="sound" title="Order of the printers: by what they need (hands first, then the next to finish) or as added">Order: by state</button>
+      <button id="sound" class="sound" title="A sound when a print stops or finishes (the browser needs one click to allow it)">Sound: off</button>
+      <span id="conn" class="conn bad">connecting</span>
+      <span id="clock" class="clock"></span>
+    </div>
+  </header>
+  <section id="alerts" class="alerts" hidden></section>
+  <main>
+    <section id="grid" class="grid"></section>
+    <aside>
+      <h2>Events</h2>
+      <ul id="events" class="events"></ul>
+    </aside>
+  </main>
+  <section id="cams" class="cams" hidden></section>
+  <template id="tile-tpl">
+    <div class="tile">
+      <img alt="">
+      <div class="tile-msg"></div>
+      <div class="tile-top"><span class="tile-name"></span><span class="badge"></span></div>
+      <div class="tile-bottom">
+        <div class="tile-line"><span class="tile-job"></span><span class="tile-pct"></span><span class="tile-eta"></span></div>
+        <div class="bar"><div class="fill"></div></div>
+        <div class="tile-age"></div>
+      </div>
+    </div>
+  </template>
+  <template id="card-tpl">
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <div class="name"></div>
+          <div class="model"></div>
+        </div>
+        <span class="badge"></span>
+      </div>
+      <div class="cam">
+        <button class="cam-snap" title="One picture from the camera, no updates">Snapshot</button>
+        <button class="cam-live" title="Live camera view while the window is open">Live</button>
+      </div>
+      <div class="job"></div>
+      <div class="bar"><div class="fill"></div></div>
+      <div class="meta">
+        <span class="pct"></span>
+        <span class="layers"></span>
+        <span class="eta"></span>
+      </div>
+      <div class="temps"></div>
+      <div class="trays"></div>
+      <div class="errors"></div>
+    </article>
+  </template>
+  <div id="viewer" class="viewer" hidden>
+    <div class="viewer-box">
+      <div class="viewer-head">
+        <span class="viewer-title"></span>
+        <span class="viewer-state"></span>
+        <button class="viewer-again" hidden>Again</button>
+        <button class="viewer-close">Close</button>
+      </div>
+      <img class="viewer-img" alt="">
+    </div>
+  </div>
+  <script src="monitor.js"></script>
+</body>
+</html>

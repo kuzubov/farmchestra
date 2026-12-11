@@ -1,0 +1,30 @@
+title: Verify a download - Farmchestra
+<h1>Verify a download</h1>
+<p>Every file of a release can be checked in three independent ways. Download only from
+<a href="https://github.com/kuzubov/farmchestra/releases">github.com/kuzubov/farmchestra/releases</a> (or with winget or
+Scoop, which check the checksum for you).</p>
+
+<h2>1. SHA256 checksum</h2>
+<p>Each release has <code>SHA256SUMS.txt</code> with the checksum of every file. Compare:</p>
+<p>Windows (PowerShell):</p>
+<pre><code>Get-FileHash .\Farmchestra-1.0.0-setup.exe -Algorithm SHA256</code></pre>
+<p>Linux:</p>
+<pre><code>sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
+<p>The printed checksum must match the line for that file in <code>SHA256SUMS.txt</code>.</p>
+
+<h2>2. Code signature (Windows)</h2>
+<p>Right-click the file, <b>Properties &gt; Digital Signatures</b>: the signer is <b>SignPath Foundation</b> (see the
+<a href="signing.html">code signing policy</a>). Or in PowerShell:</p>
+<pre><code>Get-AuthenticodeSignature .\Farmchestra-1.0.0-setup.exe</code></pre>
+<p>The status must be <code>Valid</code>.</p>
+
+<h2>3. Build provenance</h2>
+<p>Every release file carries a signed attestation from GitHub that says which commit and which workflow run built it.
+With the <a href="https://cli.github.com/">GitHub CLI</a>:</p>
+<pre><code>gh attestation verify Farmchestra-1.0.0-setup.exe --repo kuzubov/farmchestra</code></pre>
+<p>It must report that the file was built by <code>.github/workflows/release.yml</code> in kuzubov/farmchestra.</p>
+
+<h2>Antivirus warnings</h2>
+<p>Farmchestra's programs are not packed or obfuscated and are signed, which keeps false alarms rare. If your
+antivirus still complains about a file whose checksum and signature are correct, please
+<a href="https://github.com/kuzubov/farmchestra/issues">open an issue</a> with the product name and the message.</p>

@@ -1,0 +1,76 @@
+title: Features - Farmchestra
+<h1>Features</h1>
+<p>Everything below is in the one free version. For the technical details see
+<a href="https://github.com/kuzubov/farmchestra/blob/main/docs/internals.md">How Farmchestra works</a>.</p>
+
+<h2>Printers</h2>
+<ul>
+  <li>Bambu Lab over LAN (MQTT, FTPS, cameras) and Klipper / Moonraker printers, side by side.</li>
+  <li>Live state: progress that moves smoothly instead of jumping by whole percents, end time, layers, temperatures,
+  nozzles per extruder, fans, chamber.</li>
+  <li>AMS / AMS Lite / AMS HT and Creality CFS: every slot with material, colour and remaining filament; spools taken out
+  and put in; linked backup spools; slots without a tag named from your stock.</li>
+  <li>Error codes with their meaning (Bambu's catalog, imported once) and a level: critical, warning, info, ignore,
+  adjustable per code for the whole farm.</li>
+  <li>Cameras: snapshots and live view; a camera wall on the monitor.</li>
+  <li>Printer storage: used space, file browser, safe deletion, videos collected after prints.</li>
+  <li>Build plates: which plate is on which printer (read by Bambu H2 printers, by camera, or set by hand); printing
+  refuses the wrong plate or slices for the right one.</li>
+  <li>Nozzles: what is installed, hours and kilograms printed, your own replacement limits.</li>
+  <li>Printers find themselves: network scan, one access code for many printers, printers that moved to another IP
+  address found again within seconds.</li>
+</ul>
+
+<h2>Operator</h2>
+<ul>
+  <li>Operator page: big task cards, most urgent first: stopped prints, plates to clear, errors, spool questions.</li>
+  <li>Filament ran out: the slot to refill is shown big, "same spool" or "other filament" in one tap, resume from the page.</li>
+  <li>Sounds for a finished print and a stopped print; blinking cards; "Identify" blinks a printer's light.</li>
+  <li>Wall monitor for a workshop screen: all printers ordered by what needs attention, alert bar, cameras.</li>
+  <li>Works on phones and tablets: every client is a web page.</li>
+</ul>
+
+<h2>Projects</h2>
+<ul>
+  <li>Catalog of categories, products and variants, each with slicer projects (3MF) per printer model, photos,
+  tags and notes; one-off orders kept apart and cleaned up after printing.</li>
+  <li>Projects read automatically: plates, objects, filaments and grams, print time, plate names, preview.</li>
+  <li>A project made for one printer model can be switched to another model (printer, process and filament
+  presets swapped, objects moved to fit), with a fit check per plate.</li>
+  <li>Other programs (design generators, an OrcaSlicer plugin) can send projects straight into the catalog and the
+  queue through a documented API, with a ready "knowledge pack" for AI assistants.</li>
+</ul>
+
+<h2>Queue and printing</h2>
+<ul>
+  <li>Tasks of plates and copies; progress per plate; "+1 by hand" with history.</li>
+  <li>Colour rules: colours of the file, any colour, same colours on every plate, one spool for everything.</li>
+  <li>Plan over all printers: best split of the remaining plates, end time per plate, filament needed versus stock.</li>
+  <li>Checks before a start: printer model, nozzle size and type, filament material and colour per slot, build plate,
+  temperatures.</li>
+  <li>Sliced fresh for that printer at send time (Bambu Studio or OrcaSlicer): loaded spool presets, plate type,
+  printer switch. G-code is never kept.</li>
+  <li>Picture of what was sliced, in the loaded spool colours, with time, grams and slots, before every start;
+  the same picture on the printer's own screen.</li>
+  <li>After the print: photo of the plate on its last layer, the print file deleted from the printer, "print is bad"
+  puts the plate back into the task.</li>
+</ul>
+
+<h2>Owner</h2>
+<ul>
+  <li>Purchases: orders, bundles, filament, nozzles, plates, parts.</li>
+  <li>Filament stock by material and colour, counted from purchases and prints.</li>
+  <li>Costs per print: filament and electricity.</li>
+  <li>Reports: work by hour for every printer (with server off times), month summary.</li>
+  <li>Plates and nozzles with wear accounting.</li>
+</ul>
+
+<h2>Server</h2>
+<ul>
+  <li>One program, Windows or Linux (x64 and ARM64, e.g. Raspberry Pi); tray program on Windows that restarts the
+  server after a crash.</li>
+  <li>All data in one folder, movable from the web page; daily database backups.</li>
+  <li>Soft stop: waits for work under way (a print being sent), then backs up and stops, restarts or shuts the computer
+  down if you ask.</li>
+  <li>Fully offline: see <a href="privacy.html">Network use and privacy</a>.</li>
+</ul>

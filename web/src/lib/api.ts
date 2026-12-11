@@ -1,0 +1,1445 @@
+import type { Action, Candidate, CodeAttempt, FarmEvent, FileEntry, HMSRule, Job, Level, Media, Nozzle, OperatorOverview, PlateState, PlateType, PlateTypeLife, PlateUnit, PlateUnitView, SpoolAnswer, SpoolAsk, Status, StorageUsage, SystemFilament } from './types';
+
+export interface CommandResult {
+  ok: boolean;
+  confirmed?: boolean;
+  message?: string;
+  error?: string;
+}
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const r = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `${r.status} ${r.statusText}`);
+  return data as T;
+}
+
+export function sendCommand(id: string, action: Action): Promise<CommandResult> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/command`, { action });
+}
+
+/** Confirms the bed is clear. rejected: the finished print came out bad (reason says why). */
+export function bedClear(id: string, reason = '', rejected = false): Promise<{ ok: boolean }> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/bed-clear`, { reason, rejected });
+}
+
+export interface NozzleInput {
+  extruder?: number;
+  diameter: number;
+  type: string;
+  note: string;
+  limit_h: number;
+  limit_kg: number;
+  installed_at?: string; // RFC 3339; empty = now
+}
+
+/** The nozzles of a printer (installed first), with their work. */
+export function listNozzles(printerID: string): Promise<Nozzle[]> {
+  return call('GET', `/api/printers/${encodeURIComponent(printerID)}/nozzles`);
+}
+
+/** Records a nozzle put on an extruder; the one there before is taken off. */
+export function installNozzle(printerID: string, n: NozzleInput): Promise<Nozzle> {
+  return call('POST', `/api/printers/${encodeURIComponent(printerID)}/nozzles`, n);
+}
+
+export function updateNozzle(id: number, n: NozzleInput): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/nozzles/${id}`, n);
+}
+
+let plateTypes: Promise<PlateType[]> | null = null;
+
+/** The known build plate types (fetched once). */
+export function listPlateTypes(): Promise<PlateType[]> {
+  plateTypes ??= call<PlateType[]>('GET', '/api/plates').catch((e) => {
+    plateTypes = null;
+    throw e;
+  });
+  return plateTypes;
+}
+
+/** Records the plate a person says is on a printer ('' = unknown). */
+export function setPlate(id: string, plate: string): Promise<{ plate: PlateState | null }> {
+  return call('PUT', `/api/printers/${encodeURIComponent(id)}/plate`, { plate });
+}
+
+/** Says which of the farm's plates is on a printer, with its side up (0 = not known); unit -1 = not known which. */
+export function setPlateUnit(id: string, unit: number, side: number): Promise<{ plate: PlateState | null }> {
+  return call('PUT', `/api/printers/${encodeURIComponent(id)}/plate`, { unit, side });
+}
+
+/** The farm's build plates with what each printed, and how long thrown away ones lasted. */
+export function listPlateUnits(): Promise<{ units: PlateUnitView[]; life: PlateTypeLife[] }> {
+  return call('GET', '/api/plate-units');
+}
+
+export function addPlateUnit(u: Partial<PlateUnit>): Promise<PlateUnit> {
+  return call('POST', '/api/plate-units', u);
+}
+
+export function editPlateUnit(id: number, u: Partial<PlateUnit>): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/plate-units/${id}`, u);
+}
+
+/** Marks a plate thrown away, with why. */
+export function retirePlateUnit(id: number, reason: string): Promise<{ ok: boolean }> {
+  return call('POST', `/api/plate-units/${id}/retire`, { reason });
+}
+
+export function restorePlateUnit(id: number): Promise<{ ok: boolean }> {
+  return call('POST', `/api/plate-units/${id}/restore`);
+}
+
+/** Removes a plate entered by mistake (only one nothing was printed on). */
+export function deletePlateUnit(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/plate-units/${id}`);
+}
+
+/** Asks the printer (or its camera) which plate is on it; the head moves. */
+export function checkPlate(id: string): Promise<{ plate: PlateState }> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/plate/check`);
+}
+
+/** Records why a person stopped a print. */
+export function setStopReason(jobID: number, reason: string): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/jobs/${jobID}/stop-reason`, { reason });
+}
+
+export function updatePrinter(id: string, patch: { label?: string; name?: string }): Promise<Status> {
+  return call('PATCH', `/api/printers/${encodeURIComponent(id)}`, patch);
+}
+
+export function listFiles(id: string, dir: string): Promise<{ dir: string; files: FileEntry[] }> {
+  return call('GET', `/api/printers/${encodeURIComponent(id)}/files?dir=${encodeURIComponent(dir)}`);
+}
+
+export function scanStorage(id: string): Promise<StorageUsage> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/storage/scan`);
+}
+
+export function deleteFiles(
+  id: string,
+  paths: string[],
+): Promise<{ deleted: number; rejected: { path: string; reason: string }[] | null }> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/files/delete`, { paths });
+}
+
+export function setRecording(id: string, mode: 'off' | 'once' | 'always'): Promise<Status> {
+  return call('PUT', `/api/printers/${encodeURIComponent(id)}/recording`, { mode });
+}
+
+export function archiveFiles(id: string, paths: string[]): Promise<{ ok: boolean; dest: string }> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/files/archive`, { paths });
+}
+
+export function printerJobs(id: string, limit = 20): Promise<Job[]> {
+  return call('GET', `/api/jobs?printer=${encodeURIComponent(id)}&limit=${limit}`);
+}
+
+/** One page of a printer's jobs, newest first, and how many there are in all. */
+export async function printerJobsPage(id: string, limit: number, offset: number): Promise<{ jobs: Job[]; total: number }> {
+  const r = await fetch(`/api/jobs?printer=${encodeURIComponent(id)}&limit=${limit}&offset=${offset}`);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `${r.status} ${r.statusText}`);
+  return { jobs: data as Job[], total: Number(r.headers.get('X-Total-Count') ?? (data as Job[]).length) };
+}
+
+export function unlinkedMedia(id: string, limit = 500): Promise<Media[]> {
+  return call('GET', `/api/media?printer=${encodeURIComponent(id)}&unlinked=1&limit=${limit}`);
+}
+
+export function mediaURL(m: Media, download = false): string {
+  return `/media/${m.id}${download ? '?download=1' : ''}`;
+}
+
+export function hmsRules(): Promise<HMSRule[]> {
+  return call('GET', '/api/hms/rules');
+}
+
+export function setHMSRule(code: string, level: Level, note = ''): Promise<HMSRule> {
+  return call('PUT', `/api/hms/rules/${encodeURIComponent(code)}`, { level, note });
+}
+
+export function deleteHMSRule(code: string): Promise<unknown> {
+  return call('DELETE', `/api/hms/rules/${encodeURIComponent(code)}`);
+}
+
+export function printerEvents(id: string, limit = 50): Promise<FarmEvent[]> {
+  return call('GET', `/api/events?printer=${encodeURIComponent(id)}&limit=${limit}`);
+}
+
+export interface AddPrinterRequest {
+  brand: 'bambu' | 'klipper';
+  host: string;
+  access_code?: string;
+  label?: string;
+  name?: string;
+}
+
+export function addPrinter(req: AddPrinterRequest): Promise<Status> {
+  return call('POST', '/api/printers', req);
+}
+
+export function removePrinter(id: string): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/printers/${encodeURIComponent(id)}`);
+}
+
+export function scanNetwork(): Promise<Candidate[]> {
+  return call('POST', '/api/discovery/scan');
+}
+
+export function tryAccessCode(code: string, host: string): Promise<{ attempts: CodeAttempt[] }> {
+  return call('POST', '/api/discovery/code', { code, host });
+}
+
+export interface DataPart {
+  name: string;
+  path: string;
+  bytes: number;
+  files: number;
+}
+
+export interface MoveResult {
+  from: string;
+  to: string;
+  ok: boolean;
+  error?: string;
+  bytes: number;
+  files: number;
+  left_behind?: string[];
+}
+
+export interface DataFolder {
+  root: string;
+  db: string;
+  projects: string;
+  media: string;
+  backups: string;
+  logs: string;
+  raw: string;
+  media_override?: string;
+  config_path: string;
+  free_bytes: number;
+  parts: DataPart[];
+  moving?: string;
+  last_move?: MoveResult;
+}
+
+export interface FolderListing {
+  path: string;
+  parent: string;
+  folders: string[];
+}
+
+export function dataFolder(): Promise<DataFolder> {
+  return call('GET', '/api/server/storage');
+}
+
+export function checkDataFolder(path: string): Promise<{ ok: boolean; path: string; free_bytes: number }> {
+  return call('POST', '/api/server/storage/check', { path });
+}
+
+export function moveDataFolder(path: string): Promise<{ ok: boolean; path: string }> {
+  return call('POST', '/api/server/storage/move', { path });
+}
+
+export function browseFolders(path: string): Promise<FolderListing> {
+  return call('GET', `/api/server/folders?path=${encodeURIComponent(path)}`);
+}
+
+export interface PrinterGroup {
+  id: string;
+  name: string;
+  kind: 'all' | 'model' | 'custom';
+  model?: string;
+  printer_ids: string[];
+}
+
+export function listGroups(): Promise<PrinterGroup[]> {
+  return call('GET', '/api/groups');
+}
+
+export function saveGroup(g: { id?: string; name: string; printer_ids: string[] }): Promise<PrinterGroup> {
+  return g.id
+    ? call('PUT', `/api/groups/${encodeURIComponent(g.id)}`, g)
+    : call('POST', '/api/groups', g);
+}
+
+export function deleteGroup(id: string): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/groups/${encodeURIComponent(id)}`);
+}
+
+// --- print projects ---
+
+export type ProjectKind = 'permanent' | 'one_off';
+export type FileKind = 'model' | 'slicer' | 'print' | 'image' | 'other';
+
+export interface Project {
+  id: number;
+  code: string;
+  name: string;
+  folder: string;
+  kind: ProjectKind;
+  category_id: number; // 0 = no category
+  archived: boolean;
+  notes: string;
+  tags: string[];
+  allow: string[];
+  deny: string[];
+  cover_path: string; // the picture a person chose, '' = automatic
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectSummary extends Project {
+  cover?: number;
+  counts: Partial<Record<FileKind, number>>;
+  models: string[];
+  variants: number; // named variants with files
+}
+
+export interface Filament {
+  slot?: number;
+  type?: string;
+  color?: string;
+  profile?: string;
+  used_g?: number;
+  used_m?: number;
+}
+
+export interface Plate {
+  index: number;
+  name?: string;
+  objects?: string[];
+  time_s?: number;
+  weight_g?: number;
+  filaments?: Filament[];
+}
+
+export interface FileMeta {
+  sliced: boolean;
+  app?: string;
+  printer_model?: string;
+  printer_profile?: string;
+  nozzle?: number;
+  layer_height?: number;
+  print_profile?: string;
+  bed_type?: string;
+  time_s?: number;
+  weight_g?: number;
+  filament_changes?: number; // how often the print switches filament (sliced)
+  filaments?: Filament[];
+  plates?: Plate[];
+  error?: string;
+}
+
+export interface ProjectFile {
+  id: number;
+  project_id: number;
+  path: string;
+  name: string;
+  kind: FileKind;
+  size: number;
+  mod_time: string;
+  meta?: FileMeta;
+  thumb: boolean;
+  added_at: string;
+  variant: string; // "" = default variant
+  estimate?: FileMeta; // what the slicer says (time, weight, filaments per plate), once sliced
+  slice?: SliceState;
+  // The project switched to the other printer models of the farm.
+  models?: ModelSlice[];
+}
+
+/** How a slicer project is switched to another printer model (presets used, or why it cannot be). */
+export interface Switch {
+  model: string;
+  from: string;
+  machine?: string;
+  process?: string;
+  process_from?: string; // the project's own process when the printer has no preset of that name
+  filaments?: string[];
+  problem?: 'no_presets' | 'nozzles' | 'no_process' | 'no_filament' | 'does_not_fit' | 'locked';
+  text?: string;
+}
+
+export interface SliceState {
+  // cannot: the project cannot be switched to that printer model (switch.text says why)
+  state: 'queued' | 'slicing' | 'done' | 'failed' | 'no_slicer' | 'cannot';
+  slicer?: string;
+  error?: string;
+  log?: string;
+  at?: string;
+  switch?: Switch;
+}
+
+export interface ModelSlice {
+  model: string;
+  slice: SliceState;
+  estimate?: FileMeta;
+}
+
+export interface Target {
+  printer_id: string;
+  model: string;
+  ready: boolean;
+  file_ids?: number[];
+}
+
+export interface ProjectDetail {
+  project: Project;
+  dir: string;
+  files: ProjectFile[];
+  targets: Target[];
+  variants: Variant[];
+}
+
+export interface PlateInfo {
+  index: number;
+  name?: string; // the plate's name in the slicer project
+  pieces: number; // objects on the plate, 0 = unknown
+  time_s?: number;
+  weight_g?: number;
+  changes?: number; // filament changes
+}
+
+export interface VariantModel {
+  model: string;
+  files: number;
+  plates: PlateInfo[];
+  time_s: number;
+  weight_g: number;
+  changes: number; // filament changes, all plates
+  from?: string; // prints the project of this model, switched to it
+  switch?: Switch;
+  state?: SliceState['state'];
+  error?: string;
+}
+
+export interface Variant {
+  name: string; // "" = default (files right in slicer/)
+  files: number; // slicer projects
+  photos: number; // own photos (in the variant's folder)
+  models: VariantModel[];
+  cover?: number; // file shown as its picture: newest own photo, then a sent render, then its slicer preview
+  // What a sending program made the variant with (generator_params.json in its folder).
+  params?: { source?: string; sent_at?: string; params?: Record<string, unknown> };
+  lock_model: boolean; // printed only on the printer model of its project
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  position: number;
+  projects: number;
+}
+
+export function listCategories(): Promise<Category[]> {
+  return call('GET', '/api/categories');
+}
+
+export function createCategory(name: string): Promise<Category> {
+  return call('POST', '/api/categories', { name });
+}
+
+export function renameCategory(id: number, name: string): Promise<Category[]> {
+  return call('PUT', `/api/categories/${id}`, { name });
+}
+
+export function deleteCategory(id: number): Promise<Category[]> {
+  return call('DELETE', `/api/categories/${id}`);
+}
+
+export function orderCategories(ids: number[]): Promise<Category[]> {
+  return call('PUT', '/api/categories/order', { ids });
+}
+
+export function createVariant(id: number, name: string): Promise<ProjectDetail> {
+  return call('POST', `/api/projects/${id}/variants`, { name });
+}
+
+export function renameVariant(id: number, from: string, name: string): Promise<ProjectDetail> {
+  return call('PUT', `/api/projects/${id}/variants/${encodeURIComponent(from)}`, { name });
+}
+
+export function setVariantSettings(id: number, variant: string, lockModel: boolean): Promise<ProjectDetail> {
+  return call('PUT', `/api/projects/${id}/variant-settings?variant=${encodeURIComponent(variant)}`, {
+    lock_model: lockModel,
+  });
+}
+
+export function deleteVariant(id: number, name: string): Promise<ProjectDetail> {
+  return call('DELETE', `/api/projects/${id}/variants/${encodeURIComponent(name)}`);
+}
+
+export interface ProjectInput {
+  name?: string;
+  kind?: ProjectKind;
+  category_id?: number;
+  archived?: boolean;
+  notes?: string;
+  tags?: string[];
+  allow?: string[];
+  deny?: string[];
+  cover_path?: string;
+}
+
+export interface UploadResult {
+  name: string;
+  file?: ProjectFile;
+  error?: string;
+  exists?: boolean;
+}
+
+export function listProjects(): Promise<ProjectSummary[]> {
+  return call('GET', '/api/projects');
+}
+
+export function projectTags(): Promise<{ tag: string; count: number }[]> {
+  return call('GET', '/api/projects/tags');
+}
+
+export function createProject(input: ProjectInput): Promise<Project> {
+  return call('POST', '/api/projects', input);
+}
+
+export function getProject(id: number): Promise<ProjectDetail> {
+  return call('GET', `/api/projects/${id}`);
+}
+
+export function updateProject(id: number, input: ProjectInput): Promise<ProjectDetail> {
+  return call('PATCH', `/api/projects/${id}`, input);
+}
+
+export function deleteProject(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/projects/${id}`);
+}
+
+export function deleteProjectFile(id: number, fileID: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/projects/${id}/files/${fileID}`);
+}
+
+export function openOnServer(id: number, fileID = 0): Promise<{ ok: boolean }> {
+  return call('POST', `/api/projects/${id}/open`, { file_id: fileID });
+}
+
+export function projectFileURL(id: number, fileID: number, download = false): string {
+  return `/api/projects/${id}/files/${fileID}${download ? '?download=1' : ''}`;
+}
+
+// size: 's' small copy for lists, 'm' for cards, '' the full picture. The
+// version (a change time) lets the browser keep the picture.
+export function projectThumbURL(id: number, fileID: number, version = '', size: '' | 's' | 'm' = ''): string {
+  const q = new URLSearchParams();
+  if (size) q.set('size', size);
+  if (version) q.set('v', version);
+  const qs = q.toString();
+  return `/api/projects/${id}/files/${fileID}/thumb${qs ? '?' + qs : ''}`;
+}
+
+/** Uploads files to a project; onProgress gets 0..1. */
+export function uploadProjectFiles(
+  id: number,
+  files: File[],
+  replace: boolean,
+  onProgress?: (part: number) => void,
+  variant = '',
+): Promise<UploadResult[]> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    for (const f of files) form.append('files', f, f.name);
+    const xhr = new XMLHttpRequest();
+    const q = new URLSearchParams();
+    if (replace) q.set('replace', '1');
+    if (variant) q.set('variant', variant);
+    const qs = q.toString();
+    xhr.open('POST', `/api/projects/${id}/files${qs ? '?' + qs : ''}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      let data: { results?: UploadResult[]; error?: string } = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        // not JSON
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data.results ?? []);
+      else reject(new Error(data.error || `${xhr.status} ${xhr.statusText}`));
+    };
+    xhr.onerror = () => reject(new Error('upload failed: connection lost'));
+    xhr.send(form);
+  });
+}
+
+// --- sending a project file to a printer ---
+
+export interface Issue {
+  code: string;
+  text: string;
+}
+
+export interface FilamentMatch {
+  slot: number;
+  type: string;
+  color: string;
+  used_g?: number;
+  match: 'exact' | 'close' | 'any' | 'manual' | 'none';
+  tray?: SlotRef; // the slot that would feed it
+  tray_name?: string;
+  tray_type?: string;
+  tray_color?: string;
+  tray_left_g?: number;
+}
+
+export interface CheckResult {
+  ok: boolean;
+  printer_id: string;
+  plate: number;
+  plates?: number[];
+  file_model: string;
+  model_from?: 'file' | 'name';
+  nozzle?: number;
+  time_s?: number;
+  weight_g?: number;
+  problems: Issue[];
+  warnings: Issue[];
+  filaments: FilamentMatch[];
+  switch?: Switch; // the project is made for another model and switched to this printer
+}
+
+export interface PrintResponse {
+  ok: boolean;
+  confirmed?: boolean;
+  message?: string;
+  error?: string;
+  result?: CheckResult;
+}
+
+export function resliceFile(id: number, fileID: number): Promise<{ ok: boolean }> {
+  return call('POST', `/api/projects/${id}/files/${fileID}/slice`);
+}
+
+export interface BackupSettings {
+  enabled: boolean;
+  time: string; // HH:MM, server local time
+  keep: number;
+}
+
+export interface BackupCopy {
+  name: string;
+  size: number;
+  created: string;
+}
+
+export interface BackupStatus extends BackupSettings {
+  dir: string;
+  next_at?: string;
+  last?: { at: string; ok: boolean; name?: string; error?: string };
+  copies: BackupCopy[];
+}
+
+export function backups(): Promise<BackupStatus> {
+  return call('GET', '/api/server/backups');
+}
+
+export function saveBackupSettings(s: BackupSettings): Promise<BackupStatus> {
+  return call('PUT', '/api/server/backups/settings', s);
+}
+
+export function backupNow(): Promise<BackupCopy> {
+  return call('POST', '/api/server/backups');
+}
+
+// ---- Farm power: soft restart / shutdown ----
+
+export type PowerAction = 'restart_server' | 'restart_pc' | 'shutdown_pc' | 'stop_server';
+
+export interface PowerActivity {
+  id: number;
+  what: string;
+  since: string;
+}
+
+export interface PowerStatus {
+  stopping: boolean;
+  action?: PowerAction;
+  phase?: 'waiting' | 'backup' | 'stopping';
+  since?: string;
+  force?: boolean;
+  busy: PowerActivity[];
+  backup_error?: string;
+  supported: PowerAction[];
+}
+
+export function powerStatus(): Promise<PowerStatus> {
+  return call('GET', '/api/server/power');
+}
+
+export function powerRequest(action: PowerAction, force = false): Promise<PowerStatus> {
+  return call('POST', '/api/server/power', { action, force });
+}
+
+export function powerCancel(): Promise<PowerStatus> {
+  return call('POST', '/api/server/power/cancel');
+}
+
+// ---- Print queue ----
+
+// file: the colours of the 3MF; manual: any colour, slots chosen at start;
+// same: as manual, but the colours of the first start are fixed for every plate.
+export type ColorRule = 'file' | 'manual' | 'same' | 'one';
+
+// TaskColor is the material and colour fixed for a filament under the rules "same" and "one".
+export interface TaskColor {
+  type: string;
+  color: string; // #RRGGBB
+}
+
+export interface TaskPlate {
+  plate: number;
+  copies: number;
+  done: number;
+  manual_done?: number; // part of done set by hand, not counted from prints
+  printing: number;
+  left: number; // still to be started
+  pieces: number;
+  name?: string; // the plate's name in the slicer project
+  time_s?: number;
+  weight_g?: number;
+  grams?: { slot: number; used_g: number }[]; // per filament of the file, one copy (0 until sliced)
+  models: string[];
+}
+
+export interface QueueTask {
+  id: number;
+  project_id: number;
+  project_code: string;
+  project_name: string;
+  variant: string;
+  name: string;
+  sets: number;
+  colors: ColorRule;
+  color_set?: Record<string, TaskColor>; // fixed colours by filament number (rules "same", "one")
+  status: 'active' | 'paused' | 'done';
+  position: number;
+  notes: string;
+  created_at: string;
+  done_at?: string;
+  plates: TaskPlate[];
+  models: string[];
+  cover?: number; // project file whose picture shows the task
+  cover_time?: string;
+  filaments: Filament[]; // of the slicer project
+  printers: TaskPrinter[];
+  problem?: string;
+  prints: TaskPrint[]; // prints of the task now: sending, printing, on the bed
+  issues: TaskIssue[]; // failed or stopped prints not marked as seen
+  plan?: TaskPlan;
+  started: boolean; // a plate was started: the colour rule is fixed
+}
+
+/** A print of a task on one printer now. */
+export interface TaskPrint {
+  printer_id: string;
+  label: string;
+  plate: number;
+  state: 'sending' | 'printing' | 'paused' | 'on_bed';
+  result?: 'finished' | 'failed' | 'canceled'; // of a print on the bed
+  error?: string; // what is wrong with the printer while it prints the task
+}
+
+/** A failed or stopped print of a task. */
+export interface TaskIssue {
+  job_id: number;
+  printer_id: string;
+  label: string;
+  plate: number;
+  plate_name?: string;
+  result: 'failed' | 'canceled' | 'rejected'; // rejected: finished, found bad by a person
+  started_at: string;
+  ended_at: string;
+  reason?: string;
+}
+
+export interface PlateCheck {
+  plate: number;
+  check: CheckResult;
+  end_at?: string; // when the plate would end if started now
+}
+
+/** A printer a task may go to; a free one comes with the check of every plate still to start. */
+export interface TaskPrinter {
+  printer_id: string;
+  label: string;
+  name: string;
+  model: string;
+  state: string;
+  free: boolean;
+  reason?: string;
+  ready: boolean;
+  plates: PlateCheck[];
+  switched?: boolean; // the variant's project is made for another model (from), switched to this one
+  from?: string;
+  cannot_print?: boolean; // the project cannot be switched to this model (reason)
+  next?: number; // the plate the task's plan gives this printer next
+}
+
+/** The proposed split of a task's plates left over its printers (earliest end of the task). */
+export interface TaskPlan {
+  done_at: string;
+  in_order_at?: string; // the end with plates started in number order
+  exact: boolean;
+  printers: {
+    printer_id: string;
+    label: string;
+    free_at: string;
+    factor: number;
+    plates: { plate: number; start_at: string; end_at: string }[];
+  }[];
+  unknown?: number[]; // plates with no time yet (not sliced)
+}
+
+export interface QueueOverview {
+  tasks: QueueTask[];
+}
+
+export interface TaskInput {
+  project_id?: number;
+  variant?: string;
+  sets?: number;
+  colors: ColorRule;
+  name: string;
+  notes: string;
+  status?: 'active' | 'paused';
+  reset_colors?: boolean; // forget the colours fixed under "same" / "one"
+}
+
+export function getQueue(): Promise<QueueOverview> {
+  return call('GET', '/api/queue');
+}
+
+export function createTask(input: TaskInput): Promise<{ id: number }> {
+  return call('POST', '/api/queue/tasks', input);
+}
+
+export function updateTask(id: number, input: TaskInput): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/queue/tasks/${id}`, input);
+}
+
+export function deleteTask(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/queue/tasks/${id}`);
+}
+
+export function setTaskPlate(id: number, plate: number, copies: number, done: number): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/queue/tasks/${id}/plates/${plate}`, { copies, done });
+}
+
+/** Marks the failed prints of a task so far as seen (the task is no longer shown red). */
+export function taskIssuesSeen(id: number): Promise<{ ok: boolean }> {
+  return call('POST', `/api/queue/tasks/${id}/issues-seen`);
+}
+
+export function orderTasks(ids: number[]): Promise<{ ok: boolean }> {
+  return call('PUT', '/api/queue/order', { ids });
+}
+
+/** Slices the plate, sends it and starts it; refusals come back with the check result. */
+export interface SlotRef {
+  unit: number;
+  slot: number;
+  ext_id?: number;
+}
+
+/** A print sliced and drawn, waiting for a person to confirm it. */
+export interface PrepareResponse {
+  ok: boolean;
+  id?: string;
+  result?: CheckResult;
+  expires?: string;
+  picture?: boolean;
+  error?: string;
+}
+
+/** Slices a plate of a task for a printer and draws it: nothing is sent until startPrepared. */
+export async function prepareQueued(
+  printerID: string,
+  taskID: number,
+  plate: number,
+  timelapse = false,
+  slots: Record<number, SlotRef> = {},
+): Promise<PrepareResponse> {
+  const r = await fetch('/api/queue/prepare', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ printer_id: printerID, task_id: taskID, plate, timelapse, slots }),
+  });
+  const data = (await r.json().catch(() => ({}))) as PrepareResponse;
+  if (!r.ok && !data.error) data.error = `${r.status} ${r.statusText}`;
+  if (!r.ok) data.ok = false;
+  return data;
+}
+
+export function preparedPictureURL(id: string): string {
+  return `/api/queue/prepared/${encodeURIComponent(id)}/picture`;
+}
+
+/** Sends a prepared print to its printer and starts it. */
+export async function startPrepared(id: string): Promise<PrintResponse> {
+  const r = await fetch(`/api/queue/prepared/${encodeURIComponent(id)}/start`, { method: 'POST' });
+  const data = (await r.json().catch(() => ({}))) as PrintResponse;
+  if (!r.ok && !data.error) data.error = `${r.status} ${r.statusText}`;
+  return data;
+}
+
+/** Drops a prepared print: nothing is sent. */
+export function cancelPrepared(id: string): Promise<{ ok: boolean }> {
+  return call('POST', `/api/queue/prepared/${encodeURIComponent(id)}/cancel`);
+}
+
+export async function startQueued(
+  printerID: string,
+  taskID: number,
+  plate: number,
+  timelapse = false,
+  slots: Record<number, SlotRef> = {},
+): Promise<PrintResponse> {
+  const r = await fetch('/api/queue/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ printer_id: printerID, task_id: taskID, plate, timelapse, slots }),
+  });
+  const data = (await r.json().catch(() => ({}))) as PrintResponse;
+  if (!r.ok && !data.error) data.error = `${r.status} ${r.statusText}`;
+  return data;
+}
+
+/** How live camera views decoded by the server are made (H2 series RTSP, Creality WebRTC). */
+export interface CameraLive {
+  width: number; // max width in pixels, 0 = as the camera sends it
+  fps: number;
+}
+
+export interface CameraSettings {
+  live: CameraLive;
+  widths: number[];
+  ffmpeg: boolean;
+}
+
+export interface CatalogInfo {
+  version: number;
+  codes: number;
+  source: 'imported' | ''; // '' = no catalog yet: codes are shown with a link to Bambu's wiki
+  download_url: string;
+}
+
+export function hmsCatalog(): Promise<CatalogInfo> {
+  return call('GET', '/api/hms/catalog');
+}
+
+/** Imports an error code catalog file (Bambu's JSON as saved from download_url). */
+export async function importHmsCatalog(file: File): Promise<CatalogInfo> {
+  const r = await fetch('/api/hms/catalog', { method: 'POST', body: file });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data as CatalogInfo;
+}
+
+export function cameraSettings(): Promise<CameraSettings> {
+  return call('GET', '/api/camera/settings');
+}
+
+export function saveCameraSettings(live: CameraLive): Promise<{ ok: boolean }> {
+  return call('PUT', '/api/camera/settings', live);
+}
+
+// --- the server itself ---
+
+export function getHealth(): Promise<{ ok: boolean; version: string }> {
+  return call('GET', '/api/server/health');
+}
+
+// --- picture printers show for a print ---
+
+export type ScreenPictureSource = 'farm' | 'slicer';
+
+export function getScreenPicture(): Promise<{ source: ScreenPictureSource }> {
+  return call('GET', '/api/print/screen-picture');
+}
+
+export function setScreenPicture(source: ScreenPictureSource): Promise<{ ok: boolean }> {
+  return call('PUT', '/api/print/screen-picture', { source });
+}
+
+// --- intake: projects sent by other programs ---
+
+export interface IntakeSettings {
+  keep_days: number; // one-off products are deleted this many days after they were printed
+  api_version: number;
+}
+
+export function intakeSettings(): Promise<IntakeSettings> {
+  return call('GET', '/api/intake/settings');
+}
+
+export function setIntakeSettings(keepDays: number): Promise<IntakeSettings> {
+  return call('PUT', '/api/intake/settings', { keep_days: keepDays });
+}
+
+// --- slicer presets (sent by the Orca plugin) and slicer per printer model ---
+
+export interface PresetInfo {
+  source?: string;
+  slicer?: string;
+  slicer_version?: string;
+  updated_at?: string;
+  machines: number;
+  processes: number;
+  filaments: number;
+}
+
+export interface PresetModel {
+  model: string;
+  nozzles: number[];
+  machines: string[];
+  processes: number;
+  filaments: number;
+  ready: boolean;
+}
+
+export function getPresets(): Promise<{ info: PresetInfo; models: PresetModel[] }> {
+  return call('GET', '/api/presets');
+}
+
+export function clearPresets(): Promise<{ info: PresetInfo }> {
+  return call('DELETE', '/api/presets');
+}
+
+export type SlicerKind = '' | 'bambu' | 'orca';
+
+export interface SlicerModel {
+  model: string;
+  slicer: SlicerKind; // '' = the slicer that made the project
+}
+
+export interface SlicersInfo {
+  installed: { bambu_studio: string; orca_slicer: string };
+  models: SlicerModel[];
+}
+
+export function getSlicers(): Promise<SlicersInfo> {
+  return call('GET', '/api/slicers');
+}
+
+export function setSlicers(models: SlicerModel[]): Promise<SlicersInfo> {
+  return call('PUT', '/api/slicers', { models });
+}
+
+// ---- Manager: purchases, filament stock, reports ----
+
+export type ItemKind = 'filament' | 'nozzle' | 'plate' | 'part' | 'other';
+
+export interface PurchaseItem {
+  id?: number;
+  kind: ItemKind;
+  brand: string;
+  product: string; // e.g. "PLA Matte", "Textured PEI plate"
+  material: string; // filament only: PLA, PETG, ...
+  color: string; // filament only: #RRGGBB
+  color_name: string;
+  qty: number;
+  unit_g: number; // filament per spool, grams
+  size: string; // nozzle diameter, plate size or type
+  printer_model: string; // what it is for, "" = any
+  price: number; // the line, 0 = not given
+  note: string;
+}
+
+export interface Purchase {
+  id: number;
+  bought_on: string; // YYYY-MM-DD
+  shop: string;
+  url: string;
+  bundle: boolean;
+  price: number; // the whole order, 0 = not given
+  currency: string;
+  note: string;
+  created_at?: string;
+  items: PurchaseItem[];
+}
+
+export interface FilamentCount {
+  id: number;
+  at: string;
+  material: string;
+  color: string;
+  color_name: string;
+  grams: number;
+  note: string;
+}
+
+export interface StockLine {
+  material: string;
+  color: string;
+  color_name: string;
+  brands: string[];
+  since: string;
+  last_count?: string;
+  bought_g: number;
+  spools: number;
+  used_g: number;
+  left_g: number;
+  prints: number;
+}
+
+export interface Stock {
+  lines: StockLine[];
+  unmatched: { material: string; color: string; used_g: number; prints: number }[];
+  counts: FilamentCount[];
+}
+
+export interface Work {
+  prints: number;
+  finished: number;
+  rejected: number;
+  failed: number;
+  canceled: number;
+  hours: number;
+  utilization: number; // percent of the period's time
+  filament_g: number;
+}
+
+export interface Spend {
+  currency: string;
+  amount: number;
+  orders: number;
+}
+
+export interface Report {
+  month: string;
+  from: string;
+  to: string;
+  hours: number;
+  tasks_done: number;
+  total: Work;
+  printers: (Work & { id: string; label: string; name: string; model: string })[];
+  materials: { material: string; color: string; grams: number }[];
+  spend: Spend[];
+  months: { month: string; tasks_done: number; work: Work; spend: Spend[] }[];
+}
+
+export function listPurchases(): Promise<Purchase[]> {
+  return call('GET', '/api/manage/purchases');
+}
+
+export function savePurchase(p: Purchase): Promise<Purchase> {
+  return p.id ? call('PUT', `/api/manage/purchases/${p.id}`, p) : call('POST', '/api/manage/purchases', p);
+}
+
+export function deletePurchase(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/manage/purchases/${id}`);
+}
+
+export function getStock(): Promise<Stock> {
+  return call('GET', '/api/manage/stock');
+}
+
+/** Filament something wants: color "" = any colour of the material. */
+export interface StockNeed {
+  key: string;
+  material: string;
+  color: string;
+  g: number;
+}
+export interface StockCover {
+  lines: (StockLine & { need_g: number })[]; // stock lines the needs go to
+  needs: { key: string; line: number; any?: boolean; any_left_g?: number }[]; // line -1: none in stock
+}
+
+/** How the filament stock covers a list of needs (matched as prints are counted). */
+export function stockCover(needs: StockNeed[]): Promise<StockCover> {
+  return call('POST', '/api/manage/stock/cover', { needs });
+}
+
+export function addFilamentCount(c: { material: string; color: string; color_name: string; grams: number; note: string }): Promise<FilamentCount> {
+  return call('POST', '/api/manage/stock/counts', c);
+}
+
+export function deleteFilamentCount(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/manage/stock/counts/${id}`);
+}
+
+// ---- Cost report ----
+
+export interface CostSettings {
+  currency: string;
+  kwh_price: number;
+  watts: Record<string, number>; // average power while printing, by printer model
+  idle_watts: Record<string, number>; // power when on and not printing, by printer model
+  filament_kg: number; // price per kg of filament no purchase prices
+}
+
+export interface FilamentPrice {
+  material: string;
+  color: string;
+  color_name: string;
+  per_kg: number;
+  bought_g: number;
+}
+
+export interface CostSum {
+  prints: number;
+  good: number;
+  failed: number;
+  grams: number;
+  hours: number;
+  kwh: number;
+  material: number;
+  power: number;
+  total: number;
+  waste: number;
+  per_good: number;
+  guessed_g: number;
+}
+
+export interface CostFilament {
+  material: string;
+  color: string;
+  grams: number;
+  per_kg: number;
+  cost: number;
+  guessed: boolean;
+}
+
+export interface CostPrint extends CostSum {
+  job_id: number;
+  printer_id: string;
+  label: string;
+  model: string;
+  name: string;
+  end: string;
+  result: string;
+  rejected: boolean;
+  photo_id?: number;
+  filaments: CostFilament[];
+  metered?: boolean; // electricity from a meter reading of this print
+}
+
+export interface CostVariant {
+  name: string;
+  sum: CostSum;
+  prints: CostPrint[];
+  photo_id?: number;
+}
+
+export interface CostProject {
+  id: number;
+  code: string;
+  name: string;
+  deleted: boolean;
+  category: string;
+  one_off: boolean;
+  sum: CostSum;
+  variants: CostVariant[];
+  photo_id?: number;
+}
+
+export interface CostReport {
+  from: string;
+  to: string;
+  settings: CostSettings;
+  prices: FilamentPrice[];
+  total: CostSum;
+  projects: CostProject[];
+  power: PrinterPower[];
+  idle: IdlePower[];
+  idle_kwh: number;
+  idle_cost: number;
+  idle_hours: number;
+  with_idle: number;
+  per_good_with_idle: number;
+}
+
+// ---- Printer power (meter readings) ----
+
+export interface PowerReading {
+  id: number;
+  printer_id: string;
+  kind: 'idle' | 'print';
+  watts?: number;
+  kwh?: number;
+  job_id?: number;
+  note: string;
+  at: string;
+  job_name?: string;
+  job_start?: string;
+  job_end?: string;
+}
+
+export interface PrinterPower {
+  printer_id: string;
+  label: string;
+  name: string;
+  model: string;
+  idle_w: number;
+  print_w: number;
+  metered_kwh: number;
+  metered_hours: number;
+  metered_w: number; // average of the metered prints, 0 = none
+  readings?: PowerReading[];
+}
+
+export interface IdlePower {
+  printer_id: string;
+  label: string;
+  model: string;
+  hours: number;
+  watts: number;
+  kwh: number;
+  cost: number;
+}
+
+export interface PowerReport {
+  printers: PrinterPower[];
+  kwh_price: number;
+  currency: string;
+}
+
+export function powerReport(): Promise<PowerReport> {
+  return call('GET', '/api/manage/power');
+}
+
+export function addPowerReading(r: {
+  printer_id: string;
+  kind: 'print';
+  kwh: number;
+  job_id: number;
+  note?: string;
+}): Promise<PowerReading> {
+  return call('POST', '/api/manage/power/readings', r);
+}
+
+export function deletePowerReading(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/manage/power/readings/${id}`);
+}
+
+/** from/to: YYYY-MM-DD, both included; empty from = all prints. */
+export function costReport(from: string, to: string): Promise<CostReport> {
+  const q = new URLSearchParams();
+  if (from) q.set('from', from);
+  if (to) q.set('to', to);
+  return call('GET', `/api/manage/cost?${q}`);
+}
+
+/** Only the fields given change. */
+export function saveCostSettings(s: Partial<CostSettings>): Promise<CostSettings> {
+  return call('PUT', '/api/manage/cost/settings', s);
+}
+
+export function getCostSettings(): Promise<CostSettings> {
+  return call('GET', '/api/manage/cost/settings');
+}
+
+// ---- Filament use report ----
+
+export interface FilamentLine {
+  material: string;
+  color: string;
+  color_name: string;
+  in_stock: boolean;
+  left_g: number;
+  weekly: number[];
+  last7: number;
+  last30: number;
+  per_day: number;
+  days_left?: number;
+  run_out?: string;
+  low: boolean;
+}
+
+export interface FilamentReport {
+  weeks: string[]; // Monday of every week, oldest first
+  pace_days: number;
+  total: FilamentLine;
+  lines: FilamentLine[];
+}
+
+export function filamentReport(weeks: number): Promise<FilamentReport> {
+  return call('GET', `/api/manage/filament?weeks=${weeks}`);
+}
+
+// ---- Year calendar ----
+
+export interface CalendarDay {
+  date: string;
+  good: number;
+  failed: number;
+  hours: number;
+  grams: number;
+}
+
+export interface CalendarReport {
+  year: number;
+  printers: number;
+  first: number;
+  days: CalendarDay[];
+}
+
+export function calendarReport(year: number): Promise<CalendarReport> {
+  return call('GET', `/api/manage/calendar?year=${year}`);
+}
+
+export function getReport(month = ''): Promise<Report> {
+  return call('GET', `/api/manage/report${month ? `?month=${encodeURIComponent(month)}` : ''}`);
+}
+
+/** One hour of one printer in minutes: printing, waiting for the operator, off, unknown (server down), not yet. */
+export type HourCell = [number, number, number, number, number];
+
+export interface HoursReport {
+  from: string; // YYYY-MM-DD, local
+  days: number;
+  printers: { id: string; label: string; name: string; model: string; cells: HourCell[] }[];
+}
+
+/** The printers' work hour by hour: `days` days from `from` ('' = ending today). */
+export function getHours(days: number, from = ''): Promise<HoursReport> {
+  return call('GET', `/api/manage/hours?days=${days}${from ? `&from=${encodeURIComponent(from)}` : ''}`);
+}
+
+/** The operator's tasks and the spool questions closed lately. */
+export function operatorTasks(): Promise<OperatorOverview> {
+  return call('GET', '/api/operator');
+}
+
+/** Hides an error a printer keeps reporting although nothing is to be done; it shows again when it comes back. */
+export function hidePrinterError(printerID: string, code: string): Promise<{ ok: boolean }> {
+  return call('POST', '/api/operator/errors/hide', { printer_id: printerID, code });
+}
+
+/** Says what the spool of a question is. */
+export function answerSpool(id: number, a: SpoolAnswer): Promise<SpoolAsk> {
+  return call('POST', `/api/operator/asks/${id}/answer`, a);
+}
+
+/** The printer maker's own filaments (Bambu system presets). */
+/** Tells a printer what an AMS/CFS slot holds; a printing printer is told after the print (pending). */
+export function setSlot(
+  printerID: string,
+  s: { unit: number; slot: number; profile_id: string; color: string; type?: string; label?: string },
+): Promise<{ ok: boolean; confirmed?: boolean; pending?: boolean; message?: string }> {
+  return call('POST', `/api/printers/${encodeURIComponent(printerID)}/slots`, s);
+}
+
+/** Forgets a slot setting kept for after the print. */
+export function dropPendingSlot(printerID: string, unit: number, slot: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/printers/${encodeURIComponent(printerID)}/slots/pending?unit=${unit}&slot=${slot}`);
+}
+
+export function systemFilaments(): Promise<SystemFilament[]> {
+  return call('GET', '/api/filaments');
+}
