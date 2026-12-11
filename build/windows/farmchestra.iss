@@ -103,11 +103,14 @@ end;
 // and offer to delete the farm data in the default place.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  DataDir: String;
+  DataDir, RunCmd: String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Farmchestra');
+    // Only when it starts this copy: another copy of Farmchestra keeps its own.
+    if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Farmchestra', RunCmd) and
+       (Pos(Lowercase(ExpandConstant('{app}\farmchestra.exe')), Lowercase(RunCmd)) > 0) then
+      RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Farmchestra');
     DataDir := ExpandConstant('{localappdata}\Farmchestra');
     if DirExists(DataDir) and not UninstallSilent then
     begin
