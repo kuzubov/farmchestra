@@ -565,6 +565,15 @@ func (m *Manager) sliceOne(ctx context.Context, j sliceJob) {
 		}
 		ch.Switch = sw
 	}
+	if ch.Switch == nil {
+		// On its own model: the plates go where the nozzles reach (H2D).
+		ch.Place = true
+		if m.amsNozzles != nil {
+			var meta Meta
+			_ = json.Unmarshal(f.Meta, &meta)
+			ch.Prefer = m.amsNozzles(meta.PrinterModel)
+		}
+	}
 	m.setSlice(key, src, func(s *SliceState) { s.State, s.At = "slicing", time.Now() })
 	work, outs, res, err := m.slice(ctx, p, f, "slice", ch)
 	if err != nil {

@@ -142,8 +142,18 @@ func (m *Manager) MaterialSwitch(f store.ProjectFile, model string) Switch {
 	if model == "" || SameModel(meta.PrinterModel, model) {
 		sw := m.planSwitch(f, meta.PrinterModel, false)
 		sw.keep = true
-		// The project's own layout and nozzles stay as its maker set them.
-		sw.shifted, sw.Nozzle, sw.areas = false, 0, nil
+		// The project's own layout and nozzles stay as its maker set them,
+		// unless the nozzles do not reach it (Place).
+		sw.own, sw.shifted, sw.Nozzle = true, false, 0
+		if sw.OK() && sw.areas != nil {
+			var prefer []int
+			if m.amsNozzles != nil {
+				prefer = m.amsNozzles(meta.PrinterModel)
+			}
+			if err := sw.Place(nil, prefer); err != nil {
+				return sw.fail("does_not_fit", "%v", err)
+			}
+		}
 		return sw
 	}
 	return m.planSwitch(f, model, false)

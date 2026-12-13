@@ -68,6 +68,9 @@ type Switch struct {
 	// keep: the project's own printer model, its printer and process
 	// settings stay (only filaments change).
 	keep bool
+	// own: the project stays on its own printer model; its layout stays where
+	// the nozzles reach it and moves only as far as they need (Place).
+	own bool
 	// changed are the filaments (0-based) given another material.
 	changed map[int]bool
 }
@@ -97,7 +100,11 @@ func (s *Switch) Place(used, prefer []int) error {
 		if !ok {
 			c = area[0]
 		}
-		dx, dy, ok := fitShift(s.plates, s.from, c, s.height)
+		want, wantY := centreShift(s.from, c)
+		if s.own {
+			want, wantY = centreShift(s.from, s.bed)
+		}
+		dx, dy, ok := fitShiftNear(s.plates, c, s.height, want, wantY)
 		if !ok {
 			return false
 		}
@@ -133,6 +140,10 @@ func (s *Switch) Place(used, prefer []int) error {
 		if l := logical(e); l > 0 {
 			order = append(order, l)
 		}
+	}
+	// A project on its own model keeps its maker's nozzles where both reach it.
+	if s.own && try(all) {
+		return nil
 	}
 	// With an AMS on one nozzle only, the print goes through that nozzle.
 	if len(order) == 1 && try(order) {
@@ -558,9 +569,17 @@ func switchSettings(src []byte, s Switch) ([]byte, error) {
 	if m := bedOf(c); m != nil {
 		dx, dy = s.layoutShift(*m)
 	}
-	moveTower := func(k string, d, lo, hi float64) {
-		l, ok := out[k].([]any)
-		if !ok {
+	shiftTowers(out, dx, dy, s.bed)
+
+	return json.MarshalIndent(out, "", "    ")
+}
+
+// shiftTowers moves the wipe tower of every plate in project settings c by
+// dx, dy, kept on the bed.
+func shiftTowers(c map[string]any, dx, dy float64, bed Box) {
+	move := func(k string, d, lo, hi float64) {
+		l, ok := c[k].([]any)
+		if !ok || d == 0 {
 			return
 		}
 		nl := make([]any, len(l))
@@ -572,12 +591,10 @@ func switchSettings(src []byte, s Switch) ([]byte, error) {
 			}
 			nl[i] = strconv.FormatFloat(math.Max(lo, math.Min(hi, f+d)), 'f', 3, 64)
 		}
-		out[k] = nl
+		c[k] = nl
 	}
-	moveTower("wipe_tower_x", dx, s.bed.MinX+5, s.bed.MaxX-45)
-	moveTower("wipe_tower_y", dy, s.bed.MinY+5, s.bed.MaxY-45)
-
-	return json.MarshalIndent(out, "", "    ")
+	move("wipe_tower_x", dx, bed.MinX+5, bed.MaxX-45)
+	move("wipe_tower_y", dy, bed.MinY+5, bed.MaxY-45)
 }
 
 // keepSettings finishes the settings of a project printed on its own model
@@ -616,6 +633,11 @@ func keepSettings(out, c map[string]any, s Switch) ([]byte, error) {
 			}
 		}
 		out["filament_self_index"] = idx
+	}
+	// The layout may have moved where the nozzles reach (Place): towers too.
+	if m := bedOf(c); m != nil {
+		dx, dy := s.layoutShift(*m)
+		shiftTowers(out, dx, dy, s.bed)
 	}
 	return json.MarshalIndent(out, "", "    ")
 }

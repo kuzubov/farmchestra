@@ -460,6 +460,12 @@ func Fits(plate, from, to Box, height float64) bool {
 // plates allow. ok is false when no shift puts them all inside.
 func fitShift(boxes []Box, from, to Box, height float64) (dx, dy float64, ok bool) {
 	dx, dy = centreShift(from, to)
+	return fitShiftNear(boxes, to, height, dx, dy)
+}
+
+// fitShiftNear is how far to move the plate boxes so that every one stands
+// inside to, as near to the shift dx, dy as they allow.
+func fitShiftNear(boxes []Box, to Box, height, dx, dy float64) (float64, float64, bool) {
 	const tol = 0.05
 	loX, hiX, loY, hiY := math.Inf(-1), math.Inf(1), math.Inf(-1), math.Inf(1)
 	for _, b := range boxes {

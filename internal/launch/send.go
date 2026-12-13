@@ -539,7 +539,7 @@ func (s *Sender) Prepare(ctx context.Context, p *store.Project, f store.ProjectF
 	before, _ := s.hub.Get(printerID)
 	nozzles := NozzlesFor(before, r)
 	work, outs, err := s.projects.SliceNow(ctx, p, f, projects.Changes{Nozzles: nozzles, BedType: r.SliceFor, Switch: sw,
-		Merge: r.Merge})
+		Merge: r.Merge, Place: sw == nil})
 	sliced := *slicing
 	sliced.FinishedAt = time.Now()
 	if err != nil {

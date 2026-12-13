@@ -77,11 +77,16 @@ type Changes struct {
 	// Merge prints filaments (1-based) as another one: filament -> filament
 	// it merges into (several filaments on one spool, see merge.go).
 	Merge map[int]int
+	// Place puts the plates of a project on its own model where the nozzles
+	// reach them (H2D), when its layout stands outside: the nozzles of
+	// Nozzles, else those of Prefer (printer extruders with an AMS) or any.
+	Place  bool
+	Prefer []int
 }
 
 // Empty tells whether there is nothing to change.
 func (c Changes) Empty() bool {
-	return len(c.Nozzles) == 0 && c.BedType == "" && c.Switch == nil && len(c.Merge) == 0
+	return len(c.Nozzles) == 0 && c.BedType == "" && c.Switch == nil && len(c.Merge) == 0 && !c.Place
 }
 
 var (
@@ -97,7 +102,9 @@ func Prepare(in, out string, ch Changes) error {
 	}
 	defer zr.Close()
 	var settings, model, modelSettings []byte
+	files := map[string]*zip.File{}
 	for _, f := range zr.File {
+		files[f.Name] = f
 		var dst *[]byte
 		switch f.Name {
 		case "Metadata/project_settings.config":
@@ -116,6 +123,7 @@ func Prepare(in, out string, ch Changes) error {
 	if settings == nil {
 		return fmt.Errorf("the project has no settings to change")
 	}
+	var own *Switch // the placement of a project on its own model (ch.Place)
 	if ch.Switch != nil {
 		if !ch.Switch.OK() {
 			return fmt.Errorf("%s", ch.Switch.Text)
@@ -143,11 +151,30 @@ func Prepare(in, out string, ch Changes) error {
 			model = nil // nothing to move
 		}
 	} else {
-		model = nil
+		var moved bool
+		if ch.Place {
+			if own, err = ownPlace(files, settings, modelSettings, ch.Nozzles, ch.Prefer); err != nil {
+				return err
+			}
+		}
+		if own != nil && own.shifted && (own.dx != 0 || own.dy != 0) && model != nil {
+			model = shiftLayout(model, modelSettings, own.bed, own.bed, own.dx, own.dy)
+			if settings, err = shiftSettingsTowers(settings, own.dx, own.dy, own.bed); err != nil {
+				return err
+			}
+			moved = true
+		}
+		if !moved {
+			model = nil
+		}
 	}
 	var maps []int
 	if ch.Switch != nil && ch.Switch.Nozzle > 0 {
 		if maps, err = oneNozzleMaps(settings, ch.Switch.Nozzle, ch.Nozzles); err != nil {
+			return err
+		}
+	} else if own != nil && own.Nozzle > 0 {
+		if maps, err = oneNozzleMaps(settings, own.Nozzle, ch.Nozzles); err != nil {
 			return err
 		}
 	} else if len(ch.Nozzles) > 0 {
@@ -409,4 +436,67 @@ func readZipFile(f *zip.File) ([]byte, error) {
 	}
 	defer rc.Close()
 	return io.ReadAll(io.LimitReader(rc, 64<<20))
+}
+
+// ownPlace is where the plates of a project on its own printer model go on a
+// printer whose nozzles do not reach the whole bed (H2D): its own layout when
+// the nozzles reach it, else moved only as far as they need (Switch.Place).
+// nil: the printer's nozzles reach the whole bed, or nothing is known.
+func ownPlace(files map[string]*zip.File, settings, modelSettings []byte, nozzles map[int]int, prefer []int) (*Switch, error) {
+	var c map[string]any
+	if err := json.Unmarshal(settings, &c); err != nil {
+		return nil, fmt.Errorf("project settings: %w", err)
+	}
+	bed := bedOf(c)
+	if bed == nil {
+		return nil, nil
+	}
+	var list []string
+	l, _ := c["extruder_printable_area"].([]any)
+	for _, v := range l {
+		s, _ := v.(string)
+		list = append(list, s)
+	}
+	areas := nozzleAreas(list)
+	if areas == nil {
+		return nil, nil
+	}
+	boxes, _, err := readLayout(files, *bed, modelSettings)
+	if err != nil || len(boxes) == 0 {
+		return nil, nil // the layout is unknown: the slicer decides
+	}
+	model, _ := c["printer_model"].(string)
+	s := &Switch{Model: model, From: model, own: true, bed: *bed, from: *bed, areas: areas}
+	s.height, _ = strconv.ParseFloat(fmt.Sprint(c["printable_height"]), 64)
+	pl, _ := c["physical_extruder_map"].([]any)
+	for _, v := range pl {
+		if n, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(v))); err == nil {
+			s.physical = append(s.physical, n)
+		}
+	}
+	idx := make([]int, 0, len(boxes))
+	for i := range boxes {
+		idx = append(idx, i)
+	}
+	sort.Ints(idx)
+	for _, i := range idx {
+		s.plates = append(s.plates, boxes[i])
+	}
+	if err := s.Place(usedExtruders(nozzles), prefer); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// shiftSettingsTowers moves the wipe towers in project settings by dx, dy.
+func shiftSettingsTowers(settings []byte, dx, dy float64, bed Box) ([]byte, error) {
+	var c map[string]any
+	if err := json.Unmarshal(settings, &c); err != nil {
+		return nil, fmt.Errorf("project settings: %w", err)
+	}
+	if _, ok := c["wipe_tower_x"]; !ok {
+		return settings, nil
+	}
+	shiftTowers(c, dx, dy, bed)
+	return json.MarshalIndent(c, "", "    ")
 }

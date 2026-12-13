@@ -262,3 +262,44 @@ func TestPlaceNozzles(t *testing.T) {
 		t.Fatalf("narrow: %v nozzle %d", err, sw.Nozzle)
 	}
 }
+
+func TestPlaceOwnLayout(t *testing.T) {
+	// A project made for the H2D (P0030 Bastille plate): 320 mm wide in the
+	// middle of the bed (15..335), where neither nozzle reaches all of it.
+	bed := Box{MaxX: 350, MaxY: 320}
+	own := func(plates ...Box) Switch {
+		return Switch{Model: "Bambu Lab H2D", own: true, bed: bed, from: bed,
+			areas:    []Box{{MaxX: 325, MaxY: 320}, {MinX: 25, MaxX: 350, MaxY: 320}},
+			physical: []int{1, 0}, plates: plates}
+	}
+	sw := own(Box{MinX: 15, MaxX: 335, MaxY: 320, MaxZ: 20})
+	// Slots on the right nozzle: moved right just enough, every filament there.
+	if err := sw.Place([]int{0}, nil); err != nil || sw.Nozzle != 2 || sw.dx != 10 || sw.dy != 0 {
+		t.Fatalf("right: %v nozzle %d dx %v dy %v", err, sw.Nozzle, sw.dx, sw.dy)
+	}
+	// Slots on the left nozzle: moved left.
+	if err := sw.Place([]int{1}, nil); err != nil || sw.Nozzle != 1 || sw.dx != -10 {
+		t.Fatalf("left: %v nozzle %d dx %v", err, sw.Nozzle, sw.dx)
+	}
+	// Slots on both nozzles: 300 mm both reach is too narrow.
+	if err := sw.Place([]int{0, 1}, nil); err == nil {
+		t.Fatal("both nozzles: want does not fit")
+	}
+	// Background slicing, AMS on the right nozzle: that one.
+	if err := sw.Place(nil, []int{0}); err != nil || sw.Nozzle != 2 || sw.dx != 10 {
+		t.Fatalf("AMS right: %v nozzle %d dx %v", err, sw.Nozzle, sw.dx)
+	}
+	// A layout both nozzles reach stays where its maker put it, nozzles free,
+	// even with an AMS on one nozzle only.
+	sw = own(Box{MinX: 40, MinY: 10, MaxX: 200, MaxY: 100, MaxZ: 5})
+	if err := sw.Place(nil, []int{0}); err != nil || sw.Nozzle != 0 || sw.dx != 0 || sw.dy != 0 {
+		t.Fatalf("fits: %v nozzle %d dx %v dy %v", err, sw.Nozzle, sw.dx, sw.dy)
+	}
+	if err := sw.Place([]int{0, 1}, nil); err != nil || sw.Nozzle != 0 || sw.dx != 0 {
+		t.Fatalf("fits, both nozzles: %v nozzle %d dx %v", err, sw.Nozzle, sw.dx)
+	}
+	// One nozzle: the layout it reaches stays too.
+	if err := sw.Place([]int{0}, nil); err != nil || sw.Nozzle != 2 || sw.dx != 0 {
+		t.Fatalf("fits, right: %v nozzle %d dx %v", err, sw.Nozzle, sw.dx)
+	}
+}
