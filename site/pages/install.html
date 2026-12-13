@@ -9,11 +9,14 @@ All downloads are on the <a href="https://github.com/kuzubov/farmchestra/release
 <p>Download <code>Farmchestra-&lt;version&gt;-setup.exe</code> and run it. It installs for your user only (no
 administrator rights needed) into <code>%LOCALAPPDATA%\Programs\Farmchestra</code> and adds Start menu and desktop
 shortcuts. "Start with Windows" is an option you can tick; it is off unless you choose it.</p>
-<h3>winget or Scoop</h3>
-<pre><code>winget install Farmchestra.Farmchestra</code></pre>
+<h3>Scoop</h3>
 <pre><code>scoop bucket add farmchestra https://github.com/kuzubov/scoop-bucket
 scoop install farmchestra/farmchestra</code></pre>
-<p>(The package manager entries appear shortly after the first signed release.)</p>
+<p>Start Farmchestra from the Start menu. The configuration and the farm data are kept in Scoop's persist folder,
+so <code>scoop update farmchestra</code> keeps them.</p>
+<h3>winget</h3>
+<pre><code>winget install Farmchestra.Farmchestra</code></pre>
+<p>(The winget entry appears shortly after the first signed release.)</p>
 <h3>Portable zip</h3>
 <p>Unpack <code>Farmchestra-&lt;version&gt;-windows-x64.zip</code> anywhere you can write (not Program Files) and run
 <code>farmchestra.exe</code>. The configuration and the farm data stay in that folder.</p>
