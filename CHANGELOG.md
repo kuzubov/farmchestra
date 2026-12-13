@@ -2,7 +2,7 @@
 
 All notable changes to Farmchestra. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - unreleased
+## [1.0.0] - 2026-12-13
 
 First public release.
 
