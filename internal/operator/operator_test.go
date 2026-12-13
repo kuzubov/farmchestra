@@ -85,6 +85,29 @@ func TestRunoutQuestion(t *testing.T) {
 	}
 }
 
+// H2S: while the AMS slot runs out the printer reports the empty external
+// spool as fed; the question is still for the AMS slot.
+func TestRunoutNotOnEmptyExternal(t *testing.T) {
+	s, _, ctx := setup(t)
+	active := pure
+	active.Active = true
+	ext := printer.Tray{Unit: -1, Slot: 0, ExtID: 255, Empty: true}
+	s.onStatus(ctx, h2d(printer.StatePrinting, active, ext))
+	ext.Active = true
+	s.onStatus(ctx, h2d(printer.StatePrinting, empty, ext))
+	paused := h2d(printer.StatePaused, empty, printer.Tray{Unit: -1, Slot: 0, ExtID: 255, Empty: true})
+	paused.PrintErrorText, paused.PrintError = "AMS filament ran out.", "0700_8011"
+	s.onStatus(ctx, paused)
+	if len(s.open) != 1 {
+		t.Fatalf("open questions = %d, want 1", len(s.open))
+	}
+	for _, a := range s.open {
+		if a.SlotName != "A2" {
+			t.Errorf("question for %q, want A2", a.SlotName)
+		}
+	}
+}
+
 func TestRunoutDefaultOnResume(t *testing.T) {
 	s, _, ctx := setup(t)
 	active := pure

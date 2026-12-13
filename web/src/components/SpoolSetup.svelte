@@ -44,7 +44,7 @@
     sel = sel && sel.unit === t.unit && sel.slot === t.slot ? null : { unit: t.unit, slot: t.slot };
   }
 
-  const profileFor = (t: Tray | undefined, l: StockLine) => slotProfile(p, t, l.material, filaments);
+  const profileFor = (t: Tray | undefined, l: StockLine) => slotProfile(p, t, l.material, filaments, l.color);
 
   function choose(i: number) {
     if (!sel) return;

@@ -163,7 +163,10 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		s.known[st.ID] = known
 	}
 	for _, t := range st.Trays {
-		if t.Active && st.State == printer.StatePrinting {
+		// An empty slot is not what feeds: an H2S whose AMS slot runs out
+		// reports the (empty) external spool as fed (snow 0xFF00) while the
+		// rest of the filament still goes through the tube.
+		if t.Active && !t.Empty && st.State == printer.StatePrinting {
 			s.lastActive[st.ID] = refOf(t)
 		}
 		if !t.Empty && !t.Unidentified && !t.Unverified && t.Type != "" {

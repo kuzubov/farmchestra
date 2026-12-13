@@ -50,11 +50,12 @@
   ]);
   const presets = $derived(bambu ? presetsOf(material, filaments) : []);
 
-  // A new material picks its default preset.
+  // A new material or colour picks its default preset.
   $effect(() => {
     const m = material;
+    const c = color;
     const list = filaments;
-    profile = m ? untrack(() => slotProfile(p, tray, m, list)) : '';
+    profile = m ? untrack(() => slotProfile(p, tray, m, list, c)) : '';
   });
 
   const ready = $derived(!!material && /^#?[0-9a-fA-F]{6}$/.test(color) && (!bambu || !!profile));
