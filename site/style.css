@@ -74,6 +74,12 @@ code, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; fon
 code { background: var(--panel); padding: 0.05rem 0.3rem; border-radius: 4px; }
 pre { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem 1rem; overflow-x: auto; }
 pre code { background: none; padding: 0; }
+.author { display: flex; gap: 1.3rem; align-items: flex-start; margin: 1.5rem 0; }
+.author img { border-radius: 50%; border: 1px solid var(--border); flex: none; }
+.author h2 { margin-top: 0; border: none; }
+.author.small { align-items: center; }
+.author.small p { margin: 0; color: var(--dim); }
+@media (max-width: 34rem) { .author { flex-direction: column; } }
 img.shot { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
 footer {
   border-top: 1px solid var(--border);

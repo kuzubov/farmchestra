@@ -17,6 +17,7 @@ NAV = [
     ("features.html", "Features"),
     ("privacy.html", "Network use and privacy"),
     ("faq.html", "FAQ"),
+    ("about.html", "About"),
 ]
 REPO = "https://github.com/kuzubov/farmchestra"
 
