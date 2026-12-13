@@ -45,7 +45,7 @@ FOOT = """</main>
 <footer>
   <p>Farmchestra is free software under the <a href="{repo}/blob/main/LICENSE">GNU AGPL v3.0</a>.
   <a href="{repo}">Source code</a> &middot; <a href="{repo}/releases">Releases</a> &middot;
-  <a href="{repo}/issues">Issues</a> &middot; <a href="signing.html">Code signing policy</a> &middot;
+  <a href="{repo}/issues">Issues</a> &middot; <a href="signing.html">Code signing</a> &middot;
   <a href="verify.html">Verify a download</a> &middot; <a href="privacy.html">Privacy</a></p>
   <p>This site has no cookies, no analytics and no third-party content. Not affiliated with Bambu Lab, Creality
   or any other printer maker; product names are trademarks of their owners.</p>

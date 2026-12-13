@@ -67,16 +67,13 @@ see [Verify a download](https://kuzubov.github.io/farmchestra/verify.html).
 - [How it works](docs/internals.md) and the [HTTP API](docs/api.md)
 - [Changelog](CHANGELOG.md)
 
-## Code signing policy
+## Code signing
 
-Windows programs of Farmchestra are signed. Free code signing provided by [SignPath.io](https://about.signpath.io),
-certificate by [SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [kuzubov](https://github.com/kuzubov)
-- Approvers: [kuzubov](https://github.com/kuzubov)
-
-Only files built by GitHub Actions from this repository are signed, and each signing is approved by hand.
-Details: [Code signing policy](https://kuzubov.github.io/farmchestra/signing.html).
+The Windows programs and installer are not code-signed yet, so Windows SmartScreen may warn about the installer
+("More info", then "Run anyway"). Check the download first: see
+[Verify a download](https://kuzubov.github.io/farmchestra/verify.html) and
+[Code signing](https://kuzubov.github.io/farmchestra/signing.html). Release files are built only by GitHub Actions
+from this repository.
 
 ## Privacy
 

@@ -5,10 +5,9 @@ Raspberry Pi 4/5. Everything else (desk computers, phones, the wall monitor) jus
 All downloads are on the <a href="https://github.com/kuzubov/farmchestra/releases/latest">latest release</a> page.</p>
 
 <h2>Windows 10 and 11 (64-bit)</h2>
-<p>Code signing: free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by
-<a href="https://signpath.org">SignPath Foundation</a> (see the <a href="signing.html">code signing policy</a>).
-Version 1.0.0 is not signed yet: Windows SmartScreen may warn about it. Check its checksum as shown in
-<a href="verify.html">Verify a download</a>.</p>
+<p>The Windows programs are not code-signed yet (see <a href="signing.html">Code signing</a>), so Windows
+SmartScreen may show "Windows protected your PC" when you start the installer. Check the file's checksum as shown
+in <a href="verify.html">Verify a download</a>, then click <b>More info</b> and <b>Run anyway</b>.</p>
 <h3>Installer</h3>
 <p>Download <code>Farmchestra-&lt;version&gt;-setup.exe</code> and run it. It installs for your user only (no
 administrator rights needed) into <code>%LOCALAPPDATA%\Programs\Farmchestra</code> and adds Start menu and desktop
@@ -20,7 +19,7 @@ scoop install farmchestra/farmchestra</code></pre>
 so <code>scoop update farmchestra</code> keeps them.</p>
 <h3>winget</h3>
 <pre><code>winget install Farmchestra.Farmchestra</code></pre>
-<p>(The winget entry appears shortly after the first signed release.)</p>
+<p>(The winget entry is being added to the winget catalog; until it appears, use the installer.)</p>
 <h3>Portable zip</h3>
 <p>Unpack <code>Farmchestra-&lt;version&gt;-windows-x64.zip</code> anywhere you can write (not Program Files) and run
 <code>farmchestra.exe</code>. The configuration and the farm data stay in that folder.</p>
@@ -48,8 +47,7 @@ service, use the included <code>farmchestra.service</code> (instructions inside 
 <p>Farmchestra starts these programs on the same computer; it never downloads anything itself.</p>
 
 <h2>Verify the download</h2>
-<p>Each release has <code>SHA256SUMS.txt</code> and a build provenance attestation; the Windows programs and the
-installer are code-signed. See <a href="verify.html">Verify a download</a>.</p>
+<p>Each release has <code>SHA256SUMS.txt</code> and a build provenance attestation. See <a href="verify.html">Verify a download</a>.</p>
 
 <h2>Update and uninstall</h2>
 <p>To update, install the new version over the old one: the installer stops the farm, replaces the programs and

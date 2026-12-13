@@ -1,17 +1,18 @@
-title: Code signing policy - Farmchestra
-<h1>Code signing policy</h1>
-<p>Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by
-<a href="https://signpath.org">SignPath Foundation</a>.</p>
+title: Code signing - Farmchestra
+<h1>Code signing</h1>
+<h2>Current state</h2>
+<p>Farmchestra's Windows programs and installer are <b>not code-signed yet</b>. Free certificates for open-source
+projects are given to projects that are already widely known, and Farmchestra is new. Until it is signed, Windows
+SmartScreen may warn about the installer ("Windows protected your PC": <b>More info</b>, then <b>Run anyway</b>).</p>
+<p>You can still check that a file is genuine: every release has SHA256 checksums and a build provenance
+attestation from GitHub that ties each file to the exact commit and workflow run. See
+<a href="verify.html">Verify a download</a>.</p>
 
-<h2>What is signed</h2>
-<p>The Windows programs of each release (<code>farmchestra.exe</code>, <code>farmchestra-server.exe</code>) and the
-Windows installer (<code>Farmchestra-&lt;version&gt;-setup.exe</code>). Windows shows the publisher as
-<b>SignPath Foundation</b>, which holds the certificate for open-source projects.</p>
-<p>Only files built by GitHub Actions from the public source code in
-<a href="https://github.com/kuzubov/farmchestra">github.com/kuzubov/farmchestra</a> are signed. Nothing built on a
-personal computer is ever signed. The build steps are in the repository
-(<code>.github/workflows/release.yml</code>, <code>.goreleaser.yaml</code>) and every release carries a build provenance
-attestation that ties each file to the exact commit and workflow run.</p>
+<h2>How releases are built</h2>
+<p>Release files are built only by GitHub Actions from the public source code in
+<a href="https://github.com/kuzubov/farmchestra">github.com/kuzubov/farmchestra</a>, never on a personal computer.
+The build steps are in the repository (<code>.github/workflows/release.yml</code>, <code>.goreleaser.yaml</code>).
+When signing is added, only these files will be signed, and each signing request will be approved by hand.</p>
 
 <h2>Team roles</h2>
 <table>
@@ -20,12 +21,12 @@ attestation that ties each file to the exact commit and workflow run.</p>
   <tr><td>Approvers</td><td><a href="https://github.com/kuzubov">kuzubov</a> (maintainer)</td></tr>
 </table>
 <p>Changes from other contributors come as pull requests and are reviewed by the maintainer before they are merged.
-Every signing request is approved by hand. All team members use multi-factor authentication on GitHub and SignPath.</p>
+All team members use multi-factor authentication on GitHub.</p>
 
 <h2>Privacy</h2>
 <p>This program will not transfer any information to other networked systems unless specifically requested by the
 user or the person installing or operating it. See <a href="privacy.html">Network use and privacy</a>.</p>
 
 <h2>Reporting</h2>
-<p>If you believe a signed Farmchestra file does something it should not, please
+<p>If you believe a Farmchestra release file does something it should not, please
 <a href="https://github.com/kuzubov/farmchestra/security/advisories/new">report it privately</a>.</p>
