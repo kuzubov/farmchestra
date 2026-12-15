@@ -3,7 +3,7 @@
   // the print hours - by project, variant and print. Failed prints count into the project (waste).
   import { onMount } from 'svelte';
   import { costReport, saveCostSettings } from '../../lib/api';
-  import type { CostPrint, CostReport, CostSettings, CostSum } from '../../lib/api';
+  import type { CostPrint, CostProject, CostReport, CostSettings, CostSum, CostVariant } from '../../lib/api';
   import { toast } from '../../lib/toasts.svelte';
   import PowerMeter from './PowerMeter.svelte';
 
@@ -19,6 +19,8 @@
   let loading = $state(false);
   let open = $state<Record<string, boolean>>({}); // expanded projects ("p<id>") and variants ("p<id>/<name>")
   let showPrices = $state(false);
+  // One copy: what one copy of a variant costs (one good print of every plate) instead of the sums.
+  let perCopy = $state(localStorage.getItem('reports.cost.copy') === '1');
   let showPower = $state(false);
   let form = $state<CostSettings | null>(null);
   let saving = $state(false);
@@ -95,6 +97,25 @@
     open[key] = !open[key];
   }
   const photo = (id: number) => `/media/${id}`;
+
+  function setCopy(on: boolean) {
+    perCopy = on;
+    localStorage.setItem('reports.cost.copy', on ? '1' : '0');
+  }
+  // A copy is known when every plate of the variant had a good print in the period.
+  const whole = (v: CostVariant) => v.copy.plates > 0 && v.copy.priced === v.copy.plates;
+  function copyTitle(v: CostVariant): string {
+    if (whole(v)) return `One good print of each of the ${v.copy.plates} plates, failed prints shared in`;
+    return `Only ${v.copy.priced} of ${v.copy.plates} plates had a good print in this period: the others are not counted`;
+  }
+  // The project row: the one variant's copy, else the cheapest and dearest whole copy of its variants.
+  function copyRange(p: CostProject): string {
+    const t = p.variants.filter(whole).map((v) => v.copy.total);
+    if (!t.length) return '-';
+    const lo = Math.min(...t);
+    const hi = Math.max(...t);
+    return lo === hi ? money(lo) : `${lo.toFixed(2)} - ${money(hi)}`;
+  }
 </script>
 
 <div class="bar">
@@ -111,6 +132,9 @@
       >
     {/each}
   </div>
+  <label class="check" title="What one copy of a variant costs: one good print of every plate of it, failed prints shared in">
+    <input type="checkbox" checked={perCopy} onchange={(e) => setCopy(e.currentTarget.checked)} /> Cost of one copy
+  </label>
   <span class="grow"></span>
   <button class="no-print" class:on-btn={showPower} onclick={() => (showPower = !showPower)}>Electricity</button>
   <button class="no-print" onclick={() => (showPrices = !showPrices)}>{showPrices ? 'Hide prices' : 'Prices'}</button>
@@ -205,13 +229,23 @@
           <tr>
             <th></th>
             <th>Project</th>
-            <th class="num">Prints</th>
-            <th class="num">Filament</th>
-            <th class="num">Hours</th>
-            <th class="num">Filament cost</th>
-            <th class="num">Electricity</th>
-            <th class="num">Total</th>
-            <th class="num">Per good print</th>
+            {#if perCopy}
+              <th class="num">Copies made</th>
+              <th class="num">Filament</th>
+              <th class="num">Hours</th>
+              <th class="num">Filament cost</th>
+              <th class="num">Electricity</th>
+              <th class="num">One copy</th>
+              <th class="num">Plates</th>
+            {:else}
+              <th class="num">Prints</th>
+              <th class="num">Filament</th>
+              <th class="num">Hours</th>
+              <th class="num">Filament cost</th>
+              <th class="num">Electricity</th>
+              <th class="num">Total</th>
+              <th class="num">Per good print</th>
+            {/if}
           </tr>
         </thead>
         <tbody>
@@ -225,13 +259,29 @@
                 {#if p.name}{p.name}{:else}<span class="dim">(name not kept)</span>{/if}
                 {#if p.deleted}<span class="tag">deleted</span>{/if}
               </td>
-              <td class="num">{p.sum.prints}{#if p.sum.failed}<span class="bad-txt"> ({p.sum.failed} not good)</span>{/if}</td>
-              <td class="num">{kg(p.sum.grams)}</td>
-              <td class="num">{hours(p.sum.hours)}</td>
-              <td class="num">{money(p.sum.material)}</td>
-              <td class="num">{money(p.sum.power)}</td>
-              <td class="num strong">{money(p.sum.total)}</td>
-              <td class="num">{p.sum.good ? money(p.sum.per_good) : '-'}</td>
+              {#if perCopy && p.variants.length === 1}
+                {@const v = p.variants[0]}
+                <td class="num">{v.copy.copies}</td>
+                <td class="num">{kg(v.copy.grams)}</td>
+                <td class="num">{hours(v.copy.hours)}</td>
+                <td class="num">{money(v.copy.material)}</td>
+                <td class="num">{money(v.copy.power)}</td>
+                <td class="num strong" class:part={!whole(v)} title={copyTitle(v)}>{money(v.copy.total)}{#if !whole(v)}*{/if}</td>
+                <td class="num" class:bad-txt={!whole(v)}>{v.copy.priced} / {v.copy.plates}</td>
+              {:else if perCopy}
+                <td class="num">{p.variants.reduce((n, v) => n + v.copy.copies, 0)}</td>
+                <td colspan="4" class="dim small">{p.variants.length} variants</td>
+                <td class="num strong" title="The cheapest and the dearest whole copy of its variants">{copyRange(p)}</td>
+                <td></td>
+              {:else}
+                <td class="num">{p.sum.prints}{#if p.sum.failed}<span class="bad-txt"> ({p.sum.failed} not good)</span>{/if}</td>
+                <td class="num">{kg(p.sum.grams)}</td>
+                <td class="num">{hours(p.sum.hours)}</td>
+                <td class="num">{money(p.sum.material)}</td>
+                <td class="num">{money(p.sum.power)}</td>
+                <td class="num strong">{money(p.sum.total)}</td>
+                <td class="num">{p.sum.good ? money(p.sum.per_good) : '-'}</td>
+              {/if}
             </tr>
             {#if open[pk]}
               {#each p.variants as v (v.name)}
@@ -239,15 +289,46 @@
                 <tr class="var" onclick={() => toggle(vk)}>
                   <td></td>
                   <td><span class="caret">{#if open[vk]}&#9662;{:else}&#9656;{/if}</span> {v.name}</td>
-                  <td class="num">{v.sum.prints}{#if v.sum.failed}<span class="bad-txt"> ({v.sum.failed} not good)</span>{/if}</td>
-                  <td class="num">{kg(v.sum.grams)}</td>
-                  <td class="num">{hours(v.sum.hours)}</td>
-                  <td class="num">{money(v.sum.material)}</td>
-                  <td class="num">{money(v.sum.power)}</td>
-                  <td class="num">{money(v.sum.total)}</td>
-                  <td class="num">{v.sum.good ? money(v.sum.per_good) : '-'}</td>
+                  {#if perCopy}
+                    <td class="num">{v.copy.copies}</td>
+                    <td class="num">{kg(v.copy.grams)}</td>
+                    <td class="num">{hours(v.copy.hours)}</td>
+                    <td class="num">{money(v.copy.material)}</td>
+                    <td class="num">{money(v.copy.power)}</td>
+                    <td class="num" class:part={!whole(v)} title={copyTitle(v)}>{money(v.copy.total)}{#if !whole(v)}*{/if}</td>
+                    <td class="num" class:bad-txt={!whole(v)}>{v.copy.priced} / {v.copy.plates}</td>
+                  {:else}
+                    <td class="num">{v.sum.prints}{#if v.sum.failed}<span class="bad-txt"> ({v.sum.failed} not good)</span>{/if}</td>
+                    <td class="num">{kg(v.sum.grams)}</td>
+                    <td class="num">{hours(v.sum.hours)}</td>
+                    <td class="num">{money(v.sum.material)}</td>
+                    <td class="num">{money(v.sum.power)}</td>
+                    <td class="num">{money(v.sum.total)}</td>
+                    <td class="num">{v.sum.good ? money(v.sum.per_good) : '-'}</td>
+                  {/if}
                 </tr>
-                {#if open[vk]}
+                {#if open[vk] && perCopy}
+                  {#each v.plates as pl (pl.plate)}
+                    <tr class="print" class:failed={pl.good === 0}>
+                      <td></td>
+                      <td>
+                        {pl.plate ? `Plate ${pl.plate}` : 'Plate not known'}{#if pl.name}<span class="dim"> {pl.name}</span>{/if}
+                        <span class="dim small"> &middot; {pl.good} good of {pl.prints}</span>
+                      </td>
+                      <td></td>
+                      {#if pl.good}
+                        <td class="num">{kg(pl.grams)}</td>
+                        <td class="num">{hours(pl.hours)}</td>
+                        <td class="num">{money(pl.material)}</td>
+                        <td class="num">{money(pl.power)}</td>
+                        <td class="num">{money(pl.total)}</td>
+                      {:else}
+                        <td colspan="5" class="bad-txt small">no good print in this period</td>
+                      {/if}
+                      <td></td>
+                    </tr>
+                  {/each}
+                {:else if open[vk]}
                   {#each v.prints as pr (pr.job_id)}
                     <tr class="print" class:failed={pr.good === 0}>
                       <td class="thumb">
@@ -286,6 +367,10 @@
         Electricity is the print hours times the printer's power (a metered print: the meter reading); the idle
         electricity (printers on, not printing, while the farm saw them) belongs to no print and is shown apart. Tap a
         project for its variants and prints.
+        {#if perCopy}
+          One copy is one good print of every plate of the variant; the failed prints of a plate are shared over its
+          good ones. A copy marked * misses plates that had no good print in this period: choose a longer period.
+        {/if}
       </p>
     {/if}
   </section>
@@ -395,6 +480,14 @@
   }
   .strong {
     font-weight: 600;
+  }
+  .part {
+    color: var(--warn, #e0a100);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   tr.proj,
   tr.var {

@@ -5,7 +5,7 @@ description: Send slicer projects (3MF) from this program to the Farmchestra pri
 
 # Sending to Farmchestra
 
-Farmchestra is a separate program (a Go server on the local network, `http://farm.local`
+Farmchestra is a separate program (a Go server on the local network, `http://farmchestra.local`
 or `http://<ip>:8080`) that runs a farm of 3D printers (Bambu Lab H2D/H2S/A2L, Creality K2 Plus).
 It keeps a catalog of products and a print queue; a person starts every print from the queue.
 This program does NOT print and does NOT talk to printers: it sends slicer projects to the farm
@@ -41,8 +41,10 @@ the HTTP API described here (full details: `REFERENCE.md`, ready client: `farm_i
 
 | You send | The farm |
 |---|---|
-| product name it does not know | creates the product (in `category`; the category is created when missing) |
-| product name it knows | adds to that product; `category` is ignored (the product keeps its own) |
+| product name it does not know in `category` | creates the product (in `category`; the category is created when missing) |
+| product name it knows in `category` (or a product of that name in no category) | adds to that product |
+| product name it knows only in another category | creates a new product in `category`: the same name in two categories is two products (a cutter and a stamp of one design) |
+| no `category` | adds to the product of that name in any category (the oldest when there are several), else creates it without a category |
 | variant it does not have | creates the variant |
 | 3MF for a variant that has no project yet | stores it, and tells for every farm printer model whether it prints there (`printers`) |
 | 3MF for a variant that already has one (any printer model) | **refuses with code `exists`** (HTTP 409) unless `replace` is true; with `replace` the new project takes the old one's place |
@@ -54,7 +56,8 @@ the HTTP API described here (full details: `REFERENCE.md`, ready client: `farm_i
 
 Product names are compared ignoring case, spaces, `_` and `-` ("monolith", "Mono-lith" and
 "MONOLITH" are the same product). One-off products are matched only against one-off products,
-catalog products only against catalog products. Category names are compared ignoring case.
+catalog products only against catalog products, and only in the category sent. Category names are
+compared ignoring case.
 Variant names become folder names: keep them short ASCII (`220x25mm`, `12mm_lower`).
 
 ## How to send (Python)
@@ -64,7 +67,7 @@ Copy `farm_intake.py` into the program (standard library only) and:
 ```python
 from farm_intake import FarmClient, FarmError
 
-farm = FarmClient(settings.farm_url)            # configurable, default "http://farm.local"
+farm = FarmClient(settings.farm_url)            # configurable, default "http://farmchestra.local"
 try:
     res = farm.send(
         "out/monolith_220.3mf",                                    # ONE project, any farm printer
@@ -140,7 +143,7 @@ with their variants - use it to show what already exists or to warn before repla
 - **Names are the link.** The farm stores no id of this program. If a person renames a product on
   the farm, the next send with the old name creates a new product.
 - **No internet, no key.** The farm is on the local network only and needs no login. Make the
-  address a setting (default `http://farm.local`; `.local` names may not resolve on every PC -
+  address a setting (default `http://farmchestra.local`; `.local` names may not resolve on every PC -
   then use the IP, e.g. `http://192.168.1.10:8080`).
 - Errors are JSON `{"code", "error"}`; `error` is a sentence for a person. HTTP 400 =
   `bad_request`/`bad_file`, 409 = `exists`, 5xx = farm fault.
@@ -158,6 +161,6 @@ again with replace. Optionally a checkbox "only on this printer model" (`lock_mo
 
 ## Checking it works
 
-`python farm_intake.py info --url http://farm.local` lists what the farm has.
+`python farm_intake.py info --url http://farmchestra.local` lists what the farm has.
 `python farm_intake.py send file.3mf --product "Test" --variant v1 --category Tests --url ...`
 sends a file (delete the test product in the farm UI afterwards: Projects -> product -> Delete).

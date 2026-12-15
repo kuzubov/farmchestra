@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kuzubov/farmchestra/internal/printer"
+	"github.com/kuzubov/farmchestra/internal/projects"
 )
 
 // Every percentStep ticks the print advances by 1 percent; like a real printer it
@@ -24,11 +25,16 @@ type Driver struct {
 	mu   sync.Mutex
 	st   printer.Status
 	sink printer.Sink
+
+	// Model printers (see model.go): files uploaded and the running print.
+	files   map[string]projects.Meta
+	started time.Time
+	printS  int
 }
 
 // New creates a simulated printer.
 func New(cfg printer.Config) *Driver {
-	return &Driver{cfg: cfg, tick: time.Second}
+	return &Driver{cfg: cfg, tick: time.Second, files: map[string]projects.Meta{}}
 }
 
 func (d *Driver) ID() string { return d.cfg.ID }
@@ -53,6 +59,9 @@ func (d *Driver) Run(ctx context.Context, sink printer.Sink) error {
 	d.st.Extruders = []printer.Extruder{{ID: 0, NozzleDiameter: 0.4}}
 	d.st.Light = "off"
 	d.st.Recording = "on" // like a new printer: recording on until the farm turns it off
+	if d.cfg.Model != "" {
+		modelSetup(&d.st, d.cfg.Model)
+	}
 	d.mu.Unlock()
 
 	job, idleTicks, printTicks := 0, 0, 0
@@ -67,6 +76,11 @@ func (d *Driver) Run(ctx context.Context, sink printer.Sink) error {
 		}
 
 		d.mu.Lock()
+		if d.cfg.Model != "" {
+			d.modelTick()
+			d.mu.Unlock()
+			continue
+		}
 		st := &d.st
 		switch st.State {
 		case printer.StateIdle, printer.StateFinished, printer.StateFailed:

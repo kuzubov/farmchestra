@@ -38,6 +38,8 @@ go build -ldflags "-H windowsgui" -o dist/farmchestra.exe ./cmd/farmchestra    #
 Or on Windows `./build.ps1` (all targets into `dist/`; `-SkipUI` reuses the last web build;
 `go install github.com/tc-hib/go-winres@latest` first to get the icon and version information into the
 Windows programs). Build the web page **before** `go build`: it is embedded into the server.
+All icons (programs, installer, tray, web pages, site) come from the logo `internal/logo/farmchestra.svg`;
+after changing it run `go run ./build/icons` to write the icon files again.
 A server built without it still serves the API and the wall monitor.
 
 Releases are never built on a personal computer: GitHub Actions builds them from the tagged source
@@ -91,6 +93,7 @@ CI runs the same on every pull request.
 ```
 cmd/farmchestra-server/   server entry point, wiring
 cmd/farmchestra/          Windows tray program: starts/stops the server, icon shows its state
+internal/logo/            the logo and its drawing at any size (all icons)
 internal/config/          YAML config, where it is found, default file
 internal/store/           SQLite + migrations
 internal/printer/         brand-agnostic model and Driver interface

@@ -3,9 +3,9 @@
 # Printers are added in the web UI (Settings: network scan or by hand) and stored in data/farm.db.
 
 listen: ":8080"        # web UI and API
-listen_also: [":80"]   # the same on port 80, so browsers need no port: http://farm.local (skipped if busy)
+listen_also: [":80"]   # the same on port 80, so browsers need no port: http://farmchestra.local (skipped if busy)
 data_dir: "data"       # data folder: farm.db, projects, media, backups, logs (movable in Settings)
-hostname: "farm"       # advertised over mDNS as http://farm.local ; empty string disables mDNS
+hostname: "farmchestra" # advertised over mDNS as http://farmchestra.local ; empty string disables mDNS
 raw_log: true          # dump every raw printer message to data/raw/<id>.jsonl (useful while researching protocols)
 media_dir: ""          # videos collected from printers; default data/media
 

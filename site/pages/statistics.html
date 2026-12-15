@@ -1,0 +1,47 @@
+title: Statistics - Farmchestra
+<h1>Statistics</h1>
+<p class="lead">The farm records every print as it happens: printer, project, plate, time, filament, outcome. From that
+it answers the owner's questions: how busy are the printers, what does a print cost, when do I need to buy
+filament, what did we make this month.</p>
+<p>All reports are made from your own data on your own computer, open in any browser on the network, and can be
+saved as PDF. The screenshots show a demo farm with two weeks of work.</p>
+
+<h2>Work by hour</h2>
+<p><a href="img/hours.png"><img class="shot" src="img/hours.png" alt="Work by hour: one row per printer and day, a square per hour, coloured by how much of the hour the printer printed" width="1440" height="1100"></a></p>
+<p>One square per printer and hour: the darker, the more of that hour it printed. Orange marks show printers that
+finished and waited for someone to clear the bed. Hatched hours are when the farm server was off.
+The headline says it in one sentence: how many hours the farm printed and what share of its powered-on time
+that was. Look at 7, 14 or 30 days, per printer or the whole farm.</p>
+<p>It shows at a glance which printers stand idle, how long finished prints wait at night, and whether a second
+shift would pay.</p>
+
+<h2>Month summary</h2>
+<p><a href="img/month.png"><img class="shot" src="img/month.png" alt="Month summary: tasks done, prints, hours, utilization, filament and money spent, per printer and for the last 12 months" width="1440" height="900"></a></p>
+<p>Queue tasks done, prints by outcome (good, rejected, failed, stopped), print hours and utilization, filament by
+material and colour, money spent on purchases. Per printer, and the last 12 months side by side.</p>
+
+<h2>Cost price</h2>
+<p><a href="img/cost.png"><img class="shot" src="img/cost.png" alt="Cost price: cost of all prints split into filament and electricity, per project and per good print" width="1440" height="510"></a></p>
+<p>What prints cost: filament at the price you paid for it, plus electricity from the printer's power and the
+print hours (or a meter reading). Per project, per variant and per print, and per good print with the failed ones
+included. Electricity used while printers stand on but idle is shown apart, as is the money lost on failed prints.</p>
+
+<h2>Filament use and stock</h2>
+<p><a href="img/filament.png"><img class="shot" src="img/filament.png" alt="Filament use: grams per week, and per colour how long the stock lasts at the current pace" width="1440" height="980"></a></p>
+<p>Filament used per week, and for each material and colour how much is left and how many days it lasts at the
+current pace. Colours that run out within two weeks are named at the top: the shopping list writes itself.</p>
+<p><a href="img/stock.png"><img class="shot" src="img/stock.png" alt="Filament stock: per material and colour, bought, used and left" width="1440" height="546"></a></p>
+<p>Stock is counted from your purchases minus what the prints used. Spools bought before you started recording,
+or the occasional drift, are set right with a shelf count.</p>
+
+<h2>Also kept</h2>
+<ul>
+  <li><strong>What was printed</strong>: products and variants with the number of good prints and their photos, for a
+  month or any period.</li>
+  <li><strong>Year calendar</strong>: every day of the year at a glance, by print hours, good prints or filament.</li>
+  <li><strong>Purchases</strong>: orders of filament, nozzles, build plates and parts, with prices.</li>
+  <li><strong>Build plates and nozzles</strong>: prints, hours and filament on each one, so you know when to replace
+  it.</li>
+  <li><strong>History</strong>: every print with its photo, the picture of what was sliced, the reason it stopped and
+  the printer's warnings.</li>
+</ul>

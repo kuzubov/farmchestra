@@ -2,6 +2,18 @@
 
 All notable changes to Farmchestra. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- New logo: program, shortcut, installer, tray and web page icons are drawn from one picture
+  (`internal/logo/farmchestra.svg`, `go run ./build/icons` writes the icon files). The tray shows the
+  server state as a coloured dot on the logo.
+- The farm is announced on the network as `http://farmchestra.local` (was `farm.local`). Existing
+  installs keep their `hostname` in `config.yaml`; set it to `farmchestra` to use the new name.
+- Cost price report: "Cost of one copy" shows what one copy of a variant costs (one good print of every
+  plate, failed prints shared in), with the cost of each plate and the whole copies made in the period.
+- Intake API: a product is found by name within the category sent. The same name in another category is
+  another product (a cutter and a stamp of one design were put into one product before).
+
 ## [1.0.0] - 2026-12-13
 
 First public release.

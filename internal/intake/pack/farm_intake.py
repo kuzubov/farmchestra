@@ -4,7 +4,7 @@ Standard library only (Python 3.8+). Copy this file into the sending program.
 
     from farm_intake import FarmClient, FarmError
 
-    farm = FarmClient("http://farm.local")          # or "http://192.168.1.10:8080"
+    farm = FarmClient("http://farmchestra.local")   # or "http://192.168.1.10:8080"
     try:
         res = farm.send("out/monolith_220.3mf", product="Monolith", variant="220x25mm",
                         category="Slump Mold", params={"size": 220}, preview="out/monolith.png",
@@ -17,7 +17,7 @@ Standard library only (Python 3.8+). Copy this file into the sending program.
             print(e)                 # e.message is meant for a person
 
 Command line:
-    python farm_intake.py info --url http://farm.local
+    python farm_intake.py info --url http://farmchestra.local
     python farm_intake.py send monolith_220.3mf --product Monolith --variant 220x25mm \
         --category "Slump Mold" --params params.json --preview shot.png --queue 1
 """
@@ -52,7 +52,7 @@ class FarmError(Exception):
 
 
 class FarmClient:
-    def __init__(self, url="http://farm.local", timeout=300):
+    def __init__(self, url="http://farmchestra.local", timeout=300):
         self.url = url.rstrip("/")
         self.timeout = timeout
 
@@ -204,7 +204,7 @@ def _main(argv):
     import argparse
 
     ap = argparse.ArgumentParser(description="Send slicer projects to Farmchestra")
-    ap.add_argument("--url", default="http://farm.local")
+    ap.add_argument("--url", default="http://farmchestra.local")
     # --url is accepted before or after the command; after it, it wins.
     url_opt = argparse.ArgumentParser(add_help=False)
     url_opt.add_argument("--url", default=argparse.SUPPRESS)

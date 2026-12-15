@@ -5,7 +5,7 @@
 listen: ":8080"        # web page and API: http://localhost:8080
 listen_also: [":80"]   # the same on port 80 so browsers need no port (skipped if the port is busy)
 data_dir: "data"       # data folder: farm.db, projects, media, backups, logs (movable in Settings)
-hostname: "farm"       # announced on the local network as http://farm.local ; "" turns this off
+hostname: "farmchestra" # announced on the local network as http://farmchestra.local ; "" turns this off
 raw_log: false         # keep every raw printer message for 7 days (for protocol research)
 media_dir: ""          # videos collected from printers; default <data folder>/media
 

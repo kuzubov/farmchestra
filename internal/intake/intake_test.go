@@ -147,7 +147,7 @@ func TestReceive(t *testing.T) {
 	if _, err = e.svc.Receive(ctx, Meta{Product: "Monolith", Variant: "220x25mm"}, []Upload{h2d}, nil); code(err) != CodeExists {
 		t.Fatalf("other model without replace: %v", err)
 	}
-	res, err = e.svc.Receive(ctx, Meta{Category: "Other", Product: "Monolith", Variant: "220x25mm", Replace: true,
+	res, err = e.svc.Receive(ctx, Meta{Category: "SLUMP mold", Product: "Monolith", Variant: "220x25mm", Replace: true,
 		Queue: &QueueRequest{Sets: 2, Colors: "manual"}}, []Upload{h2d}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -192,6 +192,33 @@ func TestReceive(t *testing.T) {
 	}
 	if list, _ := e.st.ListProjects(ctx); len(list) != 1 {
 		t.Errorf("projects after refusals: %d", len(list))
+	}
+}
+
+func TestSameNameOtherCategory(t *testing.T) {
+	e := newEnv(t)
+	ctx := e.ctx
+	f := e.file("winter.3mf", slicerProject(t, "Bambu Lab H2S", 1, false))
+	cutter, err := e.svc.Receive(ctx, Meta{Category: "Cutter", Product: "Winter", Variant: "180mm"}, []Upload{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same design as a stamp: another product, not a variant of the cutter.
+	stamp, err := e.svc.Receive(ctx, Meta{Category: "Stamp", Product: "Winter", Variant: "15mm"}, []Upload{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stamp.Project.Created || stamp.Project.ID == cutter.Project.ID {
+		t.Fatalf("stamp %+v, cutter %+v: one product", stamp.Project, cutter.Project)
+	}
+	// Each category finds its own product again; no category finds the first one.
+	again, err := e.svc.Receive(ctx, Meta{Category: "stamp", Product: "winter", Variant: "20mm"}, []Upload{f}, nil)
+	if err != nil || again.Project.Created || again.Project.ID != stamp.Project.ID {
+		t.Fatalf("stamp again %+v %v", again, err)
+	}
+	any, err := e.svc.Receive(ctx, Meta{Product: "Winter", Variant: "200mm"}, []Upload{f}, nil)
+	if err != nil || any.Project.Created || any.Project.ID != cutter.Project.ID {
+		t.Fatalf("no category %+v %v", any, err)
 	}
 }
 

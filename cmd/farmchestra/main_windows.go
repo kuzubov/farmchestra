@@ -195,11 +195,11 @@ const (
 
 func (c *ctl) ready(start bool) {
 	c.icons = map[state][]byte{
-		stStopped:  encodeICO(colorStopped, trayIconSizes),
-		stStarting: encodeICO(colorBusy, trayIconSizes),
-		stStopping: encodeICO(colorBusy, trayIconSizes),
-		stRunning:  encodeICO(colorRunning, trayIconSizes),
-		stNoAnswer: encodeICO(colorNoAnswer, trayIconSizes),
+		stStopped:  trayIcon(colorStopped),
+		stStarting: trayIcon(colorBusy),
+		stStopping: trayIcon(colorBusy),
+		stRunning:  trayIcon(colorRunning),
+		stNoAnswer: trayIcon(colorNoAnswer),
 	}
 	systray.SetTitle(appTitle)
 	c.mStatus = systray.AddMenuItem("Server: checking...", "")

@@ -243,7 +243,7 @@ func (s *Service) Receive(ctx context.Context, m Meta, files []Upload, preview *
 	if m.OneOff {
 		kind = store.ProjectOneOff
 	}
-	p, err := s.findProject(ctx, m.Product, kind)
+	p, err := s.findProject(ctx, m.Product, kind, m.Category)
 	if err != nil {
 		return nil, err
 	}
@@ -466,19 +466,41 @@ func (s *Service) printers(ctx context.Context, p *store.Project, path string) [
 	return out
 }
 
-// findProject finds a product by name among products of the same kind.
-func (s *Service) findProject(ctx context.Context, name, kind string) (*store.Project, error) {
+// findProject finds a product by name among products of the same kind. With
+// a category the product must be in it (or in none): products of the same name
+// in two categories are two products (a cutter and a stamp of one design).
+func (s *Service) findProject(ctx context.Context, name, kind, category string) (*store.Project, error) {
 	list, err := s.store.ListProjects(ctx)
 	if err != nil {
 		return nil, err
 	}
-	key := nameKey(name)
-	for _, p := range list {
-		if p.Kind == kind && nameKey(p.Name) == key {
-			return s.store.GetProject(ctx, p.ID)
+	catID := int64(-1) // the category asked for does not exist yet
+	if category != "" {
+		cats, err := s.store.ListCategories(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cats {
+			if strings.EqualFold(c.Name, category) {
+				catID = c.ID
+				break
+			}
 		}
 	}
-	return nil, nil
+	key := nameKey(name)
+	var found int64 // the oldest when several match (no category sent)
+	for _, p := range list {
+		if p.Kind != kind || nameKey(p.Name) != key {
+			continue
+		}
+		if (category == "" || p.CategoryID == 0 || p.CategoryID == catID) && (found == 0 || p.ID < found) {
+			found = p.ID
+		}
+	}
+	if found == 0 {
+		return nil, nil
+	}
+	return s.store.GetProject(ctx, found)
 }
 
 // category finds a category by name (case ignored) or creates it.

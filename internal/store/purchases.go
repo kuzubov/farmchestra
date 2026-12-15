@@ -303,6 +303,8 @@ type CostJob struct {
 	Category    string // the project's category name, "" = none
 	OneOff      bool   // a one-off order
 	PhotoID     int64  // the end-of-print photo, 0 = none
+	Plate       int    // plate of the project file printed, 0 = unknown
+	PlateName   string
 }
 
 // CostJobs lists the prints that ended in [from, to), oldest first.
@@ -311,7 +313,7 @@ func (s *Store) CostJobs(ctx context.Context, from, to time.Time) ([]CostJob, er
 		j.rejected_at != '', j.project_id, j.project_path,
 		COALESCE(p.name, d.name, ''), j.project_id > 0 AND p.id IS NULL,
 		COALESCE(c.name, d.category, ''), COALESCE(p.kind, d.kind, '') = 'one_off',
-		COALESCE((SELECT MIN(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0)
+		COALESCE((SELECT MIN(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0), j.plate, j.plate_name
 		FROM print_jobs j
 		LEFT JOIN projects p ON p.id = j.project_id
 		LEFT JOIN deleted_projects d ON d.project_id = j.project_id
@@ -326,7 +328,7 @@ func (s *Store) CostJobs(ctx context.Context, from, to time.Time) ([]CostJob, er
 		var j CostJob
 		var a, b string
 		if err := rows.Scan(&j.ID, &j.PrinterID, &j.Name, &a, &b, &j.Result, &j.Rejected, &j.ProjectID, &j.ProjectPath,
-			&j.ProjectName, &j.ProjectGone, &j.Category, &j.OneOff, &j.PhotoID); err != nil {
+			&j.ProjectName, &j.ProjectGone, &j.Category, &j.OneOff, &j.PhotoID, &j.Plate, &j.PlateName); err != nil {
 			return nil, err
 		}
 		j.Start, j.End = parseTS(a), parseTS(b)

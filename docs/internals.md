@@ -231,7 +231,7 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
 - Database backup (Settings): a copy of `farm.db` (`VACUUM INTO`, consistent while the server runs) into
   `backups/farm-YYYYMMDD-HHMMSS.db` every day at a set time (default 03:00) and at start when the newest copy
   is older than a day; the newest N copies are kept (default 14). "Back up now" makes one right away.
-- Wall monitor at `/monitor/` with live WebSocket updates. Advertised over mDNS (own responder, A record for `<hostname>.local`) as `http://farm.local`, so phones on the LAN can open it by name. The server answers on port 80 as well as `listen` (config `listen_also`, skipped with a warning when the port is busy), so the address needs no port.
+- Wall monitor at `/monitor/` with live WebSocket updates. Advertised over mDNS (own responder, A record for `<hostname>.local`) as `http://farmchestra.local`, so phones on the LAN can open it by name. The server answers on port 80 as well as `listen` (config `listen_also`, skipped with a warning when the port is busy), so the address needs no port.
 - Linked spools: spools the printer itself switches between when one runs out (Bambu AMS filament
   backup, reported per extruder as `filam_bak` slot masks; Creality CFS auto refill, `same_material`
   groups) carry a chain badge with their group number on the printer page, the operator page's slot

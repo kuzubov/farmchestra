@@ -1229,11 +1229,38 @@ export interface CostPrint extends CostSum {
   metered?: boolean; // electricity from a meter reading of this print
 }
 
+/** What one good print of a plate cost (its failed prints shared in). */
+export interface CostPlate {
+  plate: number;
+  name: string;
+  prints: number;
+  good: number;
+  grams: number;
+  hours: number;
+  material: number;
+  power: number;
+  total: number;
+}
+
+/** What one copy of a variant costs: one good print of every plate. */
+export interface CostCopy {
+  grams: number;
+  hours: number;
+  material: number;
+  power: number;
+  total: number;
+  plates: number;
+  priced: number;
+  copies: number;
+}
+
 export interface CostVariant {
   name: string;
   sum: CostSum;
   prints: CostPrint[];
   photo_id?: number;
+  plates: CostPlate[];
+  copy: CostCopy;
 }
 
 export interface CostProject {

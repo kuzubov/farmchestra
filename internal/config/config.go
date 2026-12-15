@@ -52,7 +52,7 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg := &Config{Listen: ":8080", ListenAlso: []string{":80"}, DataDir: "data", Hostname: "farm",
+	cfg := &Config{Listen: ":8080", ListenAlso: []string{":80"}, DataDir: "data", Hostname: "farmchestra",
 		AfterPrint: AfterPrint{CollectVideos: true, DeleteFile: true}}
 	if err := yaml.Unmarshal(b, cfg); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)

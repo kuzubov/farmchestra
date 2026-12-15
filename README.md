@@ -41,7 +41,7 @@ A simulated printer is built in for trying Farmchestra without hardware.
   electricity), reports (work by hour, month summary), plates and nozzles with wear.
 - **Printers find themselves:** network scan, one access code tried on every new Bambu printer, printers that
   changed their IP address are found again automatically. No static addresses needed.
-- **Phone friendly:** every client is a web page; open `http://farm.local` on any device in the network.
+- **Phone friendly:** every client is a web page; open `http://farmchestra.local` on any device in the network.
 
 ## Install
 

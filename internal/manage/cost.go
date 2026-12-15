@@ -191,12 +191,97 @@ type CostPrint struct {
 	CostSum
 }
 
+// CostPlate is what one good print of a plate of a variant cost: all its
+// prints (the failed ones too) shared over its good prints.
+type CostPlate struct {
+	Plate    int     `json:"plate"` // 0 = not known
+	Name     string  `json:"name"`
+	Prints   int     `json:"prints"`
+	Good     int     `json:"good"`
+	Grams    float64 `json:"grams"`
+	Hours    float64 `json:"hours"`
+	Material float64 `json:"material"`
+	Power    float64 `json:"power"`
+	Total    float64 `json:"total"`
+}
+
+// CostCopy is what one copy of a variant costs: one good print of every plate.
+type CostCopy struct {
+	Grams    float64 `json:"grams"`
+	Hours    float64 `json:"hours"`
+	Material float64 `json:"material"`
+	Power    float64 `json:"power"`
+	Total    float64 `json:"total"`
+	Plates   int     `json:"plates"` // plates of the variant (its slicer project, else the plates printed)
+	Priced   int     `json:"priced"` // plates with a good print in the period
+	Copies   int     `json:"copies"` // whole copies made in the period (fewest good prints of a plate)
+}
+
 // CostVariant is the prints of one variant (folder) of a project.
 type CostVariant struct {
 	Name    string      `json:"name"`
 	Sum     CostSum     `json:"sum"`
 	Prints  []CostPrint `json:"prints"`             // newest first
 	PhotoID int64       `json:"photo_id,omitempty"` // newest photo of a good print
+	Plates  []CostPlate `json:"plates"`             // by plate number
+	Copy    CostCopy    `json:"copy"`
+}
+
+// copyCost works out the cost of one copy from the prints of each plate;
+// plates is the number of plates of the variant's project (0 = not known).
+func (v *CostVariant) copyCost(byPlate map[int]*CostPlate, plates int) {
+	v.Plates = []CostPlate{}
+	for _, pl := range byPlate {
+		v.Plates = append(v.Plates, *pl)
+	}
+	sort.Slice(v.Plates, func(a, b int) bool { return v.Plates[a].Plate < v.Plates[b].Plate })
+	c := CostCopy{Plates: plates}
+	if c.Plates < len(v.Plates) {
+		c.Plates = len(v.Plates)
+	}
+	copies := -1
+	r2 := func(x float64) float64 { return math.Round(x*100) / 100 }
+	for i := range v.Plates {
+		pl := &v.Plates[i]
+		if pl.Good > 0 {
+			n := float64(pl.Good)
+			pl.Grams, pl.Hours, pl.Material, pl.Power, pl.Total = pl.Grams/n, pl.Hours/n, pl.Material/n, pl.Power/n, pl.Total/n
+			c.Grams += pl.Grams
+			c.Hours += pl.Hours
+			c.Material += pl.Material
+			c.Power += pl.Power
+			c.Total += pl.Total
+			c.Priced++
+		}
+		if copies < 0 || pl.Good < copies {
+			copies = pl.Good
+		}
+		pl.Grams, pl.Hours, pl.Material, pl.Power, pl.Total = r2(pl.Grams), r2(pl.Hours), r2(pl.Material), r2(pl.Power), r2(pl.Total)
+	}
+	if c.Priced == c.Plates && copies > 0 {
+		c.Copies = copies
+	}
+	c.Grams, c.Hours, c.Material, c.Power, c.Total = r2(c.Grams), r2(c.Hours), r2(c.Material), r2(c.Power), r2(c.Total)
+	v.Copy = c
+}
+
+// slicerPlates gives the number of plates of every slicer project of a
+// project by its path (0 = not known).
+func (m *Manager) slicerPlates(ctx context.Context, projectID int64) map[string]int {
+	out := map[string]int{}
+	files, err := m.store.ProjectFiles(ctx, projectID)
+	if err != nil {
+		return out
+	}
+	for _, f := range files {
+		var meta struct {
+			Plates []json.RawMessage `json:"plates"`
+		}
+		if f.Kind == "slicer" && json.Unmarshal(f.Meta, &meta) == nil {
+			out[f.Path] = len(meta.Plates)
+		}
+	}
+	return out
 }
 
 // CostProject is the prints of one project (ID 0: not sent by the farm).
@@ -383,6 +468,9 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 	}
 	projects := map[int64]*CostProject{}
 	variants := map[int64]map[string]*CostVariant{}
+	plates := map[*CostVariant]map[int]*CostPlate{}
+	platesOf := map[*CostVariant]int{} // plates of the variant's slicer project
+	files := map[int64]map[string]int{}
 	var order []int64
 	for _, j := range jobs {
 		info := pi[j.PrinterID]
@@ -445,6 +533,29 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 			v = &CostVariant{Name: vname}
 			variants[j.ProjectID][vname] = v
 		}
+		if plates[v] == nil {
+			plates[v] = map[int]*CostPlate{}
+		}
+		pl := plates[v][j.Plate]
+		if pl == nil {
+			pl = &CostPlate{Plate: j.Plate, Name: j.PlateName}
+			plates[v][j.Plate] = pl
+		}
+		pl.Prints++
+		pl.Good += c.Good
+		pl.Grams += c.Grams
+		pl.Hours += c.Hours
+		pl.Material += c.Material
+		pl.Power += c.Power
+		pl.Total += c.Total
+		if j.ProjectID > 0 && j.ProjectPath != "" {
+			if files[j.ProjectID] == nil {
+				files[j.ProjectID] = m.slicerPlates(ctx, j.ProjectID)
+			}
+			if n := files[j.ProjectID][j.ProjectPath]; n > 0 {
+				platesOf[v] = n
+			}
+		}
 		v.Sum.add(c.CostSum)
 		p.Sum.add(c.CostSum)
 		r.Total.add(c.CostSum)
@@ -459,6 +570,7 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 		for _, v := range variants[id] {
 			sort.Slice(v.Prints, func(a, b int) bool { return v.Prints[a].End.After(v.Prints[b].End) })
 			v.Sum.finish()
+			v.copyCost(plates[v], platesOf[v])
 			p.Variants = append(p.Variants, *v)
 		}
 		sort.Slice(p.Variants, func(a, b int) bool { return p.Variants[a].Sum.Total > p.Variants[b].Sum.Total })

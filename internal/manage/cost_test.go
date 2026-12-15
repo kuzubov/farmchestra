@@ -68,3 +68,29 @@ func TestVariantOf(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyCost(t *testing.T) {
+	// Plate 1: two good prints and one failed, plate 2: one good print; the
+	// project has 3 plates, so no whole copy is known yet.
+	byPlate := map[int]*CostPlate{
+		1: {Plate: 1, Prints: 3, Good: 2, Grams: 300, Hours: 6, Material: 6, Power: 1.5, Total: 7.5},
+		2: {Plate: 2, Prints: 1, Good: 1, Grams: 50, Hours: 1, Material: 1, Power: 0.25, Total: 1.25},
+	}
+	var v CostVariant
+	v.copyCost(byPlate, 3)
+	c := v.Copy
+	if c.Total != 5 || c.Grams != 200 || c.Hours != 4 || c.Plates != 3 || c.Priced != 2 || c.Copies != 0 {
+		t.Fatalf("copy %+v", c)
+	}
+	if len(v.Plates) != 2 || v.Plates[0].Plate != 1 || v.Plates[0].Total != 3.75 {
+		t.Fatalf("plates %+v", v.Plates)
+	}
+	// Every plate printed: whole copies = fewest good prints of a plate.
+	v.copyCost(map[int]*CostPlate{
+		1: {Plate: 1, Prints: 2, Good: 2, Total: 4},
+		2: {Plate: 2, Prints: 3, Good: 3, Total: 3},
+	}, 2)
+	if v.Copy.Total != 3 || v.Copy.Copies != 2 || v.Copy.Priced != 2 {
+		t.Fatalf("whole copies %+v", v.Copy)
+	}
+}

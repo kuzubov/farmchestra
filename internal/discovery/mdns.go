@@ -65,7 +65,7 @@ func Advertise(hostname string, port int) (func(), []net.IP, error) {
 
 type responder struct {
 	pc   net.PacketConn
-	host string // fqdn, lower case, e.g. "farm.local."
+	host string // fqdn, lower case, e.g. "farmchestra.local."
 	port int
 	ips  []net.IP
 }

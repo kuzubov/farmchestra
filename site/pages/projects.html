@@ -1,0 +1,51 @@
+title: Projects - Farmchestra
+<h1>Projects</h1>
+<p class="lead">Everything the farm prints lives in one catalog: products, their variants, the slicer projects for
+each printer model and photos of what came out. Add a 3MF once; the farm reads it, switches it to your other
+printers and keeps it ready for the <a href="queue.html">queue</a>.</p>
+
+<p><a href="img/catalog.png"><img class="shot" src="img/catalog.png" alt="Projects catalog: five demo products as cards with category, variants and tags" width="1440" height="573"></a></p>
+
+<h2>The catalog</h2>
+<ul>
+  <li>Categories, products and variants. A variant is a size, a font, a colour scheme: "Hex Planter" has S, M and L.</li>
+  <li>Every product gets a short code (P0001, P0002, ...) and a picture: made from the 3MF, or a photo of a real print.</li>
+  <li>Tags and notes; search by name, code, description, tag or printer; sort; cards, small cards or a list.</li>
+  <li>One-off orders are kept apart from the catalog and cleaned up after printing.</li>
+  <li>Each product is a plain folder in the data folder, with the 3MF files and photos in it. "Open folder" opens it.</li>
+</ul>
+
+<h2>A product and its variants</h2>
+<p><a href="img/project.png"><img class="shot" src="img/project.png" alt="Product page: printers it may print on, three variants with time, grams and filament changes per printer model, and the slicer project" width="1440" height="830"></a></p>
+<p>For every variant the product page lists each printer model it can be printed on, with plates, pieces per plate,
+print time, grams and filament changes. "Switched from H2S" means the project was made for the H2S and the farm
+moved it to that model. A variant can be locked to its own printer model when switching is not wanted.</p>
+<ul>
+  <li><strong>Where it may be printed</strong>: all printers, a printer model, your own groups or single printers,
+  with exceptions. The queue offers the product only there.</li>
+  <li><strong>Read automatically</strong>: plates and their names, objects, filaments with grams, print time,
+  build plate type, nozzle, preview. Nothing to fill in by hand.</li>
+  <li><strong>Photos</strong>: add photos of real prints per variant; the newest one is its picture in the queue.
+  Photos the printers take at the end of each print are kept too.</li>
+  <li><strong>Slicer projects, not G-code</strong>: the farm keeps the 3MF with all its settings and slices it when
+  a plate is sent. Change the project in your slicer, save it, and the next plate prints the new version.</li>
+</ul>
+
+<h2>One project for every printer model</h2>
+<p>You slice a project for one printer. The farm switches it to every other model in your farm: the printer,
+process and filament presets are replaced by the presets of the other model, the settings you changed are kept,
+the objects are moved to the new bed, and every plate is checked to fit. A project that does not fit, needs
+missing presets or uses two nozzle sizes is not offered for that model.</p>
+<p>Slicing is done by the slicers installed on the farm computer: OrcaSlicer, and Bambu Studio for Bambu Lab
+models (chosen per model in Settings). Nothing is downloaded.</p>
+
+<h2>Straight from your design tools</h2>
+<p>Other programs can put a project into the catalog and the queue in one step, through a small documented API on
+the local network:</p>
+<ul>
+  <li>a design generator makes the model and sends it with its category, variant, notes and tags;</li>
+  <li>the OrcaSlicer plugin "Send to farm" sends the project you have open;</li>
+  <li>an AI assistant can do it too: a ready "knowledge pack" explains the API to it.</li>
+</ul>
+<p>The API is described in the <a href="https://github.com/kuzubov/farmchestra/blob/main/docs/internals.md">developer
+documentation</a>. Like everything else it works only inside your network.</p>

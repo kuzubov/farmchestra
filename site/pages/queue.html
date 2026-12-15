@@ -1,0 +1,94 @@
+title: Print queue - Farmchestra
+<h1>Print queue</h1>
+<p class="lead">The queue is the heart of Farmchestra. You say what to print and how many; the farm works out
+which printer should take which plate, checks every printer before it starts, slices the plate fresh for that
+printer and shows you what was sliced. You press one button per plate.</p>
+
+<p><a href="img/queue.png"><img class="shot" src="img/queue.png" alt="Queue page: two tasks unfolded, plates printing on five printers, a plan with end times and the printers a plate can go to" width="1440" height="1350"></a></p>
+<p class="lead">A demo farm of six printers: two H2D, two H2S, an A2L and a Creality K2 Plus. Five are printing,
+printer 4 is free and the queue proposes its next plate.</p>
+
+<h2>A task: what and how many</h2>
+<p>A task is a product variant from the <a href="projects.html">catalog</a> and a number of sets: "Coasters,
+set of 4, eight times". It names no printer and no spool. Every plate of the project is printed as many times as
+asked, and each plate goes to whichever printer can print it.</p>
+<ul>
+  <li>Add a task on the Queue page, or with "Queue..." next to a variant in the catalog.</li>
+  <li>Each plate shows its pieces, print time, filament per colour, how many are needed, done and left, and a
+  progress bar for every copy printing now.</li>
+  <li>Tasks are worked in queue order: move them up and down, pause one, add notes ("for the market on Saturday").</li>
+  <li>A finished print counts the plate as done. A failed or stopped print goes back to "left", so a plate is never
+  printed more often than asked. A bad print marked "print is bad" goes back too.</li>
+  <li>Counts can be corrected by hand ("+1 by hand") for plates printed outside the farm.</li>
+</ul>
+
+<h2>One project, every printer</h2>
+<p>A project is sliced for one printer model, yet a farm has several. Farmchestra switches the project to every
+other model it fits on: printer, process and filament presets are swapped, the objects are moved to fit the new
+bed, and every plate is checked to fit. In the picture, the coasters made for the H2S print on the H2D
+("switched from H2S"), and the clips on the A2L and the K2 Plus.</p>
+
+<h2>Colours: four rules</h2>
+<p>Each task has a colour rule, chosen when it is added:</p>
+<table>
+  <tr><th>Rule</th><th>What it means</th><th>Good for</th></tr>
+  <tr><td>Exactly as in the file</td><td>Each colour of the project must be loaded. Close shades count as the same
+  colour; another shade gives a warning.</td><td>Products with fixed colours: logos, sets.</td></tr>
+  <tr><td>Choose at start</td><td>Same material, any colour: you pick a slot for each colour when starting. The farm
+  proposes the nearest colours.</td><td>Products sold in many colours.</td></tr>
+  <tr><td>Same colours on every plate</td><td>As "choose at start", but the colours of the first plate are kept for
+  the whole task, on every printer.</td><td>A kit of several plates that must come out alike.</td></tr>
+  <tr><td>One spool for all colours</td><td>Every colour of the file from one spool of the material. The farm prints
+  the plate as one colour: no colour changes, no purge, no prime tower.</td><td>Clips, spare parts, anything where
+  colour does not matter.</td></tr>
+</table>
+
+<h2>The plan: who prints what, and when it ends</h2>
+<p>For every task the queue proposes which of the plates left each printer should print, so that the whole task
+ends as early as possible. It knows how long each plate takes on each model, how fast each printer really is
+(from its last prints) and when the busy printers will be free.</p>
+<ul>
+  <li>"Plan: the task ends about 08:26 PM", then one line per printer: when it is free and which plates it gets.</li>
+  <li>A free printer gets the planned plate already selected and marked "planned".</li>
+  <li>Every plate offered shows when it would end if started now; late ends (after 23:00) are marked, so nothing
+  finishes in the middle of the night unless you want it to.</li>
+  <li>The plan is made again every time you look. It proposes; you decide.</li>
+</ul>
+
+<h2>Checked before every start</h2>
+<p>Only free printers are offered: online, idle, and with the bed confirmed clear after the last print. For each
+of them the plate is checked first, and the queue says what is wrong in plain words:</p>
+<ul>
+  <li>printer model and nozzle size and type;</li>
+  <li>filament material and colour for every colour of the plate, slot by slot, with the remaining amount;</li>
+  <li>the build plate on the printer (read by Bambu H2 printers or set by hand) against the one the project needs;</li>
+  <li>printer errors, free storage, and whether a print was just sent to it.</li>
+</ul>
+<p>"Filament for the queue" at the top adds up what all the tasks still need, per colour, against your stock,
+and names what will run short.</p>
+
+<h2>Sliced fresh, shown before it starts</h2>
+<div class="grid">
+  <div class="card"><p><a href="img/sliced.png"><img class="shot" src="img/sliced.png" alt="Picture of a sliced plate: two red gears on the build plate" width="480" height="480"></a></p></div>
+  <div class="card"><h3>What you see is what prints</h3><p>"Start here" slices the plate for that very printer, with
+  the presets of the spools actually loaded and the plate type on the printer. Then it shows the result: a picture
+  in the colours of the loaded spools, print time, grams and slots. "Start print" sends it; "Cancel" drops it.
+  The same picture appears on the printer's own screen.</p>
+  <p>G-code is never stored: change the project and the next plate prints the new version. No file to forget, no
+  old file printed by mistake.</p></div>
+</div>
+
+<h2>After the print</h2>
+<ul>
+  <li>The printer's camera takes a photo of the plate when the last layer starts; it is kept with the job and with
+  the picture of what was sliced.</li>
+  <li>The print file is removed from the printer, so its storage never fills up.</li>
+  <li>The printer waits for "Bed is clear" on the <a href="features.html">operator page</a> before it takes the next
+  plate. Nothing ever starts on a full bed.</li>
+  <li>A stopped print asks for the reason, which is kept in the history and used in the
+  <a href="statistics.html">statistics</a>.</li>
+</ul>
+
+<h2>Projects from other programs</h2>
+<p>Design generators and an OrcaSlicer plugin can send a project straight into the catalog and the queue through
+a documented local API. See <a href="projects.html">Projects</a>.</p>

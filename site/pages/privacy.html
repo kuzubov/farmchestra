@@ -18,7 +18,7 @@ title: Network use and privacy - Farmchestra
   <tr><td>Bambu Lab printers</td><td>UDP port 2021 (listening)</td><td>The printers' own announcements, to find them and their address</td></tr>
   <tr><td>Klipper / Moonraker printers</td><td>HTTP and WebSocket, port 7125; Creality port 9999 and camera port 8000</td><td>Printer state, files, commands, spool slots, camera</td></tr>
   <tr><td>Your own subnet</td><td>TCP connection attempts to ports 8883 and 7125</td><td>Finding printers: when you press "Find printers", and when a printer you added stops answering at its old address</td></tr>
-  <tr><td>Your local network</td><td>mDNS, UDP port 5353 (answers only)</td><td>So that <code>farm.local</code> opens the farm page</td></tr>
+  <tr><td>Your local network</td><td>mDNS, UDP port 5353 (answers only)</td><td>So that <code>farmchestra.local</code> opens the farm page</td></tr>
   <tr><td>Browsers in your network</td><td>HTTP, ports 8080 and 80 (serving)</td><td>The farm pages and their API</td></tr>
 </table>
 

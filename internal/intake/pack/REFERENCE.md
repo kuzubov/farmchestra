@@ -1,7 +1,7 @@
 # Farmchestra intake API - reference
 
 API version 2 (2026-12: one slicer project per variant, the farm switches it to its other
-printer models; version 1 took one file per printer model). Base address: the farm server, e.g. `http://farm.local` (port 80) or
+printer models; version 1 took one file per printer model). Base address: the farm server, e.g. `http://farmchestra.local` (port 80) or
 `http://<ip>:8080`. No authentication (local network only). All answers are JSON.
 
 ## GET /api/intake
@@ -55,8 +55,8 @@ the models of the printers on the farm (online or not).
 | field | type | meaning |
 |---|---|---|
 | `source` | string | the sending program (logged, kept with `params`) |
-| `category` | string | category display name; used only when the product is created; found ignoring case, created when missing; "" = no category |
-| `product` | string, required | product name; matched ignoring case, spaces, `_`, `-` among products of the same kind (catalog or one-off); created when not found; up to 120 characters |
+| `category` | string | category display name; the product is looked for in it and created in it; found ignoring case, created when missing; "" = no category (the product of that name in any category) |
+| `product` | string, required | product name; matched ignoring case, spaces, `_`, `-` among products of the same kind (catalog or one-off) and, when `category` is given, of that category (or of none); created when not found; up to 120 characters |
 | `variant` | string | variant name; "" = main variant; becomes a folder name (ASCII letters, digits, spaces, `_ - .`; Cyrillic is transliterated; up to 80) |
 | `one_off` | bool | single order: hidden from the catalog, deleted N days (farm setting, default 14) after its tasks are done |
 | `replace` | bool | put the project in place of the variant's project (whatever printer model it was for). Without it a variant that has a project gives 409 `exists` |
@@ -113,7 +113,7 @@ The file is stored under its own name in `slicer/<variant>/` of the product fold
 - `category` is null when the product has none.
 - `task` is null when `queue` was not sent or the task could not be added (then a warning says why;
   the files are stored).
-- `url` values are paths of the farm UI: open `<base>/<url>`, e.g. `http://farm.local/#/projects/7`.
+- `url` values are paths of the farm UI: open `<base>/<url>`, e.g. `http://farmchestra.local/#/projects/7`.
 - `printers`: every printer model of the farm. `how`: `own` (the project is made for it; `no`
   with `does_not_fit` when a plate stands outside the bed of its own printer),
   `switched` (the farm switches it; `process` is the process preset used, `process_from` the
@@ -150,11 +150,11 @@ Body: `{"code": "...", "error": "sentence for a person", "existing": [...]}`.
 ## Examples (curl)
 
 ```sh
-curl http://farm.local/api/intake
+curl http://farmchestra.local/api/intake
 
 curl -F 'meta={"source":"curl","category":"Slump Mold","product":"Monolith","variant":"220x25mm","queue":{"sets":1}};type=application/json' \
      -F file=@monolith_220.3mf -F preview=@monolith.png \
-     http://farm.local/api/intake
+     http://farmchestra.local/api/intake
 ```
 
 ## GET /api/intake/settings, PUT /api/intake/settings
