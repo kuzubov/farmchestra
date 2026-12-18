@@ -73,3 +73,27 @@ func TestPaintOpenJobStopsWhenOff(t *testing.T) {
 		}
 	}
 }
+
+// A print with a known end printed also while the farm server was off; one
+// only found ended later does not cover those hours.
+func TestPaintKnownEndOverServerOff(t *testing.T) {
+	day := time.Date(2026, 12, 2, 0, 0, 0, 0, time.Local)
+	at := func(h, m int) time.Time { return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	end := day.AddDate(0, 0, 1)
+	runs := []store.ServerRun{{Start: at(8, 0), Seen: at(11, 59)}}
+	evs := []store.EventAt{{Kind: "online", At: at(8, 0)}}
+	for _, known := range []bool{true, false} {
+		jobs := []store.ReportJob{{Start: at(10, 0), End: at(14, 0), Result: "finished", EndKnown: known}}
+		cells := hourCells(paintMinutes(day, end, at(20, 0), runs, false, evs, jobs), day, 1)
+		want := HourCell{60, 0, 0, 0, 0}
+		if !known {
+			want = HourCell{0, 0, 0, 60, 0}
+		}
+		if cells[13] != want {
+			t.Errorf("known %v: hour 13 %v, want %v", known, cells[13], want)
+		}
+		if cells[14] != (HourCell{0, 0, 0, 60, 0}) {
+			t.Errorf("known %v: hour 14 %v, want server off", known, cells[14])
+		}
+	}
+}

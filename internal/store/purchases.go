@@ -257,11 +257,15 @@ type ReportJob struct {
 	Rejected  bool      // finished, but a person found it bad
 	TaskID    int64
 	Source    string // farm, direct
+	// EndKnown: the end was seen, or worked out from the slicer's time; not
+	// when it was only found later (then it is when it was found).
+	EndKnown bool
 }
 
 // ReportJobs lists the prints that ran at some time in [from, to).
 func (s *Store) ReportJobs(ctx context.Context, from, to time.Time) ([]ReportJob, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, printer_id, started_at, ended_at, result, rejected_at != '', task_id, source
+	rows, err := s.db.QueryContext(ctx, `SELECT id, printer_id, started_at, ended_at, result, rejected_at != '', task_id, source,
+		end_unseen = 0 OR end_estimated = 1
 		FROM print_jobs WHERE started_at < ? AND (ended_at = '' OR ended_at >= ?) ORDER BY started_at, id`, ts(to), ts(from))
 	if err != nil {
 		return nil, err
@@ -271,7 +275,7 @@ func (s *Store) ReportJobs(ctx context.Context, from, to time.Time) ([]ReportJob
 	for rows.Next() {
 		var j ReportJob
 		var a, b string
-		if err := rows.Scan(&j.ID, &j.PrinterID, &a, &b, &j.Result, &j.Rejected, &j.TaskID, &j.Source); err != nil {
+		if err := rows.Scan(&j.ID, &j.PrinterID, &a, &b, &j.Result, &j.Rejected, &j.TaskID, &j.Source, &j.EndKnown); err != nil {
 			return nil, err
 		}
 		j.Start, j.End = parseTS(a), parseTS(b)

@@ -185,7 +185,13 @@ func paintMinutes(start, end, now time.Time, runs []store.ServerRun, onAtStart b
 			tl.paint(j.Start, now, minPrint, minIdle)
 			continue
 		}
-		tl.paint(j.Start, j.End, minPrint, minIdle, minOff)
+		// A print with a known end ran all along, also while the farm
+		// server was off; one found ended later: only while it was seen.
+		if j.EndKnown {
+			tl.paint(j.Start, j.End, minPrint, minIdle, minOff, minUnknown)
+		} else {
+			tl.paint(j.Start, j.End, minPrint, minIdle, minOff)
+		}
 		// Waiting for hands: until the first of these.
 		w := runEnd(j.End)
 		if i+1 < len(jobs) && jobs[i+1].Start.Before(w) {
