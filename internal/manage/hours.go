@@ -177,14 +177,15 @@ func paintMinutes(start, end, now time.Time, runs []store.ServerRun, onAtStart b
 		return t
 	}
 	for i, j := range jobs {
-		b := j.End
-		if b.IsZero() {
-			b = now
-		}
-		tl.paint(j.Start, b, minPrint, minIdle, minOff)
 		if j.End.IsZero() {
+			// Not ended yet: printing only while the printer is seen. A
+			// printer that went off (or a farm server that stopped) with
+			// the job open has not told how it ended: the job closes when
+			// the printer reports again, until then those hours stay off.
+			tl.paint(j.Start, now, minPrint, minIdle)
 			continue
 		}
+		tl.paint(j.Start, j.End, minPrint, minIdle, minOff)
 		// Waiting for hands: until the first of these.
 		w := runEnd(j.End)
 		if i+1 < len(jobs) && jobs[i+1].Start.Before(w) {

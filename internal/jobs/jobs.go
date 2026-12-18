@@ -55,10 +55,15 @@ type Tracker struct {
 	plateRefused map[string]bool
 	// lastShot: printers whose current print was photographed on its last layer.
 	lastShot map[string]bool
+	// runStart is when Run began; offChecked: open jobs already checked for an
+	// end while the server was off (Run goroutine only).
+	runStart   time.Time
+	offChecked map[int64]bool
 }
 
-// retryFor is how old an ended job may be to have a missed cleanup done later.
-const retryFor = 72 * time.Hour
+// retryFor is how old an ended job may be to have a missed cleanup done later
+// (a printer may stay off over a long weekend).
+const retryFor = 7 * 24 * time.Hour
 
 // expectation is a print the farm sent and the printer has not started yet.
 type expectation struct {
@@ -141,6 +146,7 @@ func (t *Tracker) Run(ctx context.Context) {
 	defer unsubscribe()
 	retry := time.NewTicker(time.Minute)
 	defer retry.Stop()
+	t.runStart = time.Now()
 	t.retryCleanups(ctx)
 	if beds, err := t.store.BedJobs(ctx); err == nil {
 		for _, b := range beds {
@@ -153,6 +159,7 @@ func (t *Tracker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-retry.C:
+			t.closeEndedWhileOff(ctx)
 			t.retryCleanups(ctx)
 			t.deleteLeftFiles(ctx)
 		case m, ok := <-updates:
@@ -224,6 +231,7 @@ func (t *Tracker) sync(ctx context.Context, st printer.Status) {
 		t.started(ctx, st.ID, true) // closes an older open job as unknown
 	case printer.StateFinished, printer.StateFailed:
 		if open == nil {
+			t.correctEstimated(ctx, st)
 			return
 		}
 		if !same { // another print came and went: its end is all that is known
@@ -238,16 +246,33 @@ func (t *Tracker) sync(ctx context.Context, st printer.Status) {
 				result = "canceled"
 			}
 		}
-		t.log.Info("print ended while not seen", "printer", st.ID, "job", open.ID, "result", result)
-		t.ended(ctx, st.ID, result)
-		if err := t.store.SetJobEndUnseen(ctx, open.ID); err != nil {
+		// It ended while the server was off: at about the slicer's time.
+		at, estimated := t.estimatedEnd(ctx, open, time.Now())
+		if !estimated {
+			at = time.Now()
+		}
+		t.log.Info("print ended while not seen", "printer", st.ID, "job", open.ID, "result", result, "end_estimated", estimated)
+		t.endedAt(ctx, st.ID, result, at)
+		mark := t.store.SetJobEndUnseen
+		if estimated {
+			mark = t.store.SetJobEndEstimated
+		}
+		if err := mark(ctx, open.ID); err != nil {
 			t.log.Error("job end unseen", "job", open.ID, "err", err)
 		}
 	case printer.StateIdle:
-		if open != nil { // the print is over, how it ended is not known
-			t.hub.SetJobPlate(st.ID, nil)
-			t.endUnseen(ctx, open.ID, "unknown")
+		if open == nil {
+			return
 		}
+		// The print is over and the printer does not say how (it was
+		// switched off and on). Ended while the server was off: taken as
+		// finished by the slicer's time; else not known.
+		if at, ok := t.estimatedEnd(ctx, open, time.Now()); ok {
+			t.closeEstimated(ctx, open, at)
+			return
+		}
+		t.hub.SetJobPlate(st.ID, nil)
+		t.endUnseen(ctx, open.ID, "unknown")
 	}
 }
 
@@ -352,6 +377,11 @@ func jobPlate(plate int, name string) *printer.JobPlate {
 }
 
 func (t *Tracker) ended(ctx context.Context, id, result string) {
+	t.endedAt(ctx, id, result, time.Now())
+}
+
+// endedAt records the end of the open job of a printer at a time.
+func (t *Tracker) endedAt(ctx context.Context, id, result string, at time.Time) {
 	t.hub.SetJobPlate(id, nil)
 	j, err := t.store.OpenJob(ctx, id)
 	if err != nil || j == nil {
@@ -363,7 +393,7 @@ func (t *Tracker) ended(ctx context.Context, id, result string) {
 	if file == "" {
 		file = j.File
 	}
-	if err := t.store.EndJob(ctx, j.ID, result, file, time.Now()); err != nil {
+	if err := t.store.EndJob(ctx, j.ID, result, file, at); err != nil {
 		t.log.Error("job end", "printer", id, "err", err)
 		return
 	}
@@ -403,7 +433,7 @@ func (t *Tracker) ended(ctx context.Context, id, result string) {
 			t.log.Error("stop reason", "job", j.ID, "err", err)
 		}
 	} else {
-		t.setBed(ctx, id, &printer.BedJob{JobID: j.ID, Name: j.Name, Result: result, Since: time.Now(), PrinterReason: why})
+		t.setBed(ctx, id, &printer.BedJob{JobID: j.ID, Name: j.Name, Result: result, Since: at, PrinterReason: why})
 	}
 	if todo := attention(st.Errors); todo != "" {
 		j.Attention = todo

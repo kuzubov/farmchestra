@@ -446,6 +446,7 @@ var migrations = []string{
 	ALTER TABLE printer_plate ADD COLUMN unit_how TEXT NOT NULL DEFAULT '';
 	ALTER TABLE print_jobs ADD COLUMN plate_unit INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE print_jobs ADD COLUMN plate_side INTEGER NOT NULL DEFAULT 0;`,
+	`ALTER TABLE print_jobs ADD COLUMN end_estimated INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

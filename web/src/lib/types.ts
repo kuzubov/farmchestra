@@ -269,6 +269,7 @@ export interface Job {
   source: 'farm' | 'direct' | '';
   start_unseen?: boolean; // already running when the server first saw the printer
   end_unseen?: boolean; // ended while the server did not see the printer
+  end_estimated?: boolean; // ended while the server was off: end time and filament from the slicer
 }
 
 export interface FileEntry {

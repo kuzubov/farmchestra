@@ -44,3 +44,32 @@ func TestPaintMinutes(t *testing.T) {
 		}
 	}
 }
+
+// A job still open when the printer went off (its end never seen) is not
+// painted as printing over the hours the printer was off.
+func TestPaintOpenJobStopsWhenOff(t *testing.T) {
+	day := time.Date(2026, 12, 2, 0, 0, 0, 0, time.Local)
+	at := func(h, m int) time.Time { return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	end := day.AddDate(0, 0, 1)
+	now := at(20, 0)
+	runs := []store.ServerRun{{Start: at(8, 0), Seen: at(17, 59)}}
+	evs := []store.EventAt{
+		{Kind: "online", At: at(9, 0)},
+		{Kind: "offline", At: at(12, 0)},
+	}
+	jobs := []store.ReportJob{{Start: at(10, 0)}} // open
+	tl := paintMinutes(day, end, now, runs, false, evs, jobs)
+	cells := hourCells(tl, day, 1)
+	want := map[int]HourCell{
+		10: {60, 0, 0, 0, 0},
+		11: {60, 0, 0, 0, 0},
+		12: {0, 0, 60, 0, 0},
+		17: {0, 0, 60, 0, 0},
+		18: {0, 0, 0, 60, 0},
+	}
+	for h, w := range want {
+		if cells[h] != w {
+			t.Errorf("hour %d: got %v, want %v", h, cells[h], w)
+		}
+	}
+}

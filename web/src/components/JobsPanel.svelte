@@ -79,6 +79,7 @@
   function duration(j: Job): string {
     if (!j.ended_at) return 'running';
     const min = Math.round((Date.parse(j.ended_at) - Date.parse(j.started_at)) / 60000);
+    if (j.end_estimated && !j.start_unseen) return 'about ' + fmtMinutes(min);
     return (j.start_unseen || j.end_unseen ? 'over ' : '') + fmtMinutes(min);
   }
 
@@ -125,7 +126,11 @@
             <span class="dim small"
               >{j.start_unseen ? 'before ' : ''}{when(j.started_at)} &middot; {duration(j)}</span
             >
-            {#if j.start_unseen || j.end_unseen}<span
+            {#if j.end_estimated}<span
+                class="unseen small"
+                title="The print ended while the farm server was off and the printer was not seen after it: the end time is the start plus the slicer's time, and the filament used is the slicer's estimate"
+                >end estimated</span
+              >{:else if j.start_unseen || j.end_unseen}<span
                 class="unseen small"
                 title="The server or the printer was off or not connected: the {j.start_unseen && j.end_unseen
                   ? 'start and the end were'

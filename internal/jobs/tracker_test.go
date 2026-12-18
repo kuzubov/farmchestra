@@ -331,3 +331,96 @@ func (f *fakePrinter) has(p string) bool {
 	_, ok := f.files[p]
 	return ok
 }
+
+// The rule for a print that ended while the farm server was off.
+func TestEndWhileOff(t *testing.T) {
+	day := time.Date(2026, 12, 16, 0, 0, 0, 0, time.Local)
+	at := func(h, m int) time.Time { return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	start, end := at(14, 27), at(26, 30) // 12 h print, ends 02:30 next day
+	runs := []store.ServerRun{{Start: at(7, 0), Seen: at(22, 58)}, {Start: at(31, 45), Seen: at(40, 0)}}
+	off := []store.EventAt{{PrinterID: "p", Kind: "offline", At: at(22, 58)}}
+	if got, ok := endWhileOff("p", start, end, off, runs, time.Time{}); !ok || !got.Equal(end) {
+		t.Errorf("server off over the end: %v %v", got, ok)
+	}
+	// The printer went off while the server ran (power cut, network): not known.
+	cut := []store.EventAt{{PrinterID: "p", Kind: "offline", At: at(20, 0)}}
+	if _, ok := endWhileOff("p", start, end, cut, runs, time.Time{}); ok {
+		t.Error("printer off while the server ran must not count")
+	}
+	// The server ran again before the estimated end: the printer was off then.
+	early := []store.ServerRun{runs[0], {Start: at(24, 0), Seen: at(40, 0)}}
+	if _, ok := endWhileOff("p", start, end, off, early, time.Time{}); ok {
+		t.Error("server back before the end must not count")
+	}
+	// The current run not stored yet: the server start is used.
+	if _, ok := endWhileOff("p", start, end, off, runs[:1], at(31, 45)); !ok {
+		t.Error("server start from the tracker")
+	}
+	// Another printer's event says nothing.
+	if _, ok := endWhileOff("q", start, end, off, runs, at(31, 45)); ok {
+		t.Error("other printer")
+	}
+}
+
+// A job left open when the server stopped mid-print, its printer still off
+// after the server started again: closed as finished by the slicer's time;
+// when the printer later reports that print failed, the result is corrected.
+func TestCloseEndedWhileOff(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "farm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	now := time.Now()
+	start, stop := now.Add(-20*time.Hour), now.Add(-14*time.Hour)
+	j := &store.Job{PrinterID: "p1", Name: "part", StartedAt: start, Source: store.SourceFarm}
+	if err := st.StartJob(ctx, j); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetJobPlan(ctx, j.ID, store.JobPlan{EstTimeS: 12 * 3600, Filaments: []store.JobFilament{
+		{Filament: 1, Type: "PLA", EstG: 100, EstM: 33}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddServerRuns(ctx, []store.ServerRun{{Start: start.Add(-time.Hour), Seen: stop}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InsertEvent(ctx, printer.Event{PrinterID: "p1", Time: stop.Add(30 * time.Second), Kind: "offline"}); err != nil {
+		t.Fatal(err)
+	}
+	h := hub.New(log, st)
+	h.Register(printer.Config{ID: "p1"})
+	tr := New(log, h, st, storage.New(log, h), Options{MediaDir: filepath.Join(dir, "media"), Delay: time.Hour})
+	tr.runStart = now.Add(-5 * time.Minute)
+	tr.closeEndedWhileOff(ctx)
+
+	got, err := st.GetJob(ctx, j.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := start.Add(12 * time.Hour)
+	if got.Result != "finished" || !got.EndEstimated || !got.EndUnseen || got.EndedAt.Sub(want).Abs() > time.Second {
+		t.Fatalf("job %+v, want finished at %v", got, want)
+	}
+	u, _ := st.JobUsageOf(ctx, j.ID)
+	if len(u.Filaments) != 1 || u.Filaments[0].UsedG != 100 || u.Filaments[0].UsedSource != store.UsedSlicer {
+		t.Errorf("usage %+v", u.Filaments)
+	}
+	if s, _ := h.Get("p1"); s.BedJob == nil || s.BedJob.JobID != j.ID {
+		t.Errorf("bed: %+v", s.BedJob)
+	}
+
+	// The printer comes back and reports that print as failed.
+	tr.sync(ctx, printer.Status{ID: "p1", Online: true, State: printer.StateFailed, Job: "part", Progress: 40,
+		BedJob: &printer.BedJob{JobID: j.ID, Name: "part", Result: "finished"}})
+	got, _ = st.GetJob(ctx, j.ID)
+	if got.Result != "failed" {
+		t.Errorf("result %q, want failed", got.Result)
+	}
+	u, _ = st.JobUsageOf(ctx, j.ID)
+	if u.Filaments[0].UsedG != 40 {
+		t.Errorf("used %v g, want 40", u.Filaments[0].UsedG)
+	}
+}
