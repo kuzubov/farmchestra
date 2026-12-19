@@ -13,6 +13,12 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   plate, failed prints shared in), with the cost of each plate and the whole copies made in the period.
 - Intake API: a product is found by name within the category sent. The same name in another category is
   another product (a cutter and a stamp of one design were put into one product before).
+- Colour check: a multi-colour project sliced by Bambu Studio is also sliced by OrcaSlicer and the filaments
+  of every layer are compared. Where they differ, the OrcaSlicer print file is used and the project page says
+  so. Bambu Studio 02.09 for single-nozzle printers (H2S, A2L) prints the layers of a part of another filament
+  that reaches the top of an object with the object's own filament, all but the top layer.
+- Prints that end while the farm server is off are closed as finished at their slicer time; the work-by-hour
+  report no longer paints an open print over hours the printer was off.
 
 ## [1.0.0] - 2026-12-13
 

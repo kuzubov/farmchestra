@@ -635,6 +635,8 @@
                 {/if}
                 {#if vm.state === 'queued' || vm.state === 'slicing'}<span class="dim">slicing...</span>{/if}
                 {#if vm.state === 'failed'}<span class="no" title={vm.error}>slicing failed</span>{/if}
+                {#if vm.colours?.state === 'fixed'}<span class="cfix" title={vm.colours.text}>colours fixed: sliced with OrcaSlicer</span>
+                {:else if vm.colours?.state === 'differs'}<span class="no" title={vm.colours.text}>wrong colours on some layers</span>{/if}
               </div>
             {/if}
           {:else}
@@ -788,6 +790,9 @@
                       {:else if f.slice.state === 'no_slicer'}Cannot be sliced: {f.slice.error}
                       {:else}Slicing failed: {f.slice.error}{/if}
                     </div>
+                    {#if f.slice.colours && (f.slice.colours.state === 'fixed' || f.slice.colours.state === 'differs')}
+                      <div class="small" class:cfix={f.slice.colours.state === 'fixed'} class:err={f.slice.colours.state === 'differs'}>{f.slice.colours.text}</div>
+                    {/if}
                     {#if f.slice.state === 'failed' && f.slice.log}
                       <details class="small"><summary class="dim">slicer messages</summary><pre>{f.slice.log}</pre></details>
                     {/if}
@@ -1114,6 +1119,9 @@
     flex-wrap: wrap;
     gap: 2px 12px;
     margin-top: 3px;
+  }
+  .cfix {
+    color: var(--warn);
   }
   .vmodel .switched {
     color: var(--text-dim);

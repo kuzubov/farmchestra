@@ -375,6 +375,15 @@ export interface SliceState {
   log?: string;
   at?: string;
   switch?: Switch;
+  colours?: ColourCheck;
+}
+
+/** Check of the filaments per layer of a multi-colour project sliced by Bambu Studio, against OrcaSlicer.
+ * ok: alike; fixed: Bambu Studio was wrong, the OrcaSlicer print file is used; differs: wrong and not replaced;
+ * unchecked: could not be compared. */
+export interface ColourCheck {
+  state: 'ok' | 'fixed' | 'differs' | 'unchecked';
+  text?: string;
 }
 
 export interface ModelSlice {
@@ -418,6 +427,7 @@ export interface VariantModel {
   switch?: Switch;
   state?: SliceState['state'];
   error?: string;
+  colours?: ColourCheck;
 }
 
 export interface Variant {

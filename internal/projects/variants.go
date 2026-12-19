@@ -112,6 +112,8 @@ type VariantModel struct {
 	// failed, no_slicer, cannot).
 	State string `json:"state,omitempty"`
 	Error string `json:"error,omitempty"`
+	// Colours: the check of the filaments per layer (Bambu Studio slicing).
+	Colours *ColourCheck `json:"colours,omitempty"`
 }
 
 // Variant is one variant of a product with what can be printed.
@@ -174,7 +176,7 @@ func (m *Manager) Variants(p *store.Project, files []File) []Variant {
 		}
 		vm.Files++
 		if f.Slice != nil {
-			vm.State, vm.Error = f.Slice.State, f.Slice.Error
+			vm.State, vm.Error, vm.Colours = f.Slice.State, f.Slice.Error, f.Slice.Colours
 		}
 		meta := f.Estimate
 		if meta == nil {
@@ -202,7 +204,7 @@ func (m *Manager) Variants(p *store.Project, files []File) []Variant {
 			}
 			vm := &VariantModel{Model: ms.Model, From: PrinterModel(f.ProjectFile), Plates: []PlateInfo{}}
 			if ms.Slice != nil {
-				vm.Switch, vm.State, vm.Error = ms.Slice.Switch, ms.Slice.State, ms.Slice.Error
+				vm.Switch, vm.State, vm.Error, vm.Colours = ms.Slice.Switch, ms.Slice.State, ms.Slice.Error, ms.Slice.Colours
 			}
 			if have != nil && (vm.Switch == nil || !vm.Switch.OK()) {
 				continue

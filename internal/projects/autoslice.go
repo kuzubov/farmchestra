@@ -39,6 +39,9 @@ type SliceState struct {
 	At     time.Time `json:"at,omitzero"`
 	// Switch is set when the project is sliced for another printer model.
 	Switch *Switch `json:"switch,omitempty"`
+	// Colours is the check of the filaments per layer of a multi-colour
+	// project sliced by Bambu Studio (see ColourCheck).
+	Colours *ColourCheck `json:"colours,omitempty"`
 
 	source  time.Time // modification time of the project when this state was made
 	stamp   time.Time // presets used (switched projects)
@@ -302,6 +305,7 @@ func (m *Manager) cacheDir(p *store.Project, fileID int64, model string) string 
 const (
 	outputsFile = "outputs.json"
 	slicerFile  = "slicer.txt"
+	coloursFile = "colours.json"
 )
 
 // Printable reports whether a file is a slicer project the farm can slice and
@@ -442,14 +446,17 @@ func (m *Manager) stateFor(p *store.Project, f store.ProjectFile, model string, 
 	// A cache from an earlier run of the server is used when it is newer than
 	// the project (and the presets) and made by the same slicer.
 	dir := m.cacheDir(p, f.ID, model)
+	// A multi-colour Bambu Studio slicing made before the colour check is made again.
+	checked := kind != "bambu" || len(meta.Filaments) < 2 || readColourCheck(dir) != nil
 	if info, err := os.Stat(filepath.Join(dir, outputsFile)); err == nil && !info.ModTime().Before(f.ModTime) &&
-		!info.ModTime().Before(stamp) && cachedSlicer(dir, meta.App) == kind {
+		!info.ModTime().Before(stamp) && cachedSlicer(dir, meta.App) == kind && checked {
 		target := meta.PrinterModel
 		if model != "" {
 			target = model
 		}
 		if outs, out, err := readOutputs(dir, f); err == nil && (outs[0].Plate == 0) == wantsSliced3MF(target) {
-			st = &SliceState{State: "done", Slicer: kind, Switch: swc, source: f.ModTime, stamp: stamp, outputs: outs, meta: out}
+			st = &SliceState{State: "done", Slicer: kind, Switch: swc, source: f.ModTime, stamp: stamp, outputs: outs, meta: out,
+				Colours: readColourCheck(dir)}
 			s.state[key] = st
 			return copyState(st)
 		}
@@ -575,7 +582,7 @@ func (m *Manager) sliceOne(ctx context.Context, j sliceJob) {
 		}
 	}
 	m.setSlice(key, src, func(s *SliceState) { s.State, s.At = "slicing", time.Now() })
-	work, outs, res, err := m.slice(ctx, p, f, "slice", ch)
+	work, outs, res, colours, err := m.slice(ctx, p, f, "slice", ch)
 	if err != nil {
 		_ = os.RemoveAll(work)
 		state := "failed"
@@ -613,7 +620,7 @@ func (m *Manager) sliceOne(ctx context.Context, j sliceJob) {
 		"took", res.Took.Round(time.Millisecond))
 	m.setSlice(key, src, func(s *SliceState) {
 		s.State, s.Error, s.Log, s.Slicer, s.At = "done", "", "", res.Slicer, time.Now()
-		s.outputs, s.meta = outs, meta
+		s.outputs, s.meta, s.Colours = outs, meta, colours
 	})
 }
 
@@ -621,9 +628,9 @@ func (m *Manager) sliceOne(ctx context.Context, j sliceJob) {
 // <project>/.farm/<kind>/ and writes the list of outputs there.
 // ch are changes made to a copy of the project before slicing (see Prepare).
 func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFile, kind string,
-	ch Changes) (string, []Output, slicer.Result, error) {
+	ch Changes) (string, []Output, slicer.Result, *ColourCheck, error) {
 	if m.slicing == nil {
-		return "", nil, slicer.Result{}, fmt.Errorf("slicing is off")
+		return "", nil, slicer.Result{}, nil, fmt.Errorf("slicing is off")
 	}
 	in := filepath.Join(m.Dir(p), filepath.FromSlash(f.Path))
 	meta, _ := Read(in)
@@ -632,16 +639,28 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	if ch.Switch != nil {
 		use, to = m.switchSlicer(ch.Switch.Model), ch.Switch.Model
 	}
+	// A print reuses what the background slicing found on the colours of this
+	// version of the project: Bambu Studio agreed with OrcaSlicer, or it did
+	// not and OrcaSlicer slices it right away.
+	var colours *ColourCheck
+	if use == "bambu" && kind == "send" {
+		if c := m.colourHint(f, to); c.Usable() {
+			colours = c
+			if c.State == "fixed" {
+				use = "orca"
+			}
+		}
+	}
 	work := filepath.Join(m.Dir(p), farmDir, kind, fmt.Sprintf("%d_%d", f.ID, time.Now().UnixNano()))
 	m.log.Info("slicing", "project", p.Code, "file", f.Path, "slicer", use, "for", kind, "switch_to", to,
 		"nozzles", ch.Nozzles, "plate", ch.BedType)
 	if !ch.Empty() {
 		fixed := work + "_in.3mf"
 		if err := os.MkdirAll(filepath.Dir(fixed), 0o755); err != nil {
-			return work, nil, slicer.Result{}, err
+			return work, nil, slicer.Result{}, nil, err
 		}
 		if err := Prepare(in, fixed, ch); err != nil {
-			return work, nil, slicer.Result{}, fmt.Errorf("preparing the project: %w", err)
+			return work, nil, slicer.Result{}, nil, fmt.Errorf("preparing the project: %w", err)
 		}
 		defer os.Remove(fixed)
 		in = fixed
@@ -661,7 +680,10 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	}
 	res, err := slicer.Slice(ctx, m.slicing.paths, use, in, work, base, wantsSliced3MF(target))
 	if err != nil {
-		return work, nil, res, err
+		return work, nil, res, nil, err
+	}
+	if colours != nil && colours.State == "fixed" {
+		res.Slicer = "bambu" // the slicer asked for; OrcaSlicer stands in for it
 	}
 	var outs []Output
 	keep := map[string]bool{}
@@ -679,13 +701,20 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	}
 	b, _ := json.Marshal(outs)
 	if err := os.WriteFile(filepath.Join(work, outputsFile), b, 0o644); err != nil {
-		return work, nil, res, err
+		return work, nil, res, nil, err
 	}
 	outs, _, err = readOutputs(work, f)
+	if err == nil && colours == nil && use == "bambu" && len(meta.Filaments) > 1 {
+		colours, outs, err = m.checkColours(ctx, p, f, in, work, base, wantsSliced3MF(target), outs)
+	}
 	if err == nil && ch.Switch != nil {
 		err = checkSwitched(outs, f)
 	}
-	return work, outs, res, err
+	if err == nil && colours != nil {
+		b, _ := json.Marshal(colours)
+		_ = os.WriteFile(filepath.Join(work, coloursFile), b, 0o644)
+	}
+	return work, outs, res, colours, err
 }
 
 // SliceNow slices a slicer project for sending it to a printer, into a new
@@ -693,7 +722,7 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 // (nozzles of the filaments, plate type).
 func (m *Manager) SliceNow(ctx context.Context, p *store.Project, f store.ProjectFile,
 	ch Changes) (string, []Output, error) {
-	work, outs, res, err := m.slice(ctx, p, f, "send", ch)
+	work, outs, res, _, err := m.slice(ctx, p, f, "send", ch)
 	if err != nil {
 		_ = os.RemoveAll(work)
 		if res.Log != "" {
