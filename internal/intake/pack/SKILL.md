@@ -149,6 +149,25 @@ with their variants - use it to show what already exists or to warn before repla
   `bad_request`/`bad_file`, 409 = `exists`, 5xx = farm fault.
 - Large files are fine (no size limit); use a long timeout (the client uses 300 s).
 
+## Slicers and colours (2026-12-19)
+
+- **Which slicer prints it:** the farm slices for Bambu Lab printers (H2D, H2S, A2L) with Bambu
+  Studio and for the Creality K2 Plus with OrcaSlicer, whatever program made the 3MF. A 3MF from
+  either program works. A project made in OrcaSlicer opens in Bambu Studio only with warnings
+  (newer or unknown settings), so for Bambu printers make it with Bambu Studio presets when a
+  person may open it there.
+- **Colour regions** (parts or modifier volumes with their own filament, e.g. a white face on a
+  black stamp, a white marker under it) are fine: the farm prints them as the 3MF says.
+- **Known Bambu Studio fault (02.09, single-nozzle printers H2S and A2L):** when a region of
+  another filament reaches the top layer of an object, every layer of that region but the top
+  one is printed with the object's own filament (a white face of two layers comes out with one,
+  grey and with holes). The file is right; the H2D (two nozzles) and OrcaSlicer slice it right.
+  The farm therefore slices every multi-colour project for Bambu printers with OrcaSlicer too,
+  compares the filament of every layer, and prints the OrcaSlicer slice where they differ (the
+  farm's product page says "colours fixed"). Nothing to change in the generator for it. A file
+  opened in Bambu Studio and printed directly, not through the farm, shows the fault: check the
+  top layers in its preview.
+
 ## Suggested UI in the sending program
 
 Next to Save: a **Send to farm** button (or a "send after save" checkbox) with: product (name of
