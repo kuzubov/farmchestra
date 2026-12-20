@@ -33,6 +33,76 @@ func (s *Server) manageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/manage/power/readings/{id}", s.handlePowerDelete)
 	mux.HandleFunc("GET /api/manage/cost/settings", s.handleCostSettingsGet)
 	mux.HandleFunc("PUT /api/manage/cost/settings", s.handleCostSettings)
+	mux.HandleFunc("GET /api/projects/{id}/summary", s.handleProductSummary)
+	mux.HandleFunc("PUT /api/projects/{id}/parent", s.handleProjectParent)
+}
+
+// handleProductSummary sums up what was printed of a product and of the
+// one-off orders made for it.
+func (s *Server) handleProductSummary(w http.ResponseWriter, r *http.Request) {
+	if !s.manageReady(w) {
+		return
+	}
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad id")
+		return
+	}
+	if _, err := s.store.GetProject(r.Context(), id); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	rep, err := s.manage.Summary(r.Context(), id)
+	if err != nil {
+		manageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// handleProjectParent links a one-off order to a catalog product
+// ({"parent_id": 12}, 0 = no link).
+func (s *Server) handleProjectParent(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad id")
+		return
+	}
+	var req struct {
+		ParentID int64 `json:"parent_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad JSON")
+		return
+	}
+	ctx := r.Context()
+	p, err := s.store.GetProject(ctx, id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if p.Kind != store.ProjectOneOff {
+		writeError(w, http.StatusBadRequest, "only a one-off order is linked to a product")
+		return
+	}
+	if req.ParentID != 0 {
+		par, err := s.store.GetProject(ctx, req.ParentID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "no such product")
+			return
+		}
+		if par.Kind == store.ProjectOneOff {
+			writeError(w, http.StatusBadRequest, "the product must be a catalog product, not a one-off order")
+			return
+		}
+	}
+	if err := s.store.SetProjectParent(ctx, id, req.ParentID); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.log.Info("one-off order linked by hand", "order", p.Code, "parent", req.ParentID)
+	p.ParentID = req.ParentID
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (s *Server) manageReady(w http.ResponseWriter) bool {

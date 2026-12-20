@@ -106,6 +106,8 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/presets` | `{"source", "slicer", "slicer_version", "presets": [{"type": "machine"\|"process"\|"filament", "name", "user", "config": {...}}]}` (plain or gzip): add or replace flattened presets (every setting, no `inherits`) |
 | `DELETE /api/presets` | forget every preset |
 | `GET`/`PUT /api/slicers` | installed slicers; `{"models": [{"model", "slicer": ""\|"bambu"\|"orca"}]}` which slicer slices each model's own projects |
+| `GET /api/projects/{id}/summary` | what was printed of a product: per variant whole sets (one good print of every plate), prints, grams, hours; the one-off orders linked to it (also deleted ones) and the totals |
+| `PUT /api/projects/{id}/parent` | `{"parent_id"}`: link a one-off order to a catalog product (0 = unlink) |
 | `GET`/`PUT /api/intake/settings` | `{"keep_days"}`: one-off products are deleted this many days after their tasks are done |
 | `GET /api/intake/pack.zip` | knowledge pack for a sending program's AI assistant (SKILL.md, REFERENCE.md, farm_intake.py) |
 | `GET /ws` | WebSocket: `snapshot`, then `status` and `event` messages |

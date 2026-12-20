@@ -291,6 +291,7 @@ export interface Project {
   allow: string[];
   deny: string[];
   cover_path: string; // the picture a person chose, '' = automatic
+  parent_id: number; // the catalog product a one-off order was made for, 0 = none
   created_at: string;
   updated_at: string;
 }
@@ -519,6 +520,50 @@ export function createProject(input: ProjectInput): Promise<Project> {
 
 export function getProject(id: number): Promise<ProjectDetail> {
   return call('GET', `/api/projects/${id}`);
+}
+
+// What was printed of a product and of the one-off orders made for it.
+export interface PrintCount {
+  prints: number;
+  good: number;
+  failed: number;
+  grams: number;
+  hours: number;
+  sets: number; // whole sets: every plate of the variant printed well
+}
+
+export interface PrintedVariant extends PrintCount {
+  name: string;
+  plates: number;
+  last?: string;
+}
+
+export interface PrintedOrder extends PrintCount {
+  id: number;
+  code: string;
+  name: string;
+  deleted: boolean;
+  created_at: string;
+  deleted_at?: string;
+  variants: PrintedVariant[];
+  last?: string;
+}
+
+export interface ProductTotals {
+  project_id: number;
+  own: PrintCount;
+  variants: PrintedVariant[];
+  orders: PrintedOrder[];
+  orders_total: PrintCount;
+  all: PrintCount;
+}
+
+export function getProductTotals(id: number): Promise<ProductTotals> {
+  return call('GET', `/api/projects/${id}/summary`);
+}
+
+export function setProjectParent(id: number, parentID: number): Promise<Project> {
+  return call('PUT', `/api/projects/${id}/parent`, { parent_id: parentID });
 }
 
 export function updateProject(id: number, input: ProjectInput): Promise<ProjectDetail> {

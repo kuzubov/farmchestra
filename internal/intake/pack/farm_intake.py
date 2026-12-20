@@ -62,7 +62,8 @@ class FarmClient:
         return self._request("GET", "/api/intake")
 
     def send(self, files, product, variant="", category="", one_off=False, replace=False,
-             params=None, preview=None, queue=None, notes="", tags=None, source="", lock_model=None):
+             params=None, preview=None, queue=None, notes="", tags=None, source="", lock_model=None,
+             parent=""):
         """Sends the slicer project of one variant of a product.
 
         files:    path of ONE .3mf slicer project (not sliced, printer set), made for any farm
@@ -73,6 +74,8 @@ class FarmClient:
         variant:  variant name (a size, a font...); "" = the product's main variant
         category: display name; used when the product is created (created when missing)
         one_off:  a single order: kept apart from the catalog, deleted by the farm after printing
+        parent:   one-off only: the catalog product the order is made for ("" = the product of
+                  the same name); the product's page sums up its orders
         replace:  put the project in place of the variant's project (any printer model)
         params:   dict of the settings the variant was made with (kept with the variant)
         preview:  path of a picture (PNG/JPEG) shown for the variant until a real photo is added
@@ -95,6 +98,8 @@ class FarmClient:
                 "notes": notes, "tags": list(tags or [])}
         if lock_model is not None:
             meta["lock_model"] = bool(lock_model)
+        if parent:
+            meta["parent"] = parent
         if params is not None:
             meta["params"] = params
         if queue is not None:
@@ -216,6 +221,7 @@ def _main(argv):
     s.add_argument("--variant", default="")
     s.add_argument("--category", default="")
     s.add_argument("--one-off", action="store_true")
+    s.add_argument("--parent", default="", help="one-off: the catalog product the order is for")
     s.add_argument("--replace", action="store_true")
     s.add_argument("--params", help="JSON file with the generation parameters")
     s.add_argument("--preview", help="picture of the variant")
@@ -236,7 +242,7 @@ def _main(argv):
             queue = {"sets": a.queue, "colors": a.colors} if a.queue else None
             res = farm.send(a.file, a.product, a.variant, a.category, a.one_off, a.replace,
                             params, a.preview, queue, source=a.source,
-                            lock_model=True if a.lock_model else None)
+                            lock_model=True if a.lock_model else None, parent=a.parent)
     except FarmError as e:
         print("error [%s]: %s" % (e.code, e.message), file=sys.stderr)
         for x in e.existing:

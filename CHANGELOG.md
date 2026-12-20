@@ -17,8 +17,14 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   of every layer are compared. Where they differ, the OrcaSlicer print file is used and the project page says
   so. Bambu Studio 02.09 for single-nozzle printers (H2S, A2L) prints the layers of a part of another filament
   that reaches the top of an object with the object's own filament, all but the top layer.
+- One-off orders linked to their product: a one-off order is linked to the catalog product of the same name in its
+  category (or the one the sender names in the new intake field `parent`, or by hand on the order's page). The
+  product page shows what was printed: whole sets and prints per variant, the linked orders (also deleted ones)
+  and the totals.
 - Wipe tower check: a rib tower saved by Bambu Studio 2.09 (`prime_tower_rib_wall`, no
   `wipe_tower_wall_type`) is now seen as a rib tower; it was taken for a plain tower of the full width.
+- A stop of the farm server no longer hangs: background work that has not ended after 20 s is written to
+  `logs/stop-stuck-<time>.txt` (what did not stop) and the server stops anyway.
 - Prints that end while the farm server is off are closed as finished at their slicer time; the work-by-hour
   report no longer paints an open print over hours the printer was off.
 

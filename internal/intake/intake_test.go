@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -265,5 +266,42 @@ func TestPackFiles(t *testing.T) {
 		if b, err := Pack.ReadFile(name); err != nil || len(b) < 500 {
 			t.Errorf("%s: %v (%d bytes)", name, err, len(b))
 		}
+	}
+}
+
+// A one-off order is linked to the catalog product of its name in its
+// category, or to the one named by parent.
+func TestOneOffParent(t *testing.T) {
+	e := newEnv(t)
+	ctx := e.ctx
+	f := e.file("stamps.3mf", slicerProject(t, "Bambu Lab H2S", 1, false))
+	stamp, err := e.svc.Receive(ctx, Meta{Category: "Stamp", Product: "Magic School", Variant: "upper"}, []Upload{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Receive(ctx, Meta{Category: "Cutter", Product: "Magic School", Variant: "big"}, []Upload{f}, nil); err != nil {
+		t.Fatal(err)
+	}
+	one, err := e.svc.Receive(ctx, Meta{Category: "Stamp", Product: "Magic School", Variant: "custom", OneOff: true}, []Upload{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.Project.Parent == nil || one.Project.Parent.ID != stamp.Project.ID {
+		t.Fatalf("order parent %+v, want the stamp %d", one.Project.Parent, stamp.Project.ID)
+	}
+	if p, _ := e.st.GetProject(ctx, one.Project.ID); p.ParentID != stamp.Project.ID {
+		t.Fatalf("stored parent %d", p.ParentID)
+	}
+	named, err := e.svc.Receive(ctx, Meta{Category: "Stamp", Product: "Order Ivanov", Parent: "magic_school", OneOff: true}, []Upload{f}, nil)
+	if err != nil || named.Project.Parent == nil || named.Project.Parent.ID != stamp.Project.ID {
+		t.Fatalf("named parent %+v %v", named, err)
+	}
+	none, err := e.svc.Receive(ctx, Meta{Category: "Stamp", Product: "Order 5", Parent: "Nothing", OneOff: true}, []Upload{f}, nil)
+	if err != nil || none.Project.Parent != nil || !strings.Contains(strings.Join(none.Warnings, "\n"), "parent") {
+		t.Fatalf("unknown parent %+v %v", none, err)
+	}
+	alone, err := e.svc.Receive(ctx, Meta{Category: "Stamp", Product: "Order 6", OneOff: true}, []Upload{f}, nil)
+	if err != nil || alone.Project.Parent != nil || strings.Contains(strings.Join(alone.Warnings, "\n"), "parent") {
+		t.Fatalf("order of its own %+v %v", alone, err)
 	}
 }

@@ -34,7 +34,9 @@ type Project struct {
 	Run        int      `json:"run"` // current run: how many times the project has been started
 	// CoverPath is the picture a person chose (a file path inside the project
 	// folder); "" = picked automatically.
-	CoverPath string    `json:"cover_path"`
+	CoverPath string `json:"cover_path"`
+	// ParentID is the catalog product a one-off order was made for, 0 = none.
+	ParentID  int64     `json:"parent_id"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -98,8 +100,8 @@ func (s *Store) CreateProject(ctx context.Context, p *Project, folder func(id in
 	defer tx.Rollback()
 	now := time.Now()
 	p.Tags = NormalizeTags(p.Tags)
-	res, err := tx.ExecContext(ctx, `INSERT INTO projects (name, folder, kind, category_id, archived, notes, allow, deny, created_at, updated_at)
-		VALUES (?, '', ?, ?, 0, ?, ?, ?, ?, ?)`, p.Name, p.Kind, p.CategoryID, p.Notes, jsonList(p.Allow), jsonList(p.Deny), ts(now), ts(now))
+	res, err := tx.ExecContext(ctx, `INSERT INTO projects (name, folder, kind, category_id, archived, notes, allow, deny, parent_id, created_at, updated_at)
+		VALUES (?, '', ?, ?, 0, ?, ?, ?, ?, ?, ?)`, p.Name, p.Kind, p.CategoryID, p.Notes, jsonList(p.Allow), jsonList(p.Deny), p.ParentID, ts(now), ts(now))
 	if err != nil {
 		return err
 	}
@@ -140,8 +142,8 @@ func (s *Store) UpdateProject(ctx context.Context, p *Project) error {
 	p.Tags = NormalizeTags(p.Tags)
 	p.UpdatedAt = time.Now()
 	res, err := tx.ExecContext(ctx, `UPDATE projects SET name = ?, folder = ?, kind = ?, category_id = ?, archived = ?, notes = ?,
-		allow = ?, deny = ?, cover = ?, updated_at = ? WHERE id = ?`, p.Name, p.Folder, p.Kind, p.CategoryID, p.Archived, p.Notes,
-		jsonList(p.Allow), jsonList(p.Deny), p.CoverPath, ts(p.UpdatedAt), p.ID)
+		allow = ?, deny = ?, cover = ?, parent_id = ?, updated_at = ? WHERE id = ?`, p.Name, p.Folder, p.Kind, p.CategoryID, p.Archived, p.Notes,
+		jsonList(p.Allow), jsonList(p.Deny), p.CoverPath, p.ParentID, ts(p.UpdatedAt), p.ID)
 	if err != nil {
 		return err
 	}
@@ -179,6 +181,7 @@ type DeletedProject struct {
 	How       string    `json:"how"`
 	Jobs      int       `json:"jobs"`
 	Tasks     int       `json:"tasks"`
+	ParentID  int64     `json:"parent_id,omitempty"`
 }
 
 // DeleteProject removes a project with its file records, tags and queue tasks.
@@ -204,8 +207,8 @@ func (s *Store) DeleteProject(ctx context.Context, id int64, how string) error {
 	}
 	if jobs > 0 && how != deletedNotKept {
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO deleted_projects
-			(project_id, code, name, kind, category, created_at, deleted_at, how, jobs, tasks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, p.Code, p.Name, p.Kind, category, ts(p.CreatedAt), ts(time.Now()), how, jobs, tasks); err != nil {
+			(project_id, code, name, kind, category, created_at, deleted_at, how, jobs, tasks, parent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, p.Code, p.Name, p.Kind, category, ts(p.CreatedAt), ts(time.Now()), how, jobs, tasks, p.ParentID); err != nil {
 			return err
 		}
 	}
@@ -226,8 +229,18 @@ func (s *Store) DropNewProject(ctx context.Context, id int64) error {
 
 // DeletedProjects returns the records of deleted printed projects, newest first.
 func (s *Store) DeletedProjects(ctx context.Context) ([]DeletedProject, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT project_id, code, name, kind, category, created_at, deleted_at, how, jobs, tasks
-		FROM deleted_projects ORDER BY deleted_at DESC`)
+	return s.deletedProjects(ctx, ``)
+}
+
+// DeletedOrders returns the records of deleted one-off orders made for a
+// product, newest first.
+func (s *Store) DeletedOrders(ctx context.Context, parentID int64) ([]DeletedProject, error) {
+	return s.deletedProjects(ctx, `WHERE parent_id = ?`, parentID)
+}
+
+func (s *Store) deletedProjects(ctx context.Context, where string, args ...any) ([]DeletedProject, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT project_id, code, name, kind, category, created_at, deleted_at, how, jobs, tasks, parent_id
+		FROM deleted_projects `+where+` ORDER BY deleted_at DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +249,7 @@ func (s *Store) DeletedProjects(ctx context.Context) ([]DeletedProject, error) {
 	for rows.Next() {
 		var d DeletedProject
 		var created, deleted string
-		if err := rows.Scan(&d.ProjectID, &d.Code, &d.Name, &d.Kind, &d.Category, &created, &deleted, &d.How, &d.Jobs, &d.Tasks); err != nil {
+		if err := rows.Scan(&d.ProjectID, &d.Code, &d.Name, &d.Kind, &d.Category, &created, &deleted, &d.How, &d.Jobs, &d.Tasks, &d.ParentID); err != nil {
 			return nil, err
 		}
 		d.CreatedAt, d.DeletedAt = parseTS(created), parseTS(deleted)
@@ -245,12 +258,12 @@ func (s *Store) DeletedProjects(ctx context.Context) ([]DeletedProject, error) {
 	return out, rows.Err()
 }
 
-const projectCols = `id, name, folder, kind, category_id, archived, notes, allow, deny, run, cover, created_at, updated_at`
+const projectCols = `id, name, folder, kind, category_id, archived, notes, allow, deny, run, cover, parent_id, created_at, updated_at`
 
 func scanProject(r scanner) (Project, error) {
 	var p Project
 	var allow, deny, created, updated string
-	err := r.Scan(&p.ID, &p.Name, &p.Folder, &p.Kind, &p.CategoryID, &p.Archived, &p.Notes, &allow, &deny, &p.Run, &p.CoverPath, &created, &updated)
+	err := r.Scan(&p.ID, &p.Name, &p.Folder, &p.Kind, &p.CategoryID, &p.Archived, &p.Notes, &allow, &deny, &p.Run, &p.CoverPath, &p.ParentID, &created, &updated)
 	p.Code = ProjectCode(p.ID)
 	p.Allow, p.Deny = parseList(allow), parseList(deny)
 	p.CreatedAt, p.UpdatedAt = parseTS(created), parseTS(updated)
@@ -275,6 +288,37 @@ func (s *Store) GetProject(ctx context.Context, id int64) (*Project, error) {
 		p.Tags = t
 	}
 	return &p, nil
+}
+
+// SetProjectParent links a one-off order to the catalog product it was made
+// for (0 = no link); a deleted order keeps the link in its record.
+func (s *Store) SetProjectParent(ctx context.Context, id, parentID int64) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET parent_id = ? WHERE id = ?`, parentID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		_, err = s.db.ExecContext(ctx, `UPDATE deleted_projects SET parent_id = ? WHERE project_id = ?`, parentID, id)
+	}
+	return err
+}
+
+// Orders returns the one-off orders (not deleted) made for a product.
+func (s *Store) Orders(ctx context.Context, parentID int64) ([]Project, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+projectCols+` FROM projects WHERE parent_id = ? ORDER BY id DESC`, parentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Project{}
+	for rows.Next() {
+		p, err := scanProject(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // ListProjects returns all projects with their tags, most recently changed first.

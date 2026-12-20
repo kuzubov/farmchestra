@@ -447,6 +447,10 @@ var migrations = []string{
 	ALTER TABLE print_jobs ADD COLUMN plate_unit INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE print_jobs ADD COLUMN plate_side INTEGER NOT NULL DEFAULT 0;`,
 	`ALTER TABLE print_jobs ADD COLUMN end_estimated INTEGER NOT NULL DEFAULT 0;`,
+	// A one-off order made for a product of the catalog (its parent), kept
+	// after the order is deleted, for the product's summary.
+	`ALTER TABLE projects ADD COLUMN parent_id INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE deleted_projects ADD COLUMN parent_id INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

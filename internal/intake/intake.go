@@ -68,7 +68,11 @@ type Meta struct {
 	Product  string `json:"product"`  // matched by name (case, spaces, "_" and "-" ignored)
 	Variant  string `json:"variant"`  // "" = the main variant
 	OneOff   bool   `json:"one_off"`  // a single order: hidden from the catalog, deleted after printing
-	Replace  bool   `json:"replace"`  // replace the variant's slicer project
+	// Parent is the catalog product a one-off order is made for (matched like
+	// product, in the category sent); "" = the product of the same name. The
+	// product's page sums up the orders made for it.
+	Parent  string `json:"parent"`
+	Replace bool   `json:"replace"` // replace the variant's slicer project
 	// LockModel: print the variant only on the printer model of its project,
 	// never switched to another one; nil keeps the variant's setting.
 	LockModel *bool    `json:"lock_model"`
@@ -128,7 +132,9 @@ type ProjectRef struct {
 	Name    string `json:"name"`
 	OneOff  bool   `json:"one_off"`
 	Created bool   `json:"created"`
-	URL     string `json:"url"` // path in the farm UI
+	// Parent is the catalog product a one-off order is linked to.
+	Parent *ParentRef `json:"parent,omitempty"`
+	URL    string     `json:"url"` // path in the farm UI
 }
 
 // NamedRef names a category.
@@ -136,6 +142,13 @@ type NamedRef struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	Created bool   `json:"created"`
+}
+
+// ParentRef names the catalog product of a one-off order.
+type ParentRef struct {
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
 }
 
 // VariantRef names the variant.
@@ -307,6 +320,18 @@ func (s *Service) Receive(ctx context.Context, m Meta, files []Upload, preview *
 	}
 	res.Project = ProjectRef{ID: p.ID, Code: p.Code, Name: p.Name, OneOff: p.Kind == store.ProjectOneOff,
 		Created: res.Project.Created, URL: fmt.Sprintf("#/projects/%d", p.ID)}
+	if p.Kind == store.ProjectOneOff {
+		ref, warn, err := s.linkParent(ctx, p, m)
+		if err != nil {
+			return nil, err
+		}
+		res.Project.Parent = ref
+		if warn != "" {
+			res.Warnings = append(res.Warnings, warn)
+		}
+	} else if m.Parent != "" {
+		res.Warnings = append(res.Warnings, "parent is used for one-off orders only: ignored")
+	}
 
 	res.Variant.Name = m.Variant
 	if m.Variant != "" {
@@ -501,6 +526,41 @@ func (s *Service) findProject(ctx context.Context, name, kind, category string) 
 		return nil, nil
 	}
 	return s.store.GetProject(ctx, found)
+}
+
+// linkParent links a one-off order to its catalog product: the one named by
+// parent, else the one of the order's name, in the category sent. A link
+// made before stays unless parent names another product.
+func (s *Service) linkParent(ctx context.Context, p *store.Project, m Meta) (*ParentRef, string, error) {
+	name := m.Parent
+	if name == "" {
+		name = m.Product
+	}
+	if p.ParentID != 0 && m.Parent == "" {
+		par, err := s.store.GetProject(ctx, p.ParentID)
+		if err != nil {
+			return nil, "", nil // the product was deleted
+		}
+		return &ParentRef{ID: par.ID, Code: par.Code, Name: par.Name}, "", nil
+	}
+	par, err := s.findProject(ctx, name, store.ProjectPermanent, m.Category)
+	if err != nil {
+		return nil, "", err
+	}
+	if par == nil {
+		if m.Parent != "" {
+			return nil, fmt.Sprintf("parent %q: no such product in the catalog, the order is not linked", m.Parent), nil
+		}
+		return nil, "", nil
+	}
+	if par.ID != p.ParentID {
+		if err := s.store.SetProjectParent(ctx, p.ID, par.ID); err != nil {
+			return nil, "", err
+		}
+		p.ParentID = par.ID
+		s.log.Info("one-off order linked to its product", "order", p.Code, "product", par.Code)
+	}
+	return &ParentRef{ID: par.ID, Code: par.Code, Name: par.Name}, "", nil
 }
 
 // category finds a category by name (case ignored) or creates it.

@@ -486,3 +486,54 @@ func TestTaskColors(t *testing.T) {
 		t.Fatalf("unknown task: %v", err)
 	}
 }
+
+// A one-off order linked to its catalog product keeps the link after the
+// order is deleted (one-off cleanup).
+func TestOrderParent(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "farm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	product := &Project{Name: "Magic School", Kind: ProjectPermanent}
+	if err := st.CreateProject(ctx, product, func(int64) string { return "p" }); err != nil {
+		t.Fatal(err)
+	}
+	order := &Project{Name: "Magic School", Kind: ProjectOneOff, ParentID: product.ID}
+	if err := st.CreateProject(ctx, order, func(int64) string { return "o" }); err != nil {
+		t.Fatal(err)
+	}
+	later := &Project{Name: "Order 2", Kind: ProjectOneOff}
+	if err := st.CreateProject(ctx, later, func(int64) string { return "o2" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetProjectParent(ctx, later.ID, product.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetProject(ctx, later.ID); got.ParentID != product.ID {
+		t.Fatalf("parent %d", got.ParentID)
+	}
+	// An update keeps the link.
+	p, _ := st.GetProject(ctx, order.ID)
+	p.Notes = "x"
+	if err := st.UpdateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := st.Orders(ctx, product.ID); len(list) != 2 {
+		t.Fatalf("orders %+v", list)
+	}
+	if err := st.StartJob(ctx, &Job{PrinterID: "x", StartedAt: time.Now(), ProjectID: order.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteProject(ctx, order.ID, DeletedOneOff); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := st.Orders(ctx, product.ID); len(list) != 1 || list[0].ID != later.ID {
+		t.Fatalf("orders after delete %+v", list)
+	}
+	gone, err := st.DeletedOrders(ctx, product.ID)
+	if err != nil || len(gone) != 1 || gone[0].ProjectID != order.ID || gone[0].ParentID != product.ID {
+		t.Fatalf("deleted orders %+v %v", gone, err)
+	}
+}

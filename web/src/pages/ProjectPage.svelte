@@ -37,6 +37,7 @@
   import { live } from '../lib/live.svelte';
   import { printerHref, queueAddHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
+  import ProductTotals from '../components/ProductTotals.svelte';
 
   let { id }: { id: number } = $props();
 
@@ -485,6 +486,8 @@
       </div>
     </div>
   </div>
+
+  <ProductTotals project={p} onchange={load} />
 
   <section class="panel">
     <h3>Where it may be printed</h3>

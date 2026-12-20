@@ -43,6 +43,7 @@ the models of the printers on the farm (online or not).
   "product": "Monolith",
   "variant": "220x25mm",
   "one_off": false,
+  "parent": "",
   "replace": false,
   "lock_model": false,
   "notes": "",
@@ -59,6 +60,7 @@ the models of the printers on the farm (online or not).
 | `product` | string, required | product name; matched ignoring case, spaces, `_`, `-` among products of the same kind (catalog or one-off) and, when `category` is given, of that category (or of none); created when not found; up to 120 characters |
 | `variant` | string | variant name; "" = main variant; becomes a folder name (ASCII letters, digits, spaces, `_ - .`; Cyrillic is transliterated; up to 80) |
 | `one_off` | bool | single order: hidden from the catalog, deleted N days (farm setting, default 14) after its tasks are done |
+| `parent` | string | one-off only: the catalog product the order is made for (matched like `product`, in `category`); "" = the catalog product of the same name, if any. Linked orders are summed up on the product's page. An unknown name gives a warning (the order is stored, not linked) |
 | `replace` | bool | put the project in place of the variant's project (whatever printer model it was for). Without it a variant that has a project gives 409 `exists` |
 | `lock_model` | bool or left out | true: the variant prints only on the printer model of its project, never switched to another model; false: on every model it fits; left out: unchanged (a new variant: false) |
 | `notes` | string | product notes, used only when the product is created |
@@ -111,6 +113,8 @@ The file is stored under its own name in `slicer/<variant>/` of the product fold
 ```
 
 - `category` is null when the product has none.
+- `project.parent` (one-off orders only, when linked): `{"id", "code", "name"}` of the catalog
+  product the order belongs to.
 - `task` is null when `queue` was not sent or the task could not be added (then a warning says why;
   the files are stored).
 - `url` values are paths of the farm UI: open `<base>/<url>`, e.g. `http://farmchestra.local/#/projects/7`.

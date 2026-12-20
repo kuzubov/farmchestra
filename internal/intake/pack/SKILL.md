@@ -36,6 +36,11 @@ the HTTP API described here (full details: `REFERENCE.md`, ready client: `farm_i
   process and filament settings inside - NOT a sliced `.gcode.3mf`, NOT a geometry-only 3MF.
 - A **one-off** product is a single order: it is kept apart from the catalog (its own tab) and the
   farm deletes it some days (setting, default 14) after its print tasks are done.
+  A one-off order made for a catalog product (a custom set of a product, a few pieces of it) is
+  linked to that product: by default the catalog product of the same name in the category sent,
+  or the one named by `parent`. The product's page then counts the order with it (sets printed
+  of the product and of its orders), also after the order is deleted. `res["project"]["parent"]`
+  (`code`, `name`) tells the link; no `parent` in the answer = not linked.
 
 ## What the farm does with a send
 
