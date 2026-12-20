@@ -79,7 +79,8 @@ class FarmClient:
         replace:  put the project in place of the variant's project (any printer model)
         params:   dict of the settings the variant was made with (kept with the variant)
         preview:  path of a picture (PNG/JPEG) shown for the variant until a real photo is added
-        queue:    None, a number of sets, or {"sets", "colors": "file"|"manual"|"same"|"one", "name", "notes"}:
+        queue:    None, a number of sets, or {"sets", "colors": "file"|"manual"|"same"|"one", "name", "notes",
+                  "night": True|False (long plates in the farm's night window)}:
                   also add a print task for the whole variant to the queue
         lock_model: True = print only on the printer model of the project (never switched);
                   False = on every farm model it fits; None = leave the variant's setting

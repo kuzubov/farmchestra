@@ -3,6 +3,8 @@
   // did (prints, hours, filament) and a countdown to the change when the owner
   // set limits. "New nozzle" records a change: the old one is taken off.
   import { installNozzle, listNozzles, updateNozzle, type NozzleInput } from '../lib/api';
+  import type { PurchaseLine } from '../lib/purchaseLines';
+  import PurchasePick from './PurchasePick.svelte';
   import { toast } from '../lib/toasts.svelte';
   import type { Nozzle, Status } from '../lib/types';
 
@@ -64,12 +66,19 @@
       note: '',
       limit_h: cur?.limit_h ?? 0,
       limit_kg: cur?.limit_kg ?? 0,
+      purchase_item_id: 0,
     };
     open = true;
   }
   function startEdit(n: Nozzle) {
-    form = { mode: 'edit', ext: n.extruder, id: n.id, when: 'now', date: '', diameter: n.diameter, type: n.type, note: n.note ?? '', limit_h: n.limit_h, limit_kg: n.limit_kg };
+    form = { mode: 'edit', ext: n.extruder, id: n.id, when: 'now', date: '', diameter: n.diameter, type: n.type, note: n.note ?? '', limit_h: n.limit_h, limit_kg: n.limit_kg, purchase_item_id: n.purchase_item_id ?? 0 };
     open = true;
+  }
+
+  // A purchase line picked: its diameter, when the size says one.
+  function fromPurchase(l: PurchaseLine) {
+    const d = parseFloat(l.size.match(/\d+(?:[.,]\d+)?/)?.[0].replace(',', '.') ?? '');
+    if (d > 0 && d <= 2) form.diameter = d;
   }
 
   async function save(e: SubmitEvent) {
@@ -83,6 +92,7 @@
         note: form.note,
         limit_h: Number(form.limit_h) || 0,
         limit_kg: Number(form.limit_kg) || 0,
+        purchase_item_id: form.purchase_item_id || 0,
       };
       if (form.mode === 'new') {
         if (form.when === 'date') body.installed_at = new Date(form.date + 'T12:00:00').toISOString();
@@ -188,6 +198,7 @@
           >
         </div>
       {/if}
+      <PurchasePick kind="nozzle" bind:value={form.purchase_item_id} onpick={fromPurchase} />
       <label>Note <input bind:value={form.note} maxlength="500" placeholder="optional" /></label>
       <div class="btns">
         <button class="primary" disabled={busy}>{busy ? '...' : 'Save'}</button>

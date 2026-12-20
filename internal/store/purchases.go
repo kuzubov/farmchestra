@@ -49,6 +49,8 @@ type PurchaseItem struct {
 	PrinterModel string  `json:"printer_model"` // what it is for ("" = any)
 	Price        float64 `json:"price"`         // the line, 0 = not given
 	Note         string  `json:"note"`
+	// Used: how many plates or nozzles were recorded from the line (Purchases).
+	Used int `json:"used"`
 }
 
 // FilamentCount is how much filament of a material and colour a person found
@@ -73,6 +75,7 @@ func (s *Store) SavePurchase(ctx context.Context, p *Purchase) error {
 		return err
 	}
 	defer tx.Rollback()
+	old := map[int64]bool{} // the order's lines before
 	if p.ID == 0 {
 		if p.CreatedAt.IsZero() {
 			p.CreatedAt = time.Now()
@@ -94,15 +97,37 @@ func (s *Store) SavePurchase(ctx context.Context, p *Purchase) error {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrPurchaseNotFound
 		}
+		// The lines kept keep their ids: plates and nozzles point at them.
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM purchase_items WHERE purchase_id = ?`, p.ID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			old[id] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM purchase_items WHERE purchase_id = ?`, p.ID); err != nil {
 			return err
 		}
 	}
 	for i := range p.Items {
 		it := &p.Items[i]
-		res, err := tx.ExecContext(ctx, `INSERT INTO purchase_items (purchase_id, kind, brand, product, material, color, color_name,
-			qty, unit_g, size, printer_model, price, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ID, it.Kind, it.Brand, it.Product, it.Material, it.Color, it.ColorName, it.Qty, it.UnitG, it.Size, it.PrinterModel, it.Price, it.Note)
+		var keep any // NULL = a new id
+		if old[it.ID] {
+			keep = it.ID
+			delete(old, it.ID)
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO purchase_items (id, purchase_id, kind, brand, product, material, color, color_name,
+			qty, unit_g, size, printer_model, price, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			keep, p.ID, it.Kind, it.Brand, it.Product, it.Material, it.Color, it.ColorName, it.Qty, it.UnitG, it.Size, it.PrinterModel, it.Price, it.Note)
 		if err != nil {
 			return err
 		}
@@ -110,7 +135,32 @@ func (s *Store) SavePurchase(ctx context.Context, p *Purchase) error {
 			return err
 		}
 	}
+	for id := range old { // lines taken out of the order
+		if err := unlinkPurchaseItem(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+// PurchaseItemKind is the kind of a purchase line ("" = no such line).
+func (s *Store) PurchaseItemKind(ctx context.Context, id int64) (string, error) {
+	var kind string
+	err := s.db.QueryRowContext(ctx, `SELECT kind FROM purchase_items WHERE id = ?`, id).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return kind, err
+}
+
+// unlinkPurchaseItem forgets a purchase line on the plates and nozzles that
+// came from it (the line is gone).
+func unlinkPurchaseItem(ctx context.Context, tx *sql.Tx, id int64) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE plate_units SET purchase_item_id = 0 WHERE purchase_item_id = ?`, id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE nozzles SET purchase_item_id = 0 WHERE purchase_item_id = ?`, id)
+	return err
 }
 
 // Purchases lists the orders with their items, newest first.
@@ -139,7 +189,10 @@ func (s *Store) Purchases(ctx context.Context) ([]Purchase, error) {
 		return nil, err
 	}
 	irows, err := s.db.QueryContext(ctx, `SELECT purchase_id, id, kind, brand, product, material, color, color_name, qty, unit_g,
-		size, printer_model, price, note FROM purchase_items ORDER BY purchase_id, id`)
+		size, printer_model, price, note,
+		(SELECT COUNT(*) FROM plate_units u WHERE u.purchase_item_id = purchase_items.id) +
+		(SELECT COUNT(*) FROM nozzles n WHERE n.purchase_item_id = purchase_items.id)
+		FROM purchase_items ORDER BY purchase_id, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +201,7 @@ func (s *Store) Purchases(ctx context.Context) ([]Purchase, error) {
 		var pid int64
 		var it PurchaseItem
 		if err := irows.Scan(&pid, &it.ID, &it.Kind, &it.Brand, &it.Product, &it.Material, &it.Color, &it.ColorName, &it.Qty,
-			&it.UnitG, &it.Size, &it.PrinterModel, &it.Price, &it.Note); err != nil {
+			&it.UnitG, &it.Size, &it.PrinterModel, &it.Price, &it.Note, &it.Used); err != nil {
 			return nil, err
 		}
 		if i, ok := index[pid]; ok {
@@ -160,14 +213,27 @@ func (s *Store) Purchases(ctx context.Context) ([]Purchase, error) {
 
 // DeletePurchase removes an order and its items.
 func (s *Store) DeletePurchase(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM purchases WHERE id = ?`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		`UPDATE plate_units SET purchase_item_id = 0 WHERE purchase_item_id IN (SELECT id FROM purchase_items WHERE purchase_id = ?)`,
+		`UPDATE nozzles SET purchase_item_id = 0 WHERE purchase_item_id IN (SELECT id FROM purchase_items WHERE purchase_id = ?)`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM purchases WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrPurchaseNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
 // AddFilamentCount records a count of the filament on the shelf.

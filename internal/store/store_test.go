@@ -537,3 +537,59 @@ func TestOrderParent(t *testing.T) {
 		t.Fatalf("deleted orders %+v %v", gone, err)
 	}
 }
+
+func TestPurchaseLinks(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "farm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	p := &Purchase{BoughtOn: "2026-12-01", Items: []PurchaseItem{
+		{Kind: "plate", Product: "PEI", Qty: 3, Price: 30},
+		{Kind: "nozzle", Product: "0.4 hardened", Qty: 2, Price: 20},
+	}}
+	if err := st.SavePurchase(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	plateLine, nozzleLine := p.Items[0].ID, p.Items[1].ID
+	u := &PlateUnit{Type: "textured_pei", Name: "S1", Sides: 2, PurchaseItemID: plateLine}
+	if err := st.AddPlateUnit(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	n := &Nozzle{PrinterID: "p1", Diameter: 0.4, Type: "hardened", InstalledAt: time.Now(), PurchaseItemID: nozzleLine}
+	if err := st.InstallNozzle(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	// Editing the order keeps the ids of the lines kept.
+	p.Items[0].Price = 33
+	p.Items = append(p.Items, PurchaseItem{Kind: "other", Product: "glue", Qty: 1})
+	if err := st.SavePurchase(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Items[0].ID != plateLine || p.Items[1].ID != nozzleLine {
+		t.Fatalf("line ids changed: %d %d", p.Items[0].ID, p.Items[1].ID)
+	}
+	list, err := st.Purchases(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := list[0].Items; got[0].Used != 1 || got[1].Used != 1 || got[2].Used != 0 {
+		t.Fatalf("used: %+v", got)
+	}
+	// A line taken out of the order is forgotten on its plates.
+	p.Items = p.Items[1:]
+	if err := st.SavePurchase(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.PlateUnit(ctx, u.ID); got.PurchaseItemID != 0 {
+		t.Fatalf("plate still points at a removed line: %d", got.PurchaseItemID)
+	}
+	if err := st.DeletePurchase(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.AllNozzles(ctx)
+	if err != nil || len(all) != 1 || all[0].PurchaseItemID != 0 {
+		t.Fatalf("nozzle after the order was deleted: %+v %v", all, err)
+	}
+}

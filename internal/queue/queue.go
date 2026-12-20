@@ -247,6 +247,8 @@ type TaskInput struct {
 	Status    string `json:"status"`
 	// ResetColors forgets the colours fixed under the rule "same" (Update).
 	ResetColors bool `json:"reset_colors,omitempty"`
+	// Night keeps the long plates for the night window; nil keeps it (Update).
+	Night *bool `json:"night,omitempty"`
 }
 
 // validColors is the colour rule of a task: "manual", "same", "one" or else "file".
@@ -285,7 +287,7 @@ func (q *Queue) Create(ctx context.Context, in TaskInput) (*store.Task, error) {
 		}
 	}
 	t := &store.Task{ProjectID: p.ID, Variant: in.Variant, Name: strings.TrimSpace(in.Name), Sets: in.Sets,
-		Colors: validColors(in.Colors), Notes: strings.TrimSpace(in.Notes)}
+		Colors: validColors(in.Colors), Notes: strings.TrimSpace(in.Notes), Night: in.Night != nil && *in.Night}
 	for i := range plates {
 		t.Plates = append(t.Plates, store.TaskPlate{Plate: i, Copies: in.Sets})
 	}
@@ -320,6 +322,9 @@ func (q *Queue) Update(ctx context.Context, id int64, in TaskInput) error {
 		t.Colors = c
 	}
 	t.Name, t.Notes = strings.TrimSpace(in.Name), strings.TrimSpace(in.Notes)
+	if in.Night != nil {
+		t.Night = *in.Night
+	}
 	switch in.Status {
 	case store.TaskActive, store.TaskPaused:
 		if t.Status != store.TaskDone {
@@ -503,6 +508,8 @@ type TaskIssue struct {
 // Overview is the queue.
 type Overview struct {
 	Tasks []TaskView `json:"tasks"`
+	// Night is the window in which tasks marked "night" start their long plates.
+	Night NightWindow `json:"night"`
 }
 
 // taskState is a task while the overview is made.
@@ -546,8 +553,9 @@ func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
 		q.log.Warn("printer paces", "err", err)
 	}
 	now := time.Now()
+	nw := q.Night(ctx)
 	planned := map[string]time.Time{} // printer -> busy with the plans of the tasks before
-	out := &Overview{Tasks: []TaskView{}}
+	out := &Overview{Tasks: []TaskView{}, Night: nw}
 	for _, t := range tasks {
 		s, err := q.taskState(ctx, t, printing[t.ID])
 		if err != nil {
@@ -556,7 +564,7 @@ func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
 		}
 		if t.Status != store.TaskDone {
 			s.view.Printers = q.candidates(s, printers)
-			q.planTask(s, printers, paces, planned, now)
+			q.planTask(s, printers, paces, planned, now, nw)
 			s.view.Prints = append(s.view.Prints, prints[t.ID]...)
 			s.view.Issues = append(s.view.Issues, issues[t.ID]...)
 		}

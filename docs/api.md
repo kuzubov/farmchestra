@@ -57,10 +57,13 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `GET /api/plates` | build plate types (id, name, slicer name, Bambu key, marker codes) |
 | `PUT /api/printers/{id}/plate` | `{"plate"}`: the plate type on the printer, set by hand (`""` = unknown); or `{"unit", "side"}`: which of the farm's plates and its side (`unit` -1 = the type stays, which plate not known) |
 | `GET /api/plate-units` | the farm's plates with what each printed (`use`: total and per side), where each is now, and `life`: averages of thrown away plates per type |
-| `POST /api/plate-units` | `{"type", "name", "sides", "home_printer", "mark", "note"}`: add a plate |
+| `POST /api/plate-units` | `{"type", "name", "sides", "home_printer", "mark", "note", "purchase_item_id"}`: add a plate (`purchase_item_id`: the purchase line of kind `plate` it came from, 0 = not said) |
 | `PUT /api/plate-units/{id}` | the same fields (type stays): edit |
 | `POST /api/plate-units/{id}/retire` | `{"reason"}`: thrown away; `/restore` back in use |
 | `DELETE /api/plate-units/{id}` | remove a plate entered by mistake (only with no prints) |
+| `GET /api/nozzles`, `GET /api/printers/{id}/nozzles` | the nozzles of all printers or of one (installed first) with their work: prints, print seconds, grams, metres |
+| `POST /api/printers/{id}/nozzles` | `{"extruder", "diameter", "type", "note", "limit_h", "limit_kg", "installed_at", "purchase_item_id"}`: a nozzle put on (the one there before is taken off) |
+| `PUT /api/nozzles/{id}` | the same fields but extruder and installed_at: edit; `POST /api/nozzles/{id}/remove`: taken off |
 | `POST /api/printers/{id}/plate/check` | the printer reads its plate marker (Bambu H2; homes first when needed), camera as backup |
 | `PUT /api/jobs/{id}/stop-reason` | `{"reason"}`: why the print was stopped |
 | `GET /api/groups` | printer groups: `all`, `model:<model>` (automatic), then user groups `grp-...` |
@@ -79,14 +82,15 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `GET /api/printers/{id}/camera/snapshot` | one JPEG from the printer's camera |
 | `GET /api/printers/{id}/camera/live` | live camera view as MJPEG (`multipart/x-mixed-replace`) until the client closes it |
 | `GET /api/queue` | tasks in queue order (plates: needed, done, printing, left) with the printers each may go to, free ones checked per plate |
-| `POST /api/queue/tasks` | `{"project_id", "variant", "sets", "colors": "file"\|"manual"\|"same"\|"one", "name", "notes"}`: new task (a task carries `color_set`: the colours fixed under "same" or "one", by filament number) |
-| `PUT /api/queue/tasks/{id}` | `{"name", "notes", "colors", "status": "active"\|"paused", "reset_colors"}` (reset_colors: forget the colours fixed under "same") |
+| `POST /api/queue/tasks` | `{"project_id", "variant", "sets", "colors": "file"\|"manual"\|"same"\|"one", "name", "notes", "night"}`: new task (`night` true: the long plates are proposed to start in the night window, the short ones in the day; a task carries `color_set`: the colours fixed under "same" or "one", by filament number) |
+| `PUT /api/queue/tasks/{id}` | `{"name", "notes", "colors", "status": "active"\|"paused", "reset_colors", "night"}` (reset_colors: forget the colours fixed under "same"; night left out keeps it) |
+| `GET /api/queue/night`, `PUT /api/queue/night` | `{"from": "18:00", "to": "07:00"}`: the night window (local time, may run over midnight) for tasks marked `night`; also in `GET /api/queue` as `night` |
 | `DELETE /api/queue/tasks/{id}` | remove a task (409 while its plates are printing) |
 | `PUT /api/queue/tasks/{id}/plates/{plate}` | `{"copies", "done", "reason"}`: correct the counts of a plate by hand (recorded; `manual_done` of the plate = done set by hand) |
 | `GET /api/queue/tasks/{id}/plate_edits` | the changes made by hand to the plate counts of a task: when, from, to, reason |
 | `PUT /api/queue/order` | `{"ids"}`: these tasks first, in this order |
-| `GET /api/manage/purchases` | orders of filament, nozzles, build plates, parts: date, shop, link, bundle, price, currency, items |
-| `POST /api/manage/purchases`, `PUT /api/manage/purchases/{id}`, `DELETE ...` | add, replace, remove an order |
+| `GET /api/manage/purchases` | orders of filament, nozzles, build plates, parts: date, shop, link, bundle, price, currency, items (an item's `used`: plates or nozzles recorded from it) |
+| `POST /api/manage/purchases`, `PUT /api/manage/purchases/{id}`, `DELETE ...` | add, replace, remove an order (on replace, items sent with their `id` keep it, so plates and nozzles stay linked; a line taken out is unlinked) |
 | `GET /api/manage/stock` | filament left by material and colour (last shelf count or first purchase, plus purchases, minus prints since), filament printed that is in no line, the counts made |
 | `DELETE /api/printers/{id}/slots/pending?unit=&slot=` | forget a slot setting kept for after the print |
 | `POST /api/manage/stock/cover` | `{"needs": [{"key", "material", "color", "g"}]}`: the stock lines the needs go to (matched as prints are counted) with the grams they take; `color` "" = any colour |

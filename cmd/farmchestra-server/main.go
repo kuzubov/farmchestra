@@ -300,6 +300,15 @@ func run(cfgPath string, log *slog.Logger, out *logWriter) (string, power.Action
 	} else {
 		log.Error("load connectivity", "err", err)
 	}
+	// Printers last recorded online that do not answer after the start were
+	// off since it (the last stop did not record them going off).
+	go func(started time.Time) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Minute):
+			h.MarkUnseen(started)
+		}
+	}(time.Now())
 	rawDir := ""
 	if cfg.RawLog {
 		rawDir = layout.Raw

@@ -90,6 +90,8 @@ type QueueRequest struct {
 	Colors string `json:"colors"` // "file" (colours of the 3MF, default) or "manual"
 	Name   string `json:"name"`
 	Notes  string `json:"notes"`
+	// Night: the queue proposes the long plates in the farm's night window.
+	Night bool `json:"night"`
 }
 
 // Upload is a received file, stored in a temporary file by the caller.
@@ -382,7 +384,7 @@ func (s *Service) Receive(ctx context.Context, m Meta, files []Upload, preview *
 
 	if m.Queue != nil {
 		t, err := s.queue.Create(ctx, queue.TaskInput{ProjectID: p.ID, Variant: m.Variant, Sets: m.Queue.Sets,
-			Colors: m.Queue.Colors, Name: m.Queue.Name, Notes: m.Queue.Notes})
+			Colors: m.Queue.Colors, Name: m.Queue.Name, Notes: m.Queue.Notes, Night: &m.Queue.Night})
 		if err != nil {
 			// The files are stored: the sender reports it, the task can be added in the farm.
 			res.Warnings = append(res.Warnings, "the print task was not added: "+err.Error())

@@ -49,6 +49,7 @@
   let { project = undefined, variant = undefined }: { project?: number; variant?: string } = $props();
 
   let q = $state<QueueOverview | null>(null);
+  const nightText = $derived(q?.night ? ` (${q.night.from}-${q.night.to})` : '');
   let loadError = $state('');
   let showDone = $state(false);
 
@@ -280,13 +281,13 @@
   // ---- New task ----
   let adding = $state(false);
   let products = $state<ProjectSummary[]>([]);
-  let draft = $state({ project: 0, variant: '', sets: 1, colors: 'file' as ColorRule, name: '', notes: '' });
+  let draft = $state({ project: 0, variant: '', sets: 1, colors: 'file' as ColorRule, name: '', notes: '', night: false });
   let variants = $state<Variant[]>([]);
   let saving = $state(false);
 
   async function openAdd(pid = 0, v = '') {
     adding = true;
-    draft = { project: pid, variant: v, sets: 1, colors: 'file', name: '', notes: '' };
+    draft = { project: pid, variant: v, sets: 1, colors: 'file', name: '', notes: '', night: false };
     try {
       products = (await listProjects()).filter((p) => !p.archived && p.models.length > 0);
     } catch (err) {
@@ -326,6 +327,7 @@
         colors: draft.colors,
         name: draft.name,
         notes: draft.notes,
+        night: draft.night,
       });
       adding = false;
       if (project) location.hash = '#/queue';
@@ -341,7 +343,7 @@
   // ---- Task actions ----
   let confirmDelete = $state<number | null>(null);
   let editing = $state<number | null>(null);
-  let editDraft = $state({ name: '', notes: '', colors: 'file' as ColorRule });
+  let editDraft = $state({ name: '', notes: '', colors: 'file' as ColorRule, night: false });
 
   async function act(fn: () => Promise<unknown>, ok = '') {
     try {
@@ -702,6 +704,13 @@
         <span class="dim small">the design prints in one colour from one spool of the material (any colour, picked at the first start; every other plate must then be printed in that colour)</span></label
       >
     </fieldset>
+    <label class="radio"
+      ><input type="checkbox" bind:checked={draft.night} /> Long plates at night
+      <span class="dim small"
+        >the longest plate is proposed to start in the night window{nightText}, the short ones in the day (Settings &gt; Print
+        queue)</span
+      ></label
+    >
     <label>Name <input bind:value={draft.name} placeholder="optional, e.g. order 1234" maxlength="120" /></label>
     <label>Notes <input bind:value={draft.notes} maxlength="500" /></label>
     <div class="row">
@@ -775,6 +784,7 @@
       {/if}
       <a class="small" href={projectHref(t.project_id)}>{t.project_code}{t.variant ? ' / ' + t.variant : ''}</a>
       <span class="badge" title="Filament rule">{ruleText[t.colors] ?? t.colors}</span>
+      {#if t.night}<span class="badge" title={`Long plates are proposed to start in the night window${nightText}`}>night</span>{/if}
       {#if t.status === 'paused'}<span class="badge warn">paused</span>{/if}
       <span class="dim small">{sum.done} / {sum.copies} plates done{sum.printing ? `, ${sum.printing} printing` : ''}</span>
       <span class="spacer"></span>
@@ -789,7 +799,7 @@
         <button
           class="primary"
           onclick={() => {
-            const inp = { name: editDraft.name, notes: editDraft.notes, colors: editDraft.colors };
+            const inp = { name: editDraft.name, notes: editDraft.notes, colors: editDraft.colors, night: editDraft.night };
             editing = null;
             act(() => updateTask(t.id, inp));
           }}>Save</button
@@ -799,7 +809,7 @@
         <button
           onclick={() => {
             editing = t.id;
-            editDraft = { name: rawName(t), notes: t.notes, colors: t.colors };
+            editDraft = { name: rawName(t), notes: t.notes, colors: t.colors, night: t.night };
           }}>Edit</button
         >
       {/if}
@@ -827,6 +837,7 @@
           <label class="radio"><input type="radio" bind:group={editDraft.colors} value="same" /> same colours on every plate</label>
           <label class="radio"><input type="radio" bind:group={editDraft.colors} value="one" /> one spool for all colours</label>
         {/if}
+        <label class="radio"><input type="checkbox" bind:checked={editDraft.night} /> long plates at night</label>
         <label>Notes <input bind:value={editDraft.notes} maxlength="500" /></label>
       </div>
     {:else if t.notes}

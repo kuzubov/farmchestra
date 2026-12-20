@@ -451,6 +451,11 @@ var migrations = []string{
 	// after the order is deleted, for the product's summary.
 	`ALTER TABLE projects ADD COLUMN parent_id INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE deleted_projects ADD COLUMN parent_id INTEGER NOT NULL DEFAULT 0;`,
+	// A task whose long plates the queue keeps for the night window.
+	`ALTER TABLE tasks ADD COLUMN night INTEGER NOT NULL DEFAULT 0;`,
+	// The purchase line a plate or a nozzle came from (0 = not said).
+	`ALTER TABLE plate_units ADD COLUMN purchase_item_id INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE nozzles ADD COLUMN purchase_item_id INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

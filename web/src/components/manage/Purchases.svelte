@@ -234,6 +234,11 @@
               {itemText(it)}
               {#if it.kind === 'filament'}<span class="dim">{it.material}{it.color_name ? `, ${it.color_name}` : ''}, {it.unit_g} g</span>{/if}
               <span class="qty">x {it.qty}</span>
+              {#if it.kind === 'plate' || it.kind === 'nozzle'}<span
+                  class="dim"
+                  title={`${it.kind === 'plate' ? 'Plates' : 'Nozzles'} recorded from this line (on the ${it.kind === 'plate' ? 'Build plates' : 'Nozzles'} page)`}
+                  >{it.used ?? 0} of {it.qty} recorded</span
+                >{/if}
               {#if it.price}<span class="dim">{it.price.toFixed(2)} {p.currency}</span>{/if}
             </li>
           {/each}

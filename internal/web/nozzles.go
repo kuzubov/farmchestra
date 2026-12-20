@@ -14,6 +14,7 @@ import (
 
 func (s *Server) nozzleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/printers/{id}/nozzles", s.handleNozzles)
+	mux.HandleFunc("GET /api/nozzles", s.handleAllNozzles)
 	mux.HandleFunc("POST /api/printers/{id}/nozzles", s.handleNozzleInstall)
 	mux.HandleFunc("PUT /api/nozzles/{nid}", s.handleNozzleUpdate)
 	mux.HandleFunc("POST /api/nozzles/{nid}/remove", s.handleNozzleRemove)
@@ -30,6 +31,8 @@ type nozzleInput struct {
 	// InstalledAt: when it was put on (empty = now); lets a person record the
 	// nozzle that is already on the printer.
 	InstalledAt string `json:"installed_at"`
+	// PurchaseItemID: the purchase line it came from (0 = not said).
+	PurchaseItemID int64 `json:"purchase_item_id"`
 }
 
 func (in *nozzleInput) check() error {
@@ -43,6 +46,34 @@ func (in *nozzleInput) check() error {
 		return errors.New("limits must be 0 (none) or positive")
 	}
 	return nil
+}
+
+// purchaseLineOK checks that a plate or nozzle points at a purchase line of
+// its kind (0 = none); on a bad one it answers the request.
+func (s *Server) purchaseLineOK(w http.ResponseWriter, r *http.Request, id int64, kind string) bool {
+	if id == 0 {
+		return true
+	}
+	k, err := s.store.PurchaseItemKind(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return false
+	}
+	if k != kind {
+		writeError(w, http.StatusBadRequest, "the purchase line is not a "+kind)
+		return false
+	}
+	return true
+}
+
+// handleAllNozzles lists the nozzles of all printers with the work they did.
+func (s *Server) handleAllNozzles(w http.ResponseWriter, r *http.Request) {
+	list, err := s.store.AllNozzles(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 // handleNozzles lists the nozzles of a printer with the work they did.
@@ -75,6 +106,9 @@ func (s *Server) handleNozzleInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !s.purchaseLineOK(w, r, in.PurchaseItemID, "nozzle") {
+		return
+	}
 	if len(st.Extruders) > 0 {
 		known := false
 		for _, e := range st.Extruders {
@@ -99,7 +133,7 @@ func (s *Server) handleNozzleInstall(w http.ResponseWriter, r *http.Request) {
 		at = t
 	}
 	n := &store.Nozzle{PrinterID: id, Extruder: in.Extruder, Diameter: in.Diameter, Type: in.Type, Note: in.Note,
-		LimitH: in.LimitH, LimitKg: in.LimitKg, InstalledAt: at}
+		LimitH: in.LimitH, LimitKg: in.LimitKg, InstalledAt: at, PurchaseItemID: in.PurchaseItemID}
 	if err := s.store.InstallNozzle(r.Context(), n); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -125,8 +159,11 @@ func (s *Server) handleNozzleUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !s.purchaseLineOK(w, r, in.PurchaseItemID, "nozzle") {
+		return
+	}
 	err := s.store.UpdateNozzle(r.Context(), store.Nozzle{ID: id, Diameter: in.Diameter, Type: in.Type, Note: in.Note,
-		LimitH: in.LimitH, LimitKg: in.LimitKg})
+		LimitH: in.LimitH, LimitKg: in.LimitKg, PurchaseItemID: in.PurchaseItemID})
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "nozzle not found")
 		return

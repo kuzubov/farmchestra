@@ -35,6 +35,12 @@ export interface NozzleInput {
   limit_h: number;
   limit_kg: number;
   installed_at?: string; // RFC 3339; empty = now
+  purchase_item_id?: number; // the purchase line it came from, 0 = not said
+}
+
+/** The nozzles of all printers (installed first), with their work. */
+export function listAllNozzles(): Promise<Nozzle[]> {
+  return call('GET', '/api/nozzles');
 }
 
 /** The nozzles of a printer (installed first), with their work. */
@@ -779,6 +785,7 @@ export interface QueueTask {
   name: string;
   sets: number;
   colors: ColorRule;
+  night: boolean; // long plates in the night window
   color_set?: Record<string, TaskColor>; // fixed colours by filament number (rules "same", "one")
   status: 'active' | 'paused' | 'done';
   position: number;
@@ -861,6 +868,22 @@ export interface TaskPlan {
 
 export interface QueueOverview {
   tasks: QueueTask[];
+  night: NightWindow;
+}
+
+// When nobody is at the printers ("HH:MM" local time): tasks marked "night"
+// start their long plates in it.
+export interface NightWindow {
+  from: string;
+  to: string;
+}
+
+export function getNight(): Promise<NightWindow> {
+  return call('GET', '/api/queue/night');
+}
+
+export function setNight(w: NightWindow): Promise<NightWindow> {
+  return call('PUT', '/api/queue/night', w);
 }
 
 export interface TaskInput {
@@ -872,6 +895,7 @@ export interface TaskInput {
   notes: string;
   status?: 'active' | 'paused';
   reset_colors?: boolean; // forget the colours fixed under "same" / "one"
+  night?: boolean; // long plates in the night window, short ones in the day
 }
 
 export function getQueue(): Promise<QueueOverview> {
@@ -1112,6 +1136,7 @@ export interface PurchaseItem {
   printer_model: string; // what it is for, "" = any
   price: number; // the line, 0 = not given
   note: string;
+  used?: number; // plates or nozzles recorded from the line (read only)
 }
 
 export interface Purchase {

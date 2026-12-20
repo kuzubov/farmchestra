@@ -24,6 +24,8 @@ type Nozzle struct {
 	LimitKg     float64   `json:"limit_kg"`
 	InstalledAt time.Time `json:"installed_at"`
 	RemovedAt   time.Time `json:"removed_at,omitzero"`
+	// PurchaseItemID is the purchase line the nozzle came from (0 = not said).
+	PurchaseItemID int64 `json:"purchase_item_id,omitempty"`
 	// Work done while installed (filled by NozzleWork).
 	Prints int     `json:"prints"`
 	PrintS int64   `json:"print_s"`
@@ -34,16 +36,59 @@ type Nozzle struct {
 	UsedMApprox bool `json:"used_m_approx,omitempty"`
 }
 
-const nozzleCols = `id, printer_id, extruder, diameter, type, note, limit_h, limit_kg, installed_at, removed_at`
+const nozzleCols = `id, printer_id, extruder, diameter, type, note, limit_h, limit_kg, installed_at, removed_at, purchase_item_id`
 
 func scanNozzle(r scanner) (*Nozzle, error) {
 	var n Nozzle
 	var in, out string
-	if err := r.Scan(&n.ID, &n.PrinterID, &n.Extruder, &n.Diameter, &n.Type, &n.Note, &n.LimitH, &n.LimitKg, &in, &out); err != nil {
+	if err := r.Scan(&n.ID, &n.PrinterID, &n.Extruder, &n.Diameter, &n.Type, &n.Note, &n.LimitH, &n.LimitKg, &in, &out, &n.PurchaseItemID); err != nil {
 		return nil, err
 	}
 	n.InstalledAt, n.RemovedAt = parseTS(in), parseTS(out)
 	return &n, nil
+}
+
+// AllNozzles returns the nozzles of all printers with their work: the
+// installed ones first, then the removed ones, newest first.
+func (s *Store) AllNozzles(ctx context.Context) ([]Nozzle, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+nozzleCols+` FROM nozzles
+		ORDER BY removed_at != '', printer_id, extruder, installed_at DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	var all []Nozzle
+	for rows.Next() {
+		n, err := scanNozzle(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		all = append(all, *n)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	byPrinter := map[string][]int{}
+	for i, n := range all {
+		byPrinter[n.PrinterID] = append(byPrinter[n.PrinterID], i)
+	}
+	for _, idx := range byPrinter {
+		list := make([]Nozzle, len(idx))
+		for k, i := range idx {
+			list[k] = all[i]
+		}
+		if err := s.NozzleWork(ctx, list); err != nil {
+			return nil, err
+		}
+		for k, i := range idx {
+			all[i] = list[k]
+		}
+	}
+	if all == nil {
+		all = []Nozzle{}
+	}
+	return all, nil
 }
 
 // Nozzles returns the nozzles of a printer: the installed ones first (by
@@ -79,8 +124,8 @@ func (s *Store) InstallNozzle(ctx context.Context, n *Nozzle) error {
 		at, n.PrinterID, n.Extruder); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO nozzles (printer_id, extruder, diameter, type, note, limit_h, limit_kg, installed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, n.PrinterID, n.Extruder, n.Diameter, n.Type, n.Note, n.LimitH, n.LimitKg, at)
+	res, err := tx.ExecContext(ctx, `INSERT INTO nozzles (printer_id, extruder, diameter, type, note, limit_h, limit_kg, installed_at, purchase_item_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, n.PrinterID, n.Extruder, n.Diameter, n.Type, n.Note, n.LimitH, n.LimitKg, at, n.PurchaseItemID)
 	if err != nil {
 		return err
 	}
@@ -90,10 +135,11 @@ func (s *Store) InstallNozzle(ctx context.Context, n *Nozzle) error {
 	return tx.Commit()
 }
 
-// UpdateNozzle changes what a person may correct: type, diameter, note, limits.
+// UpdateNozzle changes what a person may correct: type, diameter, note,
+// limits, the purchase line.
 func (s *Store) UpdateNozzle(ctx context.Context, n Nozzle) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE nozzles SET diameter = ?, type = ?, note = ?, limit_h = ?, limit_kg = ? WHERE id = ?`,
-		n.Diameter, n.Type, n.Note, n.LimitH, n.LimitKg, n.ID)
+	res, err := s.db.ExecContext(ctx, `UPDATE nozzles SET diameter = ?, type = ?, note = ?, limit_h = ?, limit_kg = ?, purchase_item_id = ?
+		WHERE id = ?`, n.Diameter, n.Type, n.Note, n.LimitH, n.LimitKg, n.PurchaseItemID, n.ID)
 	if err != nil {
 		return err
 	}

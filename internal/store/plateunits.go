@@ -27,17 +27,19 @@ type PlateUnit struct {
 	RetiredAt    time.Time `json:"retired_at,omitzero"`
 	RetireReason string    `json:"retire_reason,omitempty"`
 	Note         string    `json:"note,omitempty"`
+	// PurchaseItemID is the purchase line the plate came from (0 = not said).
+	PurchaseItemID int64 `json:"purchase_item_id,omitempty"`
 }
 
 // ErrMarkTaken is returned when another plate has the mark.
 var ErrMarkTaken = errors.New("another plate has this mark")
 
-const plateUnitCols = `id, type, name, mark, sides, home_printer, last_side, added_at, retired_at, retire_reason, note`
+const plateUnitCols = `id, type, name, mark, sides, home_printer, last_side, added_at, retired_at, retire_reason, note, purchase_item_id`
 
 func scanPlateUnit(sc interface{ Scan(...any) error }) (PlateUnit, error) {
 	var u PlateUnit
 	var added, retired string
-	err := sc.Scan(&u.ID, &u.Type, &u.Name, &u.Mark, &u.Sides, &u.HomePrinter, &u.LastSide, &added, &retired, &u.RetireReason, &u.Note)
+	err := sc.Scan(&u.ID, &u.Type, &u.Name, &u.Mark, &u.Sides, &u.HomePrinter, &u.LastSide, &added, &retired, &u.RetireReason, &u.Note, &u.PurchaseItemID)
 	u.AddedAt, u.RetiredAt = parseTS(added), parseTS(retired)
 	return u, err
 }
@@ -64,8 +66,8 @@ func (s *Store) AddPlateUnit(ctx context.Context, u *PlateUnit) error {
 	if u.AddedAt.IsZero() {
 		u.AddedAt = time.Now()
 	}
-	r, err := s.db.ExecContext(ctx, `INSERT INTO plate_units (type, name, mark, sides, home_printer, added_at, note) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		u.Type, u.Name, u.Mark, u.Sides, u.HomePrinter, ts(u.AddedAt), u.Note)
+	r, err := s.db.ExecContext(ctx, `INSERT INTO plate_units (type, name, mark, sides, home_printer, added_at, note, purchase_item_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, u.Type, u.Name, u.Mark, u.Sides, u.HomePrinter, ts(u.AddedAt), u.Note, u.PurchaseItemID)
 	if err != nil {
 		return err
 	}
@@ -78,8 +80,8 @@ func (s *Store) UpdatePlateUnit(ctx context.Context, u PlateUnit) error {
 	if err := s.markFree(ctx, u.Mark, u.ID); err != nil {
 		return err
 	}
-	r, err := s.db.ExecContext(ctx, `UPDATE plate_units SET name = ?, mark = ?, sides = ?, home_printer = ?, note = ? WHERE id = ?`,
-		u.Name, u.Mark, u.Sides, u.HomePrinter, u.Note, u.ID)
+	r, err := s.db.ExecContext(ctx, `UPDATE plate_units SET name = ?, mark = ?, sides = ?, home_printer = ?, note = ?, purchase_item_id = ?
+		WHERE id = ?`, u.Name, u.Mark, u.Sides, u.HomePrinter, u.Note, u.PurchaseItemID, u.ID)
 	if err != nil {
 		return err
 	}

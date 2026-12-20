@@ -2,6 +2,7 @@
 
 const printers = new Map(); // id -> status
 const cards = new Map();    // id -> element
+let hiddenErrors = {};      // printer id -> error codes the operator hid
 const grid = document.getElementById("grid");
 const tpl = document.getElementById("card-tpl");
 const eventsEl = document.getElementById("events");
@@ -194,10 +195,11 @@ function renderTrays(box, p) {
 function problems(p) { // sorted: most severe first
   const out = [];
   if (!p.online) return out; // what an offline printer last reported may be gone
-  if (p.print_error && p.print_error_level !== "ignore") {
+  const hidden = new Set(hiddenErrors[p.id] || []); // hidden by the operator ("Hide")
+  if (p.print_error && p.print_error_level !== "ignore" && !hidden.has(p.print_error)) {
     out.push({ code: p.print_error, text: p.print_error_text ? `Print error: ${p.print_error_text}` : `Print error ${p.print_error}`, level: p.print_error_level || "critical" });
   }
-  for (const e of p.errors || []) if (e.level !== "ignore") out.push(e);
+  for (const e of p.errors || []) if (e.level !== "ignore" && !hidden.has(e.code)) out.push(e);
   out.sort((a, b) => (LEVEL_RANK[b.level] || 0) - (LEVEL_RANK[a.level] || 0));
   return out;
 }
@@ -857,7 +859,13 @@ async function loadAlerts() {
   try {
     const r = await fetch("/api/operator", { cache: "no-store" });
     if (!r.ok) return;
-    alertTasks = (await r.json()).tasks || [];
+    const o = await r.json();
+    alertTasks = o.tasks || [];
+    const hid = JSON.stringify(o.hidden || {});
+    if (hid !== JSON.stringify(hiddenErrors)) {
+      hiddenErrors = o.hidden || {};
+      for (const [, el] of cards) if (el._printer) renderCard(el._printer);
+    }
   } catch (_) { return; }
   const stops = new Set(alertTasks.filter(t => t.level === "critical").map(t => t.id + t.since));
   const beds = new Set(alertTasks.filter(finishedBed).map(t => t.id));

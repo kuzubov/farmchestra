@@ -116,6 +116,9 @@ func (s *Server) handlePlateUnitAdd(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unknown plate type")
 		return
 	}
+	if !s.purchaseLineOK(w, r, in.PurchaseItemID, "plate") {
+		return
+	}
 	in.ID = 0
 	if err := s.store.AddPlateUnit(r.Context(), &in); err != nil {
 		writeError(w, plateUnitErrCode(err), err.Error())
@@ -133,6 +136,9 @@ func (s *Server) handlePlateUnitEdit(w http.ResponseWriter, r *http.Request) {
 	in, msg := plateUnitInput(r)
 	if msg != "" {
 		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if !s.purchaseLineOK(w, r, in.PurchaseItemID, "plate") {
 		return
 	}
 	in.ID = id

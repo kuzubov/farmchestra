@@ -49,13 +49,16 @@ type Task struct {
 	Colors    string `json:"colors"`
 	// ColorSet are the fixed colours under ColorsSame and ColorsOne, by filament number of
 	// the project (1-based).
-	ColorSet  map[int]TaskColor `json:"color_set,omitempty"`
-	Status    string            `json:"status"`
-	Position  int               `json:"position"`
-	Notes     string            `json:"notes"`
-	CreatedAt time.Time         `json:"created_at"`
-	DoneAt    time.Time         `json:"done_at,omitzero"`
-	Plates    []TaskPlate       `json:"plates"`
+	ColorSet map[int]TaskColor `json:"color_set,omitempty"`
+	Status   string            `json:"status"`
+	Position int               `json:"position"`
+	Notes    string            `json:"notes"`
+	// Night: the queue proposes the long plates in the night window (queue
+	// setting) and the short ones in the day.
+	Night     bool        `json:"night"`
+	CreatedAt time.Time   `json:"created_at"`
+	DoneAt    time.Time   `json:"done_at,omitzero"`
+	Plates    []TaskPlate `json:"plates"`
 }
 
 // TaskPlate is how often one plate of a task is needed and how often it came
@@ -109,8 +112,8 @@ func (s *Store) CreateTask(ctx context.Context, t *Task) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) + 1 FROM tasks`).Scan(&t.Position); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, ts(t.CreatedAt))
+	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, night, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, t.Night, ts(t.CreatedAt))
 	if err != nil {
 		return err
 	}
@@ -126,12 +129,12 @@ func (s *Store) CreateTask(ctx context.Context, t *Task) error {
 	return tx.Commit()
 }
 
-const taskCols = `id, project_id, variant, name, sets, colors, status, position, notes, created_at, done_at, color_set`
+const taskCols = `id, project_id, variant, name, sets, colors, status, position, notes, created_at, done_at, color_set, night`
 
 func scanTask(r scanner) (Task, error) {
 	var t Task
 	var created, done, set string
-	err := r.Scan(&t.ID, &t.ProjectID, &t.Variant, &t.Name, &t.Sets, &t.Colors, &t.Status, &t.Position, &t.Notes, &created, &done, &set)
+	err := r.Scan(&t.ID, &t.ProjectID, &t.Variant, &t.Name, &t.Sets, &t.Colors, &t.Status, &t.Position, &t.Notes, &created, &done, &set, &t.Night)
 	t.CreatedAt, t.DoneAt = parseTS(created), parseTS(done)
 	if set != "" {
 		_ = json.Unmarshal([]byte(set), &t.ColorSet)
@@ -208,11 +211,11 @@ func (s *Store) GetTask(ctx context.Context, id int64) (*Task, error) {
 	return &t, rows.Err()
 }
 
-// UpdateTask saves the name, notes, colour rule and state (active or paused;
-// done is set by the plates).
+// UpdateTask saves the name, notes, colour rule, night flag and state (active
+// or paused; done is set by the plates).
 func (s *Store) UpdateTask(ctx context.Context, t *Task) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET name = ?, notes = ?, colors = ?, status = ? WHERE id = ?`,
-		t.Name, t.Notes, t.Colors, t.Status, t.ID)
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET name = ?, notes = ?, colors = ?, status = ?, night = ? WHERE id = ?`,
+		t.Name, t.Notes, t.Colors, t.Status, t.Night, t.ID)
 	if err != nil {
 		return err
 	}

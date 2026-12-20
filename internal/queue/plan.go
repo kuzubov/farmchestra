@@ -121,8 +121,10 @@ func busyState(s printer.State) bool {
 	return false
 }
 
-// makePlan splits the plates left (plate -> copies) over the printers.
-func makePlan(ps []planPrinter, left map[int]int, now time.Time) *Plan {
+// makePlan splits the plates left (plate -> copies) over the printers. With
+// night set (a task marked "night") each printer's plates are ordered so that
+// the long ones start in the night window, else longest first.
+func makePlan(ps []planPrinter, left map[int]int, now time.Time, night func(time.Time) bool) *Plan {
 	if len(ps) == 0 {
 		return nil
 	}
@@ -197,6 +199,9 @@ func makePlan(ps []planPrinter, left map[int]int, now time.Time) *Plan {
 			}
 		}
 		sort.SliceStable(mine, func(x, y int) bool { return d[mine[x]][k] > d[mine[y]][k] })
+		if night != nil {
+			mine = nightOrder(mine, func(i int) float64 { return d[i][k] }, p.free, now, night)
+		}
 		at := p.free
 		for _, i := range mine {
 			pp.Plates = append(pp.Plates, PlanPlate{Plate: items[i],
@@ -388,7 +393,7 @@ func endIfStarted(times map[int]float64, plate int, factor float64, now time.Tim
 // planned in queue order: after holds when the plans of the tasks before
 // keep each printer busy, and this task's plan is added to it.
 func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[string]store.PrinterPace,
-	after map[string]time.Time, now time.Time) {
+	after map[string]time.Time, now time.Time, nw NightWindow) {
 	pending := map[string]int{}
 	q.mu.Lock()
 	for _, p := range q.pending {
@@ -415,7 +420,11 @@ func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[stri
 	if s.view.Status != store.TaskActive {
 		return
 	}
-	plan := makePlan(ps, s.left, now)
+	var night func(time.Time) bool
+	if s.view.Night {
+		night = nw.In
+	}
+	plan := makePlan(ps, s.left, now, night)
 	if plan == nil {
 		return
 	}

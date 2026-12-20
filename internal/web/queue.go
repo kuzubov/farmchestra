@@ -31,6 +31,34 @@ func (s *Server) queueRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/queue/prepared/{id}/picture", s.handlePreparedPicture)
 	mux.HandleFunc("POST /api/queue/prepared/{id}/start", s.handlePreparedStart)
 	mux.HandleFunc("POST /api/queue/prepared/{id}/cancel", s.handlePreparedCancel)
+	mux.HandleFunc("GET /api/queue/night", s.handleNightGet)
+	mux.HandleFunc("PUT /api/queue/night", s.handleNightSet)
+}
+
+// handleNightGet gives the night window ({from, to}, "HH:MM" local time).
+func (s *Server) handleNightGet(w http.ResponseWriter, r *http.Request) {
+	if !s.queueReady(w) {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.queue.Night(r.Context()))
+}
+
+// handleNightSet saves the night window: tasks marked "night" start their
+// long plates in it.
+func (s *Server) handleNightSet(w http.ResponseWriter, r *http.Request) {
+	if !s.queueReady(w) {
+		return
+	}
+	var in queue.NightWindow
+	if json.NewDecoder(r.Body).Decode(&in) != nil {
+		writeError(w, http.StatusBadRequest, "need {from, to}")
+		return
+	}
+	if err := s.queue.SetNight(r.Context(), in); err != nil {
+		queueError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, in)
 }
 
 func (s *Server) queueReady(w http.ResponseWriter) bool {

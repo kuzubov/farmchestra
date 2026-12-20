@@ -4,6 +4,17 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Long plates at night: a task can be marked "Long plates at night" (off by default; also `queue.night` in the
+  intake API). The queue then proposes to each printer the longest plate left when it would start in the night
+  window and the shortest one in the day. The window is set in Settings > Print queue (default 18:00-07:00).
+- Nozzles page (Manager > Nozzles): the nozzles on all printers with their work and what is left to the limit,
+  the ones taken off, and how long nozzles of each kind lasted.
+- Plates and nozzles can name the purchase line they came from ("From purchase"): the day bought and the price
+  per piece show on the plates and nozzles pages, and the purchase shows how many of the line are recorded.
+- Wall monitor: an error hidden with "Hide" on the operator page is no longer shown on the monitor either.
+- Work-by-hour report: a printer that the farm server never saw again after a restart is marked offline from
+  the start (2 minutes after it); it was painted online until the next time it came back.
+
 - New logo: program, shortcut, installer, tray and web page icons are drawn from one picture
   (`internal/logo/farmchestra.svg`, `go run ./build/icons` writes the icon files). The tray shows the
   server state as a coloured dot on the logo.

@@ -49,7 +49,7 @@ the models of the printers on the farm (online or not).
   "notes": "",
   "tags": ["plates"],
   "params": {"size": 220, "depth": 25},
-  "queue": {"sets": 1, "colors": "file", "name": "", "notes": ""}
+  "queue": {"sets": 1, "colors": "file", "name": "", "notes": "", "night": false}
 }
 ```
 
@@ -66,7 +66,7 @@ the models of the printers on the farm (online or not).
 | `notes` | string | product notes, used only when the product is created |
 | `tags` | string[] | added to the product's tags |
 | `params` | any JSON | settings the variant was made with; stored as `generator_params.json` in the variant (`{"source", "sent_at", "params"}`), replaced by the next send that has params |
-| `queue` | object or null | add a print task for the variant: `sets` (1-10000, default 1) = how many times every plate is printed; `colors` `"file"` (default, colours of the 3MF), `"manual"` (a person maps colours to loaded filament at start) `"same"` (as `"manual"`, then the colours of the first start are required for every other plate of the task) or `"one"` (every colour of the 3MF prints from one spool of the material, any colour; the farm slices the plate in one colour); `name`, `notes` of the task |
+| `queue` | object or null | add a print task for the variant: `sets` (1-10000, default 1) = how many times every plate is printed; `colors` `"file"` (default, colours of the 3MF), `"manual"` (a person maps colours to loaded filament at start) `"same"` (as `"manual"`, then the colours of the first start are required for every other plate of the task) or `"one"` (every colour of the 3MF prints from one spool of the material, any colour; the farm slices the plate in one colour); `name`, `notes` of the task; `night` true: the queue proposes the task's long plates to start in the farm's night window (setting) and the short ones in the day |
 
 Unknown meta fields are refused (`bad_request`), so typos are caught.
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -61,6 +62,9 @@ type Overview struct {
 	Done  []store.SpoolAsk `json:"done"` // questions closed lately
 	// Pending are slot settings waiting for their printer to finish its print.
 	Pending []PendingSlot `json:"pending"`
+	// Hidden are the error codes the operator hid, per printer: the wall
+	// monitor leaves them off the printer cards too.
+	Hidden map[string][]string `json:"hidden"`
 }
 
 // Overview builds the tasks from the printers' state and the open questions.
@@ -69,7 +73,7 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Overview{Tasks: []Task{}, Done: []store.SpoolAsk{}}
+	out := &Overview{Tasks: []Task{}, Done: []store.SpoolAsk{}, Hidden: map[string][]string{}}
 	open := map[string][]store.SpoolAsk{}
 	for _, a := range recent {
 		if a.ClosedAt.IsZero() {
@@ -122,8 +126,13 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 			out.Tasks = append(out.Tasks, Task{ID: fmt.Sprintf("bed:%s:%d", st.ID, st.BedJob.JobID), Kind: KindBed,
 				Level: level, PrinterID: st.ID, Since: st.BedJob.Since, Bed: st.BedJob, Reason: st.BedJob.PrinterReason})
 		}
+		hidden := s.hiddenCodes(st)
+		for c := range hidden {
+			out.Hidden[st.ID] = append(out.Hidden[st.ID], c)
+		}
+		sort.Strings(out.Hidden[st.ID])
 		if st.State != printer.StatePaused {
-			if r, code := errorReason(st, s.hiddenCodes(st)); r != "" {
+			if r, code := errorReason(st, hidden); r != "" {
 				out.Tasks = append(out.Tasks, Task{ID: "error:" + st.ID, Kind: KindError, Level: LevelWarning,
 					PrinterID: st.ID, Since: at, Reason: r, Code: code})
 			}

@@ -1,11 +1,12 @@
 <script lang="ts">
   // The owner's side of the farm: reports on the work done, what was bought,
-  // the filament left on the shelf, the build plates one by one.
+  // the filament left on the shelf, the build plates one by one, the nozzles.
   import type { ManagerTab } from '../lib/router.svelte';
   import Reports from '../components/manage/ReportsPage.svelte';
   import Purchases from '../components/manage/Purchases.svelte';
   import FilamentStock from '../components/manage/FilamentStock.svelte';
   import BuildPlates from '../components/manage/BuildPlates.svelte';
+  import Nozzles from '../components/manage/Nozzles.svelte';
 
   let { tab, report }: { tab: ManagerTab; report?: string } = $props();
 
@@ -14,6 +15,7 @@
     { id: 'purchases', label: 'Purchases' },
     { id: 'stock', label: 'Filament stock' },
     { id: 'plates', label: 'Build plates' },
+    { id: 'nozzles', label: 'Nozzles' },
   ];
 </script>
 
@@ -29,6 +31,8 @@
   <FilamentStock />
 {:else if tab === 'plates'}
   <BuildPlates />
+{:else if tab === 'nozzles'}
+  <Nozzles />
 {:else}
   <Reports {report} />
 {/if}

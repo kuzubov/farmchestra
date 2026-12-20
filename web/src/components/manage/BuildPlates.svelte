@@ -16,6 +16,8 @@
   import { live } from '../../lib/live.svelte';
   import { loadPlateUnits } from '../../lib/plateUnits.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import { loadPurchaseLines, money, type PurchaseLine } from '../../lib/purchaseLines';
+  import PurchasePick from '../PurchasePick.svelte';
   import type { PlateSideUse, PlateType, PlateTypeLife, PlateUnitView } from '../../lib/types';
 
   let units = $state<PlateUnitView[]>([]);
@@ -23,7 +25,17 @@
   let types = $state<PlateType[]>([]);
   let loaded = $state(false);
 
-  type Form = { id: number; type: string; name: string; sides: number; home_printer: string; mark: string; note: string };
+  type Form = {
+    id: number;
+    type: string;
+    name: string;
+    sides: number;
+    home_printer: string;
+    mark: string;
+    note: string;
+    purchase_item_id: number;
+  };
+  let bought = $state<Record<number, PurchaseLine>>({});
   let form = $state<Form | null>(null);
   let saving = $state(false);
   let retiring = $state<number | null>(null);
@@ -38,6 +50,7 @@
       units = r.units;
       life = r.life;
       loaded = true;
+      bought = Object.fromEntries((await loadPurchaseLines('plate')).map((l) => [l.id, l]));
     } catch (err) {
       toast('error', (err as Error).message, 7000);
     }
@@ -82,7 +95,16 @@
   }
 
   function startAdd() {
-    form = { id: 0, type: types.find((t) => t.common)?.id ?? '', name: '', sides: 2, home_printer: '', mark: '', note: '' };
+    form = {
+      id: 0,
+      type: types.find((t) => t.common)?.id ?? '',
+      name: '',
+      sides: 2,
+      home_printer: '',
+      mark: '',
+      note: '',
+      purchase_item_id: 0,
+    };
   }
 
   function startEdit(u: PlateUnitView) {
@@ -94,6 +116,7 @@
       home_printer: u.home_printer ?? '',
       mark: u.mark ?? '',
       note: u.note ?? '',
+      purchase_item_id: u.purchase_item_id ?? 0,
     };
   }
 
@@ -179,6 +202,7 @@
     <label title="A code on the plate a camera can read (not used yet)">
       Mark <input class="mono" bind:value={form.mark} maxlength="32" placeholder="none" />
     </label>
+    <PurchasePick kind="plate" bind:value={form.purchase_item_id} />
     <label class="wide">Note <input bind:value={form.note} maxlength="200" /></label>
     <button class="primary" type="submit" disabled={saving}>{form.id ? 'Save' : 'Add'}</button>
     <button type="button" onclick={() => (form = null)}>Cancel</button>
@@ -213,6 +237,9 @@
             <td>
               <b>{u.name}</b> <span class="dim">{u.type_name}</span>
               {#if u.note}<div class="dim small">{u.note}</div>{/if}
+              {#if u.purchase_item_id && bought[u.purchase_item_id]}{@const l = bought[u.purchase_item_id]}<div class="dim small">
+                  bought {l.bought_on}{l.unit_price ? ', ' + money(l.unit_price, l.currency) : ''}
+                </div>{/if}
             </td>
             <td>{label(u.home_printer) || 'any'}</td>
             <td>

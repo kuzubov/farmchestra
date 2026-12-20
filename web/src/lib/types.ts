@@ -88,6 +88,7 @@ export interface Nozzle {
   used_g: number;
   used_m: number;
   used_m_approx?: boolean;
+  purchase_item_id?: number; // the purchase line it came from
 }
 
 export interface Status {
@@ -171,6 +172,7 @@ export interface PlateUnit {
   retired_at?: string;
   retire_reason?: string;
   note?: string;
+  purchase_item_id?: number; // the purchase line it came from
 }
 
 /** What one side of a plate (side 0 = not known), or the whole plate, printed. */

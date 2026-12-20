@@ -144,3 +144,43 @@ func TestOfflineSince(t *testing.T) {
 		t.Fatalf("disconnect not stamped: %v", s.OfflineSince)
 	}
 }
+
+// A printer recorded online when the server stopped without recording it
+// going off, and off since the start, is marked off from the start; one that
+// came back is left alone.
+func TestMarkUnseen(t *testing.T) {
+	h := New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	h.UseConnectivity(map[string]store.Connectivity{"off": {Online: true}, "back": {Online: true}, "was_off": {Online: false}})
+	for _, id := range []string{"off", "back", "was_off"} {
+		h.Register(printer.Config{ID: id})
+		h.UpdateStatus(printer.Status{ID: id})
+	}
+	h.UpdateStatus(printer.Status{ID: "back", Online: true})
+	sub, cancel := h.Subscribe()
+	defer cancel()
+	started := time.Date(2026, 12, 20, 7, 0, 0, 0, time.UTC)
+	h.MarkUnseen(started)
+	var got []printer.Event
+	for len(sub) > 0 {
+		if m := <-sub; m.Type == "event" {
+			got = append(got, *m.Event)
+		}
+	}
+	if len(got) != 1 || got[0].PrinterID != "off" || got[0].Kind != "offline" || !got[0].Time.Equal(started) {
+		t.Fatalf("events %+v", got)
+	}
+	if s, _ := h.Get("off"); !s.OfflineSince.IsZero() && !s.OfflineSince.Equal(started) {
+		t.Errorf("offline since %v", s.OfflineSince)
+	}
+	// Coming online later records it again.
+	h.UpdateStatus(printer.Status{ID: "off", Online: true})
+	if m := <-sub; m.Type != "event" || m.Event.Kind != "online" {
+		t.Errorf("after coming back: %+v", m)
+	}
+	h.MarkUnseen(started) // nothing more
+	for len(sub) > 0 {
+		if m := <-sub; m.Type == "event" {
+			t.Errorf("repeated: %+v", m.Event)
+		}
+	}
+}

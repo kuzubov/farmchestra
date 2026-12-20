@@ -508,6 +508,12 @@ func (h *Hub) UpdateStatus(s printer.Status) {
 	h.status[s.ID] = s
 	h.mu.Unlock()
 
+	h.emit(events)
+	h.broadcast(Message{Type: "status", Printer: &s})
+}
+
+// emit stores, logs and sends events (without h.mu).
+func (h *Hub) emit(events []printer.Event) {
 	for _, ev := range events {
 		ev := ev
 		if h.store != nil {
@@ -522,7 +528,33 @@ func (h *Hub) UpdateStatus(s printer.Status) {
 		h.log.Info("event", "printer", ev.PrinterID, "kind", ev.Kind, "msg", ev.Message)
 		h.broadcast(Message{Type: "event", Event: &ev})
 	}
-	h.broadcast(Message{Type: "status", Printer: &s})
+}
+
+// MarkUnseen records "offline" at since (the farm server's start) for every
+// printer whose last recorded event says online but which has not come online
+// since: the server stopped without recording it (computer switched off, a
+// crash) and the printer was off when it started again. Without it the
+// printer would count as on and idle in the reports.
+func (h *Hub) MarkUnseen(since time.Time) {
+	h.mu.Lock()
+	var events []printer.Event
+	for id, on := range h.connected {
+		if !on {
+			continue
+		}
+		if _, ok := h.meta[id]; !ok {
+			continue // removed printer
+		}
+		if st, ok := h.status[id]; ok && st.Online {
+			continue
+		}
+		h.connected[id] = false
+		h.offSince[id] = since
+		events = append(events, printer.Event{PrinterID: id, Time: since, Kind: "offline",
+			Message: "printer not seen since the farm server started"})
+	}
+	h.mu.Unlock()
+	h.emit(events)
 }
 
 func (h *Hub) broadcast(m Message) {

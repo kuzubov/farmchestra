@@ -85,7 +85,7 @@ func TestMakePlan(t *testing.T) {
 		{id: "a2l", factor: 0.96, free: 94 * 60, times: times(7692, 6127, 6868, 6716, 5807, 4112, 6164, 6427, 3780, 6653, 6044, 6947, 6177, 3360, 3264)},
 	}
 	left := map[int]int{9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1, 16: 0}
-	p := makePlan(ps, left, now)
+	p := makePlan(ps, left, now, nil)
 	if p == nil || !p.Exact || len(p.Printers) != 4 {
 		t.Fatalf("plan = %+v", p)
 	}
@@ -109,7 +109,7 @@ func TestMakePlan(t *testing.T) {
 	}
 	// A plate with no time anywhere is left out and named.
 	left[20] = 1
-	if p := makePlan(ps, left, now); len(p.Unknown) != 1 || p.Unknown[0] != 20 {
+	if p := makePlan(ps, left, now, nil); len(p.Unknown) != 1 || p.Unknown[0] != 20 {
 		t.Errorf("unknown = %v", p.Unknown)
 	}
 }

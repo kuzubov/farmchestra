@@ -18,6 +18,7 @@
   import IntakeSettings from '../components/IntakeSettings.svelte';
   import SlicerSettings from '../components/SlicerSettings.svelte';
   import ScreenPictureSettings from '../components/ScreenPictureSettings.svelte';
+  import NightSettings from '../components/NightSettings.svelte';
   import PrinterGroups from '../components/PrinterGroups.svelte';
   import NetworkScan from '../components/NetworkScan.svelte';
   import About from '../components/About.svelte';
@@ -37,6 +38,7 @@
       label: 'Printing',
       items: [
         { id: 'slicers', label: 'Slicers and presets', hint: 'Presets per printer model, screen picture' },
+        { id: 'queue', label: 'Print queue', hint: 'Night window for long plates' },
         { id: 'intake', label: 'Sending from programs', hint: 'Generators, knowledge pack' },
         { id: 'cameras', label: 'Cameras', hint: 'Live view quality' },
         { id: 'errors', label: 'Error code catalog', hint: 'Bambu error texts' },
@@ -180,6 +182,8 @@
     {:else if current === 'slicers'}
       <SlicerSettings />
       <ScreenPictureSettings />
+    {:else if current === 'queue'}
+      <NightSettings />
     {:else if current === 'intake'}
       <IntakeSettings />
     {:else if current === 'cameras'}
