@@ -112,7 +112,9 @@ type Meta struct {
 // MetaVersion grows when Read learns more, so stored records are read again.
 // 2: nozzles, plate temperatures, plate of G-code files.
 // 3: bed, build height and where the objects stand on every plate.
-const MetaVersion = 4
+// 4: wipe tower.
+// 5: rib tower from the Bambu Studio 2.09 key prime_tower_rib_wall.
+const MetaVersion = 5
 
 // plateTemps collects "<plate>_plate_temp" settings (not the first layer ones).
 func plateTemps(keys map[string][]string) map[string][]int {
@@ -438,7 +440,7 @@ func readProjectSettings(m *Meta, b []byte) {
 		t := &Tower{X: floats(list("wipe_tower_x")), Y: floats(list("wipe_tower_y"))}
 		t.Width, _ = strconv.ParseFloat(str("prime_tower_width"), 64)
 		t.Brim, _ = strconv.ParseFloat(str("prime_tower_brim_width"), 64)
-		t.Rib = str("wipe_tower_wall_type") == "rib"
+		t.Rib = ribTower(str("prime_tower_rib_wall"), str("wipe_tower_wall_type"))
 		switch str("brim_type") {
 		case "", "no_brim", "inner_only":
 		default:
@@ -880,4 +882,18 @@ func parseDuration(s string) int {
 		}
 	}
 	return total
+}
+
+// ribTower tells a rib wall prime tower from the project settings: Bambu
+// Studio 2.09 writes prime_tower_rib_wall "1"/"0" (and no wall type), 2.08
+// and OrcaSlicer write wipe_tower_wall_type "rib". The 2.09 key decides when
+// it is there: that is what Bambu Studio reads.
+func ribTower(ribWall, wallType string) bool {
+	switch ribWall {
+	case "1", "true":
+		return true
+	case "0", "false":
+		return false
+	}
+	return wallType == "rib"
 }

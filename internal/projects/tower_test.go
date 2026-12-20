@@ -67,3 +67,32 @@ func TestConvexHull(t *testing.T) {
 		t.Errorf("gap %v", g)
 	}
 }
+
+// Bambu Studio 2.09 writes prime_tower_rib_wall and no wipe_tower_wall_type
+// (the generator's MagicSchool stamps, 2026-12-20, were taken for a plain
+// 60 mm tower).
+func TestRibTowerKeys(t *testing.T) {
+	cases := []struct {
+		ribWall, wallType string
+		want              bool
+	}{
+		{"1", "", true},
+		{"0", "", false},
+		{"", "rib", true},
+		{"", "rectangle", false},
+		{"", "", false},
+		{"1", "rib", true},
+		{"0", "rib", false},
+	}
+	for _, c := range cases {
+		if got := ribTower(c.ribWall, c.wallType); got != c.want {
+			t.Errorf("rib wall %q, wall type %q: %v, want %v", c.ribWall, c.wallType, got, c.want)
+		}
+	}
+	var m Meta
+	readProjectSettings(&m, []byte(`{"enable_prime_tower": "1", "prime_tower_rib_wall": "1", "prime_tower_width": "60",
+		"wipe_tower_x": ["243.274"], "wipe_tower_y": ["60.776"]}`))
+	if m.Tower == nil || !m.Tower.Rib {
+		t.Fatalf("2.09 project: tower %+v, want a rib tower", m.Tower)
+	}
+}

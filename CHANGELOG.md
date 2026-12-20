@@ -17,6 +17,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   of every layer are compared. Where they differ, the OrcaSlicer print file is used and the project page says
   so. Bambu Studio 02.09 for single-nozzle printers (H2S, A2L) prints the layers of a part of another filament
   that reaches the top of an object with the object's own filament, all but the top layer.
+- Wipe tower check: a rib tower saved by Bambu Studio 2.09 (`prime_tower_rib_wall`, no
+  `wipe_tower_wall_type`) is now seen as a rib tower; it was taken for a plain tower of the full width.
 - Prints that end while the farm server is off are closed as finished at their slicer time; the work-by-hour
   report no longer paints an open print over hours the printer was off.
 
