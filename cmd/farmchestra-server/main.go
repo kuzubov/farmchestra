@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/pprof"
 	"sort"
 	"strconv"
 	"sync"
@@ -521,11 +522,51 @@ func run(cfgPath string, log *slog.Logger, out *logWriter) (string, power.Action
 	for _, es := range extra {
 		_ = es.Shutdown(sctx)
 	}
-	fl.Wait()
-	<-upDone
+	waitStopped(log, layout.Logs, shutdownWait, func() {
+		fl.Wait()
+		<-upDone
+	})
 	moveMu.Lock()
 	defer moveMu.Unlock()
 	return moveTo, after, nil
+}
+
+// shutdownWait is how long the stop waits for the printer drivers and the
+// other background work to end. With the 5 s for the web server it stays
+// under the 30 s of silence after which the tray kills the server (and no
+// stacks would be written).
+const shutdownWait = 20 * time.Second
+
+// waitStopped runs wait (the end of the background work) for at most limit.
+// Work that is still running then is written to a file in the logs folder
+// (the stacks of all goroutines, to find what did not stop) and the stop goes
+// on: a server that does not stop cannot be restarted by the tray or the
+// installer either.
+func waitStopped(log *slog.Logger, logsDir string, limit time.Duration, wait func()) bool {
+	done := make(chan struct{})
+	go func() {
+		wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(limit):
+	}
+	file := filepath.Join(logsDir, "stop-stuck-"+time.Now().Format("20060102-150405")+".txt")
+	f, err := os.Create(file)
+	if err == nil {
+		err = pprof.Lookup("goroutine").WriteTo(f, 2)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		log.Error("stop: background work did not end, stacks not written", "after", limit, "err", err)
+	} else {
+		log.Error("stop: background work did not end, stopping anyway", "after", limit, "stacks", file)
+	}
+	return false
 }
 
 // portOf is the port of a listen address (80 when it has none).
