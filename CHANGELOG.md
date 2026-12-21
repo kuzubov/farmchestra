@@ -8,6 +8,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   "manual" or a close colour), the spool's colour goes into the project and Bambu Studio's flushing volumes for it
   are worked out again (its measured tables and formula). Before, a white filament printed black and a black one
   printed white kept the short white-to-black flush before the white, and the white came out grey.
+- A project switched to another Bambu Lab printer model (an H2S project on the A2L or H2D) gets its flushing volumes
+  worked out for the nozzle of that model instead of keeping the old model's; switched slicings are made again once.
 - Service by usage: the owner names service jobs per printer (every N print hours, kg of filament or days, whichever
   comes first; deadlines are soft). Manager > Service lists jobs and parts with limits on every printer, the most due
   first; the manager ticks what to do and gives it to the operator for a day (the whole farm on one day, or one

@@ -415,6 +415,11 @@ func (m *Manager) presetStamp() time.Time {
 	return m.presets.Stamp()
 }
 
+// bambuSwitchChanged is when switching a project for Bambu Studio last
+// changed (flushing volumes worked out for the new model): switched slicings
+// made before are made again.
+var bambuSwitchChanged = time.Date(2026, 12, 21, 13, 0, 0, 0, time.UTC)
+
 // stateFor returns the state of one slicing of a project (model "" = as it
 // is, else switched as sw says) and queues it when needed.
 func (m *Manager) stateFor(p *store.Project, f store.ProjectFile, model string, sw *Switch) *SliceState {
@@ -425,6 +430,9 @@ func (m *Manager) stateFor(p *store.Project, f store.ProjectFile, model string, 
 	kind, stamp := m.SlicerFor(meta.App, meta.PrinterModel), time.Time{}
 	if model != "" {
 		kind, stamp = m.switchSlicer(model), m.presetStamp()
+		if kind == "bambu" && stamp.Before(bambuSwitchChanged) {
+			stamp = bambuSwitchChanged
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -639,10 +647,10 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	if ch.Switch != nil {
 		use, to = m.switchSlicer(ch.Switch.Model), ch.Switch.Model
 	}
-	// Flushing volumes for spools of other colours: Bambu Studio's flush data,
-	// for a project Bambu Studio slices.
+	// Flushing volumes for spools of other colours and for a project switched
+	// to another model: Bambu Studio's flush data, for a project Bambu Studio slices.
 	ch.FlushDir = ""
-	if use == "bambu" && len(ch.Colours) > 0 && m.slicing.paths.BambuStudio != "" {
+	if use == "bambu" && (len(ch.Colours) > 0 || ch.Switch != nil) && m.slicing.paths.BambuStudio != "" {
 		ch.FlushDir = filepath.Join(filepath.Dir(m.slicing.paths.BambuStudio), "resources", "flush")
 	}
 	// A print reuses what the background slicing found on the colours of this

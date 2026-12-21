@@ -172,7 +172,9 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   nozzle volume, at most 900 mm3). The command-line slicer takes the project's matrix as it is, so a
   white filament printed black and a black one printed white would otherwise get the short
   white-to-black flush before the white. Volumes between filaments that keep their colour stay as the
-  project has them. Otherwise nothing is adapted
+  project has them, except in a project switched to another Bambu Lab model (H2S project on the A2L or
+  H2D): there every volume is worked out again for the nozzle of the new model, as the old model's
+  matrix does not fit it. Otherwise nothing is adapted
   except the slot: Bambu gets the AMS mapping with the print command, for Creality the tool numbers in
   the G-code are pointed at the CFS slots (T0 -> T3), so spools are never moved. The picture the
   printer shows on its screen is drawn by the farm from the sliced G-code, in the colours of the spools

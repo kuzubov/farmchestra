@@ -474,8 +474,12 @@ func jsonList(key string, l []string) []byte {
 // A colour within Bambu Studio's "same colour" distance of the project's is
 // left as it is, and so is everything when the settings cannot tell how to
 // work the volumes out. changed lists the filaments given a new colour.
-func recolour(settings []byte, colours map[int]string, dir string) (out []byte, changed []int, err error) {
-	if len(colours) == 0 || dir == "" {
+//
+// all works every volume out again, also between filaments that keep their
+// colour: for a project switched to another printer model, whose matrix was
+// made for the nozzle of the old one (an H2S project on an A2L).
+func recolour(settings []byte, colours map[int]string, dir string, all bool) (out []byte, changed []int, err error) {
+	if (len(colours) == 0 && !all) || dir == "" {
 		return settings, nil, nil
 	}
 	var c map[string]any
@@ -508,7 +512,7 @@ func recolour(settings []byte, colours map[int]string, dir string) (out []byte, 
 		now[slot-1] = c
 		changed = append(changed, slot)
 	}
-	if len(changed) == 0 {
+	if len(changed) == 0 && (!all || n < 2) {
 		return settings, nil, nil
 	}
 	data := loadFlushData(dir)
@@ -527,7 +531,7 @@ func recolour(settings []byte, colours map[int]string, dir string) (out []byte, 
 		}
 		for i := range n {
 			for j := range n {
-				if i == j || (!isChanged[i] && !isChanged[j]) {
+				if i == j || (!all && !isChanged[i] && !isChanged[j]) {
 					continue
 				}
 				fromID, _ := listAt(ids, i)

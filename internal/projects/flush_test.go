@@ -65,7 +65,7 @@ func listOf(t *testing.T, b []byte, key string) []string {
 func TestRecolourSwappedColours(t *testing.T) {
 	dir := writeFlushData(t)
 	in := h2sSettings([]string{"#FFFFFF", "#161616"}, []string{"0", "90", "900", "0"})
-	out, changed, err := recolour(in, map[int]string{1: "000000", 2: "FFFFFFFF"}, dir)
+	out, changed, err := recolour(in, map[int]string{1: "000000", 2: "FFFFFFFF"}, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +85,11 @@ func TestRecolourSwappedColours(t *testing.T) {
 func TestRecolourSameColours(t *testing.T) {
 	dir := writeFlushData(t)
 	in := h2sSettings([]string{"#FFFFFF", "#000000"}, []string{"0", "77", "888", "0"})
-	out, changed, err := recolour(in, map[int]string{1: "FEFEFE", 2: "010101"}, dir)
+	out, changed, err := recolour(in, map[int]string{1: "FEFEFE", 2: "010101"}, dir, false)
 	if err != nil || len(changed) != 0 || string(out) != string(in) {
 		t.Fatalf("changed = %v, err = %v", changed, err)
 	}
-	out, changed, err = recolour(in, map[int]string{1: "000000"}, filepath.Join(dir, "missing"))
+	out, changed, err = recolour(in, map[int]string{1: "000000"}, filepath.Join(dir, "missing"), false)
 	if err != nil || len(changed) != 0 || string(out) != string(in) {
 		t.Fatalf("no data: changed = %v, err = %v", changed, err)
 	}
@@ -108,7 +108,7 @@ func TestRecolourOneFilament(t *testing.T) {
 	c["filament_extruder_variant"] = []string{"Direct Drive Standard", "Direct Drive Standard", "Direct Drive Standard"}
 	c["flush_volumes_matrix"] = []string{"0", "11", "12", "21", "0", "23", "31", "32", "0"}
 	in, _ := json.Marshal(c)
-	out, changed, err := recolour(in, map[int]string{2: "#FFFFFF"}, dir)
+	out, changed, err := recolour(in, map[int]string{2: "#FFFFFF"}, dir, false)
 	if err != nil || !reflect.DeepEqual(changed, []int{2}) {
 		t.Fatalf("changed = %v, err = %v", changed, err)
 	}
@@ -186,5 +186,35 @@ func TestNozzleFlushTwoNozzles(t *testing.T) {
 	set, mins, ok = nozzleFlush(c, 1, 1)
 	if !ok || set != 2 || !reflect.DeepEqual(mins, []int{123}) {
 		t.Fatalf("nozzle 2: %d %v %v", set, mins, ok)
+	}
+}
+
+// A project switched from the H2S to the A2L: every volume is worked out
+// again for the A2L's nozzle, also when the spools have the project's colours.
+func TestRecolourSwitched(t *testing.T) {
+	dir := writeFlushData(t)
+	c := map[string]any{}
+	_ = json.Unmarshal(h2sSettings([]string{"#FFFFFF", "#000000"}, []string{"0", "90", "900", "0"}), &c)
+	c["printer_extruder_id"] = []string{"1"}
+	c["printer_extruder_variant"] = []string{"Direct Drive Standard"}
+	c["nozzle_volume"] = []string{"92"}
+	c["nozzle_flush_dataset"] = []string{"0"}
+	c["long_retractions_when_cut"] = []string{"0"}
+	c["retraction_distances_when_cut"] = []string{"18"}
+	c["filament_self_index"] = []string{"1", "2"}
+	c["filament_extruder_variant"] = []string{"Direct Drive Standard", "Direct Drive Standard"}
+	c["filament_long_retractions_when_cut"] = []string{"1", "1"}
+	in, _ := json.Marshal(c)
+	out, changed, err := recolour(in, nil, dir, true)
+	if err != nil || len(changed) != 0 {
+		t.Fatalf("changed = %v, err = %v", changed, err)
+	}
+	// No standard table here: the formula (80 and 560) plus the nozzle's 92
+	// less 18 mm of long retraction (43 mm3).
+	if got := listOf(t, out, "flush_volumes_matrix"); !reflect.DeepEqual(got, []string{"0", "128", "608", "0"}) {
+		t.Fatalf("matrix = %v", got)
+	}
+	if got := listOf(t, out, "filament_colour"); !reflect.DeepEqual(got, []string{"#FFFFFF", "#000000"}) {
+		t.Fatalf("colours = %v", got)
 	}
 }

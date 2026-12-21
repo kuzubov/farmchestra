@@ -85,8 +85,9 @@ type Changes struct {
 	// Colours are the colours of the spools the filaments (1-based) print
 	// from ("#RRGGBB" or "RRGGBB[AA]"): one that is not the project's colour is
 	// written into it, with its flushing volumes worked out again from
-	// Bambu Studio's flush data in FlushDir (see recolour). Nothing changes
-	// without FlushDir.
+	// Bambu Studio's flush data in FlushDir (see recolour). A project switched
+	// to another printer model gets all its flushing volumes worked out again
+	// for the new model's nozzle. Nothing changes without FlushDir.
 	Colours  map[int]string
 	FlushDir string
 }
@@ -194,7 +195,7 @@ func Prepare(in, out string, ch Changes) error {
 		bed := []byte(`"curr_bed_type": ` + strconv.Quote(ch.BedType))
 		settings = addOrReplace(settings, projBedRe, bed)
 	}
-	if settings, _, err = recolour(settings, ch.Colours, ch.FlushDir); err != nil {
+	if settings, _, err = recolour(settings, ch.Colours, ch.FlushDir, ch.Switch != nil); err != nil {
 		return err
 	}
 	merge := len(ch.Merge) > 0
