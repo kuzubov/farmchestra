@@ -36,6 +36,11 @@ the HTTP API described here (full details: `REFERENCE.md`, ready client: `farm_i
   process and filament settings inside - NOT a sliced `.gcode.3mf`, NOT a geometry-only 3MF.
 - A **one-off** product is a single order: it is kept apart from the catalog (its own tab) and the
   farm deletes it some days (setting, default 14) after its print tasks are done.
+  **Every one-off send is a new order**, even when another order has the same name (customs
+  often do): one order never takes another's place. Two ways to send into an order the farm
+  already has: the shop's order number (`order`, e.g. `"#1234"`: a send with the number of an
+  order the farm has goes to that order), or `replace` with the order's code (`"P0153"`, from
+  `res["project"]["code"]` of the first send) to put a corrected file in its place.
   A one-off order made for a catalog product (a custom set of a product, a few pieces of it) is
   linked to that product: by default the catalog product of the same name in the category sent,
   or the one named by `parent`. The product's page then counts the order with it (sets printed
@@ -46,6 +51,10 @@ the HTTP API described here (full details: `REFERENCE.md`, ready client: `farm_i
 
 | You send | The farm |
 |---|---|
+| `one_off` without `order` | always creates a new order (the name is not looked up) |
+| `one_off` with an `order` number the farm has (not deleted) | adds to that order (its variant that has a project: `exists`, see below) |
+| `one_off` with an `order` number it does not have | creates a new order with that number |
+| `replace` = a product code (`"P0153"`) | sends into that very product or order (the name sent is not looked up); a one-off code needs `one_off`, a catalog code needs it off |
 | product name it does not know in `category` | creates the product (in `category`; the category is created when missing) |
 | product name it knows in `category` (or a product of that name in no category) | adds to that product |
 | product name it knows only in another category | creates a new product in `category`: the same name in two categories is two products (a cutter and a stamp of one design) |
@@ -60,8 +69,8 @@ the HTTP API described here (full details: `REFERENCE.md`, ready client: `farm_i
 | `preview` picture | shown as the variant's picture until a person adds a real photo |
 
 Product names are compared ignoring case, spaces, `_` and `-` ("monolith", "Mono-lith" and
-"MONOLITH" are the same product). One-off products are matched only against one-off products,
-catalog products only against catalog products, and only in the category sent. Category names are
+"MONOLITH" are the same product). Catalog products are matched only against catalog products,
+and only in the category sent; one-off orders are never matched by name (see above). Category names are
 compared ignoring case.
 Variant names become folder names: keep them short ASCII (`220x25mm`, `12mm_lower`).
 
@@ -85,7 +94,8 @@ try:
 except FarmError as e:
     if e.code == "exists":
         # e.existing = [{"model": "Bambu Lab H2S", "file": "slicer/220x25mm/old.3mf"}]
-        # Ask the person "Replace the farm's project?" and on yes call send(..., replace=True).
+        # Ask the person "Replace the farm's project?" and on yes call send(..., replace=True)
+        # (for a one-off order: replace=<the order's code>, or the same order number).
         ...
     elif e.code == "unreachable":
         ...  # farm off or wrong address: the local file is still saved, say so
@@ -94,7 +104,7 @@ except FarmError as e:
 ```
 
 `res` (success) tells what happened - show a one-line summary to the person:
-`res["project"]` (`code`, `name`, `created`, `one_off`, `url`), `res["category"]`
+`res["project"]` (`code`, `name`, `created`, `one_off`, `order`, `url`), `res["category"]`
 (`name`, `created`), `res["variant"]` (`name`, `created`), `res["files"]`
 (`name`, `model`, `plates`, `replaced`, and `tower_issues` when the wipe tower is wrong, see
 below), `res["printers"]` (every farm printer model: `model`,
@@ -135,7 +145,11 @@ with their variants - use it to show what already exists or to warn before repla
 - **Use system presets (or presets based on them)** for printer, process and filaments, with a
   real `filament_type` and colour; changes made over them are kept on every printer.
 - **Do not send with `replace` by default.** `exists` is how the farm protects a working project;
-  replace only after the person confirmed it.
+  replace only after the person confirmed it. Replace is for fixing a mistake in the same
+  project. A new version of a catalog product (changed design) is a NEW product, so the farm's
+  history keeps the old and the new apart - ask the person for the new name.
+- **A one-off order is new on every send** unless it carries an `order` number the farm has or
+  `replace` with its code. Keep the code from the answer if the generator may resend a fix.
 - **Adding to the queue does not print.** It creates a task; a person starts it on a printer in
   the farm. `queue.colors`: `"file"` = print with the colours in the 3MF (default); `"manual"` =
   the person picks the loaded filament for each colour when starting (use for products where

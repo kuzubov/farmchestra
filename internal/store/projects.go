@@ -36,7 +36,10 @@ type Project struct {
 	// folder); "" = picked automatically.
 	CoverPath string `json:"cover_path"`
 	// ParentID is the catalog product a one-off order was made for, 0 = none.
-	ParentID  int64     `json:"parent_id"`
+	ParentID int64 `json:"parent_id"`
+	// OrderRef is the shop's order number of a one-off order ("" = none): a
+	// send with the same number goes to the same order.
+	OrderRef  string    `json:"order_ref"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -100,8 +103,8 @@ func (s *Store) CreateProject(ctx context.Context, p *Project, folder func(id in
 	defer tx.Rollback()
 	now := time.Now()
 	p.Tags = NormalizeTags(p.Tags)
-	res, err := tx.ExecContext(ctx, `INSERT INTO projects (name, folder, kind, category_id, archived, notes, allow, deny, parent_id, created_at, updated_at)
-		VALUES (?, '', ?, ?, 0, ?, ?, ?, ?, ?, ?)`, p.Name, p.Kind, p.CategoryID, p.Notes, jsonList(p.Allow), jsonList(p.Deny), p.ParentID, ts(now), ts(now))
+	res, err := tx.ExecContext(ctx, `INSERT INTO projects (name, folder, kind, category_id, archived, notes, allow, deny, parent_id, order_ref, created_at, updated_at)
+		VALUES (?, '', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`, p.Name, p.Kind, p.CategoryID, p.Notes, jsonList(p.Allow), jsonList(p.Deny), p.ParentID, p.OrderRef, ts(now), ts(now))
 	if err != nil {
 		return err
 	}
@@ -142,8 +145,8 @@ func (s *Store) UpdateProject(ctx context.Context, p *Project) error {
 	p.Tags = NormalizeTags(p.Tags)
 	p.UpdatedAt = time.Now()
 	res, err := tx.ExecContext(ctx, `UPDATE projects SET name = ?, folder = ?, kind = ?, category_id = ?, archived = ?, notes = ?,
-		allow = ?, deny = ?, cover = ?, parent_id = ?, updated_at = ? WHERE id = ?`, p.Name, p.Folder, p.Kind, p.CategoryID, p.Archived, p.Notes,
-		jsonList(p.Allow), jsonList(p.Deny), p.CoverPath, p.ParentID, ts(p.UpdatedAt), p.ID)
+		allow = ?, deny = ?, cover = ?, parent_id = ?, order_ref = ?, updated_at = ? WHERE id = ?`, p.Name, p.Folder, p.Kind, p.CategoryID, p.Archived, p.Notes,
+		jsonList(p.Allow), jsonList(p.Deny), p.CoverPath, p.ParentID, p.OrderRef, ts(p.UpdatedAt), p.ID)
 	if err != nil {
 		return err
 	}
@@ -182,6 +185,7 @@ type DeletedProject struct {
 	Jobs      int       `json:"jobs"`
 	Tasks     int       `json:"tasks"`
 	ParentID  int64     `json:"parent_id,omitempty"`
+	OrderRef  string    `json:"order_ref,omitempty"`
 }
 
 // DeleteProject removes a project with its file records, tags and queue tasks.
@@ -207,8 +211,8 @@ func (s *Store) DeleteProject(ctx context.Context, id int64, how string) error {
 	}
 	if jobs > 0 && how != deletedNotKept {
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO deleted_projects
-			(project_id, code, name, kind, category, created_at, deleted_at, how, jobs, tasks, parent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, p.Code, p.Name, p.Kind, category, ts(p.CreatedAt), ts(time.Now()), how, jobs, tasks, p.ParentID); err != nil {
+			(project_id, code, name, kind, category, created_at, deleted_at, how, jobs, tasks, parent_id, order_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, p.Code, p.Name, p.Kind, category, ts(p.CreatedAt), ts(time.Now()), how, jobs, tasks, p.ParentID, p.OrderRef); err != nil {
 			return err
 		}
 	}
@@ -239,7 +243,7 @@ func (s *Store) DeletedOrders(ctx context.Context, parentID int64) ([]DeletedPro
 }
 
 func (s *Store) deletedProjects(ctx context.Context, where string, args ...any) ([]DeletedProject, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT project_id, code, name, kind, category, created_at, deleted_at, how, jobs, tasks, parent_id
+	rows, err := s.db.QueryContext(ctx, `SELECT project_id, code, name, kind, category, created_at, deleted_at, how, jobs, tasks, parent_id, order_ref
 		FROM deleted_projects `+where+` ORDER BY deleted_at DESC`, args...)
 	if err != nil {
 		return nil, err
@@ -249,7 +253,7 @@ func (s *Store) deletedProjects(ctx context.Context, where string, args ...any) 
 	for rows.Next() {
 		var d DeletedProject
 		var created, deleted string
-		if err := rows.Scan(&d.ProjectID, &d.Code, &d.Name, &d.Kind, &d.Category, &created, &deleted, &d.How, &d.Jobs, &d.Tasks, &d.ParentID); err != nil {
+		if err := rows.Scan(&d.ProjectID, &d.Code, &d.Name, &d.Kind, &d.Category, &created, &deleted, &d.How, &d.Jobs, &d.Tasks, &d.ParentID, &d.OrderRef); err != nil {
 			return nil, err
 		}
 		d.CreatedAt, d.DeletedAt = parseTS(created), parseTS(deleted)
@@ -258,12 +262,12 @@ func (s *Store) deletedProjects(ctx context.Context, where string, args ...any) 
 	return out, rows.Err()
 }
 
-const projectCols = `id, name, folder, kind, category_id, archived, notes, allow, deny, run, cover, parent_id, created_at, updated_at`
+const projectCols = `id, name, folder, kind, category_id, archived, notes, allow, deny, run, cover, parent_id, order_ref, created_at, updated_at`
 
 func scanProject(r scanner) (Project, error) {
 	var p Project
 	var allow, deny, created, updated string
-	err := r.Scan(&p.ID, &p.Name, &p.Folder, &p.Kind, &p.CategoryID, &p.Archived, &p.Notes, &allow, &deny, &p.Run, &p.CoverPath, &p.ParentID, &created, &updated)
+	err := r.Scan(&p.ID, &p.Name, &p.Folder, &p.Kind, &p.CategoryID, &p.Archived, &p.Notes, &allow, &deny, &p.Run, &p.CoverPath, &p.ParentID, &p.OrderRef, &created, &updated)
 	p.Code = ProjectCode(p.ID)
 	p.Allow, p.Deny = parseList(allow), parseList(deny)
 	p.CreatedAt, p.UpdatedAt = parseTS(created), parseTS(updated)

@@ -13,6 +13,7 @@ Standard library only (Python 3.8+). Copy this file into the sending program.
     except FarmError as e:
         if e.code == "exists":       # the variant already has a slicer project
             ...                      # ask the person, then send again with replace=True
+                                     # (a one-off order: replace=<its code "P0153">)
         else:
             print(e)                 # e.message is meant for a person
 
@@ -63,7 +64,7 @@ class FarmClient:
 
     def send(self, files, product, variant="", category="", one_off=False, replace=False,
              params=None, preview=None, queue=None, notes="", tags=None, source="", lock_model=None,
-             parent=""):
+             parent="", order=""):
         """Sends the slicer project of one variant of a product.
 
         files:    path of ONE .3mf slicer project (not sliced, printer set), made for any farm
@@ -73,10 +74,16 @@ class FarmClient:
                   "_" and "-" ignored), otherwise a new product is created
         variant:  variant name (a size, a font...); "" = the product's main variant
         category: display name; used when the product is created (created when missing)
-        one_off:  a single order: kept apart from the catalog, deleted by the farm after printing
+        one_off:  a single order: kept apart from the catalog, deleted by the farm after printing.
+                  Every one-off send is a NEW order (names are not looked up), unless order
+                  names an order the farm has or replace is the order's code
+        order:    one-off only: the shop's order number ("#1234"); a send with the number of
+                  an order the farm has goes to that order, else a new order gets it
         parent:   one-off only: the catalog product the order is made for ("" = the product of
                   the same name); the product's page sums up its orders
-        replace:  put the project in place of the variant's project (any printer model)
+        replace:  True = put the project in place of the variant's project (any printer
+                  model); a product code ("P0153") = send into that very product or one-off
+                  order and replace its variant's project
         params:   dict of the settings the variant was made with (kept with the variant)
         preview:  path of a picture (PNG/JPEG) shown for the variant until a real photo is added
         queue:    None, a number of sets, or {"sets", "colors": "file"|"manual"|"same"|"one", "name", "notes",
@@ -95,12 +102,15 @@ class FarmClient:
         if isinstance(queue, int):
             queue = {"sets": queue}
         meta = {"source": source or "unknown", "category": category, "product": product,
-                "variant": variant, "one_off": bool(one_off), "replace": bool(replace),
+                "variant": variant, "one_off": bool(one_off),
+                "replace": replace.strip() if isinstance(replace, str) else bool(replace),
                 "notes": notes, "tags": list(tags or [])}
         if lock_model is not None:
             meta["lock_model"] = bool(lock_model)
         if parent:
             meta["parent"] = parent
+        if order:
+            meta["order"] = order
         if params is not None:
             meta["params"] = params
         if queue is not None:
@@ -223,7 +233,9 @@ def _main(argv):
     s.add_argument("--category", default="")
     s.add_argument("--one-off", action="store_true")
     s.add_argument("--parent", default="", help="one-off: the catalog product the order is for")
-    s.add_argument("--replace", action="store_true")
+    s.add_argument("--order", default="", help="one-off: the shop's order number")
+    s.add_argument("--replace", nargs="?", const=True, default=False, metavar="CODE",
+                   help="replace the variant's project; with a code (P0153): of that product/order")
     s.add_argument("--params", help="JSON file with the generation parameters")
     s.add_argument("--preview", help="picture of the variant")
     s.add_argument("--queue", type=int, metavar="SETS", help="add a print task with this many sets")
@@ -243,7 +255,8 @@ def _main(argv):
             queue = {"sets": a.queue, "colors": a.colors} if a.queue else None
             res = farm.send(a.file, a.product, a.variant, a.category, a.one_off, a.replace,
                             params, a.preview, queue, source=a.source,
-                            lock_model=True if a.lock_model else None, parent=a.parent)
+                            lock_model=True if a.lock_model else None, parent=a.parent,
+                            order=a.order)
     except FarmError as e:
         print("error [%s]: %s" % (e.code, e.message), file=sys.stderr)
         for x in e.existing:

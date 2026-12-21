@@ -145,10 +145,13 @@
                 <td>
                   {#if o.deleted}
                     <span title={`Deleted ${fmtDate(o.deleted_at)}: its files are gone, its prints are kept`}
-                      >{o.name} <span class="mono dim">{o.code}</span> <span class="dim small">deleted</span></span
+                      >{o.name} <span class="mono dim">{o.code}</span>
+                      {#if o.order_ref}<span class="dim small">order {o.order_ref}</span>{/if}
+                      <span class="dim small">deleted</span></span
                     >
                   {:else}
                     <a href={projectHref(o.id)}>{o.name} <span class="mono dim">{o.code}</span></a>
+                    {#if o.order_ref}<span class="dim small">order {o.order_ref}</span>{/if}
                   {/if}
                   {#if o.variants.length}<span class="dim small"> {o.variants.map((v) => v.name).join(', ')}</span>{/if}
                 </td>

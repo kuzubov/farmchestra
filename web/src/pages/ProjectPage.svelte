@@ -449,7 +449,17 @@
           <option value={0}>No category</option>
           {#each categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
         </select>
-        {#if p.kind === 'one_off'}<span class="dim small">one-off</span>{/if}
+        {#if p.kind === 'one_off'}
+          <span class="dim small">one-off</span>
+          <input
+            class="order-ref"
+            title="Shop order number: a send from a generator with this number goes to this order"
+            placeholder="order no."
+            maxlength="60"
+            value={p.order_ref}
+            onchange={(e) => save({ order_ref: (e.target as HTMLInputElement).value })}
+          />
+        {/if}
         <label class="check">
           <input type="checkbox" checked={p.archived} onchange={(e) => save({ archived: (e.target as HTMLInputElement).checked })} />
           archived
@@ -963,6 +973,9 @@
     width: 100%;
     max-width: 720px;
     resize: vertical;
+  }
+  .order-ref {
+    width: 9em;
   }
   .check {
     display: flex;

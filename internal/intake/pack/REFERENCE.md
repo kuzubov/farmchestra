@@ -44,6 +44,7 @@ the models of the printers on the farm (online or not).
   "variant": "220x25mm",
   "one_off": false,
   "parent": "",
+  "order": "",
   "replace": false,
   "lock_model": false,
   "notes": "",
@@ -57,11 +58,12 @@ the models of the printers on the farm (online or not).
 |---|---|---|
 | `source` | string | the sending program (logged, kept with `params`) |
 | `category` | string | category display name; the product is looked for in it and created in it; found ignoring case, created when missing; "" = no category (the product of that name in any category) |
-| `product` | string, required | product name; matched ignoring case, spaces, `_`, `-` among products of the same kind (catalog or one-off) and, when `category` is given, of that category (or of none); created when not found; up to 120 characters |
+| `product` | string, required | product name; a catalog product is matched ignoring case, spaces, `_`, `-` among catalog products and, when `category` is given, of that category (or of none); created when not found; up to 120 characters. A one-off order is never matched by name: see `order` |
 | `variant` | string | variant name; "" = main variant; becomes a folder name (ASCII letters, digits, spaces, `_ - .`; Cyrillic is transliterated; up to 80) |
-| `one_off` | bool | single order: hidden from the catalog, deleted N days (farm setting, default 14) after its tasks are done |
+| `one_off` | bool | single order: hidden from the catalog, deleted N days (farm setting, default 14) after its tasks are done. Every one-off send creates a new order, unless `order` names an order the farm has or `replace` is its code |
+| `order` | string | one-off only (`bad_request` otherwise): the shop's order number (up to 60 characters, spaces folded, case ignored). A send with the number of an order the farm has (not deleted) goes to that order; otherwise a new order is created with this number. Shown with the order on the farm |
 | `parent` | string | one-off only: the catalog product the order is made for (matched like `product`, in `category`); "" = the catalog product of the same name, if any. Linked orders are summed up on the product's page. An unknown name gives a warning (the order is stored, not linked) |
-| `replace` | bool | put the project in place of the variant's project (whatever printer model it was for). Without it a variant that has a project gives 409 `exists` |
+| `replace` | bool or string | true: put the project in place of the variant's project (whatever printer model it was for). Without it a variant that has a project gives 409 `exists`. A product code (`"P0153"`, case ignored) instead of true: send into that very product or one-off order (the name sent is not looked up) and replace its variant's project; an unknown code, or a one-off code without `one_off` (and the other way round), is `bad_request`. On a one-off send without `order` or a code, true is ignored with a warning (the order is new) |
 | `lock_model` | bool or left out | true: the variant prints only on the printer model of its project, never switched to another model; false: on every model it fits; left out: unchanged (a new variant: false) |
 | `notes` | string | product notes, used only when the product is created |
 | `tags` | string[] | added to the product's tags |
@@ -114,7 +116,8 @@ The file is stored under its own name in `slicer/<variant>/` of the product fold
 
 - `category` is null when the product has none.
 - `project.parent` (one-off orders only, when linked): `{"id", "code", "name"}` of the catalog
-  product the order belongs to.
+  product the order belongs to. `project.order`: the shop order number of a one-off order, when it
+  has one.
 - `task` is null when `queue` was not sent or the task could not be added (then a warning says why;
   the files are stored).
 - `url` values are paths of the farm UI: open `<base>/<url>`, e.g. `http://farmchestra.local/#/projects/7`.
@@ -145,7 +148,7 @@ Body: `{"code": "...", "error": "sentence for a person", "existing": [...]}`.
 | 400 | `bad_request` | meta missing or wrong | fix the request |
 | 400 | `bad_file` | a file cannot be used | fix the file (see Files) |
 | 400 | `bad_request` | two or more files | send one project per variant |
-| 409 | `exists` | the variant has a slicer project already (any printer model) | ask the person; send again with `replace: true` |
+| 409 | `exists` | the variant has a slicer project already (any printer model) | ask the person; send again with `replace: true` (or the product code) |
 | 500 | `server` | fault in the farm | report it |
 | 503 | - | the farm is starting or the catalog is off | try later |
 

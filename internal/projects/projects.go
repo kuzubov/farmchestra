@@ -113,6 +113,13 @@ type Input struct {
 	// CoverPath is the project's picture: a file of the project with a
 	// preview, "" = picked automatically.
 	CoverPath *string `json:"cover_path"`
+	// OrderRef is the shop's order number of a one-off order, "" = none.
+	OrderRef *string `json:"order_ref"`
+}
+
+// NormalizeOrderRef tidies a shop order number: spaces trimmed and folded.
+func NormalizeOrderRef(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func (in Input) apply(p *store.Project) error {
@@ -151,6 +158,12 @@ func (in Input) apply(p *store.Project) error {
 	}
 	if in.Deny != nil {
 		p.Deny = *in.Deny
+	}
+	if in.OrderRef != nil {
+		p.OrderRef = NormalizeOrderRef(*in.OrderRef)
+		if len(p.OrderRef) > 60 {
+			return errors.New("the order number is too long (up to 60 characters)")
+		}
 	}
 	return nil
 }
@@ -273,7 +286,7 @@ func (m *Manager) Delete(ctx context.Context, id int64, how string) error {
 func (m *Manager) writeJSON(p *store.Project) {
 	doc := map[string]any{
 		"code": p.Code, "name": p.Name, "kind": p.Kind, "category": m.store.CategoryName(context.Background(), p.CategoryID),
-		"archived": p.Archived, "tags": p.Tags,
+		"archived": p.Archived, "tags": p.Tags, "order": p.OrderRef,
 		"allow": p.Allow, "deny": p.Deny, "notes": p.Notes, "cover": p.CoverPath, "created_at": p.CreatedAt, "updated_at": p.UpdatedAt,
 	}
 	b, _ := json.MarshalIndent(doc, "", "  ")

@@ -464,7 +464,9 @@ type TaskView struct {
 	Plates      []PlateView `json:"plates"`
 	ProjectCode string      `json:"project_code"`
 	ProjectName string      `json:"project_name"`
-	Models      []string    `json:"models"` // printer models that can print the variant (own or switched project)
+	// ProjectOrder is the shop order number of a one-off order ("" = none).
+	ProjectOrder string   `json:"project_order,omitempty"`
+	Models       []string `json:"models"` // printer models that can print the variant (own or switched project)
 	// Cover is the project file whose picture shows the task (0 = none);
 	// CoverTime versions its address.
 	Cover     int64  `json:"cover,omitempty"`
@@ -721,7 +723,7 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 	for _, tg := range targets {
 		s.allowed[tg.PrinterID] = true
 	}
-	v := &TaskView{Task: t, Plates: []PlateView{}, ProjectCode: p.Code, ProjectName: p.Name, Models: []string{},
+	v := &TaskView{Task: t, Plates: []PlateView{}, ProjectCode: p.Code, ProjectName: p.Name, ProjectOrder: p.OrderRef, Models: []string{},
 		Filaments: []projects.Filament{}, Printers: []Candidate{}, Prints: []TaskPrint{}, Issues: []TaskIssue{}}
 	v.Name = TaskName(t, p)
 	if v.Started, err = q.started(ctx, t, printing); err != nil {

@@ -47,6 +47,7 @@ type SummaryOrder struct {
 	ID        int64     `json:"id"`
 	Code      string    `json:"code"`
 	Name      string    `json:"name"`
+	OrderRef  string    `json:"order_ref,omitempty"`
 	Deleted   bool      `json:"deleted"`
 	CreatedAt time.Time `json:"created_at"`
 	DeletedAt time.Time `json:"deleted_at,omitempty"`
@@ -113,11 +114,11 @@ func (m *Manager) Summary(ctx context.Context, projectID int64) (*ProductSummary
 		s.Orders = append(s.Orders, o)
 	}
 	for _, p := range live {
-		order(SummaryOrder{ID: p.ID, Code: p.Code, Name: p.Name, CreatedAt: p.CreatedAt}, m.slicerPlates(ctx, p.ID))
+		order(SummaryOrder{ID: p.ID, Code: p.Code, Name: p.Name, OrderRef: p.OrderRef, CreatedAt: p.CreatedAt}, m.slicerPlates(ctx, p.ID))
 	}
 	for _, d := range gone {
 		// The files of a deleted order are gone: its plates are the ones printed.
-		order(SummaryOrder{ID: d.ProjectID, Code: d.Code, Name: d.Name, Deleted: true, CreatedAt: d.CreatedAt, DeletedAt: d.DeletedAt}, nil)
+		order(SummaryOrder{ID: d.ProjectID, Code: d.Code, Name: d.Name, OrderRef: d.OrderRef, Deleted: true, CreatedAt: d.CreatedAt, DeletedAt: d.DeletedAt}, nil)
 	}
 	sort.SliceStable(s.Orders, func(a, b int) bool { return s.Orders[a].CreatedAt.After(s.Orders[b].CreatedAt) })
 	s.All = s.Own

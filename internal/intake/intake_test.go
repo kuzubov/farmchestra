@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -303,5 +304,71 @@ func TestOneOffParent(t *testing.T) {
 	alone, err := e.svc.Receive(ctx, Meta{Category: "Stamp", Product: "Order 6", OneOff: true}, []Upload{f}, nil)
 	if err != nil || alone.Project.Parent != nil || strings.Contains(strings.Join(alone.Warnings, "\n"), "parent") {
 		t.Fatalf("order of its own %+v %v", alone, err)
+	}
+}
+
+// Every one-off send without an order number is a new order, whatever its
+// name; the same order number goes to the same order; replace with a code
+// changes that very product.
+func TestOneOffAlwaysNew(t *testing.T) {
+	e := newEnv(t)
+	ctx := e.ctx
+	f := e.file("custom.3mf", slicerProject(t, "Bambu Lab H2S", 1, false))
+	a, err := e.svc.Receive(ctx, Meta{Product: "Custom name", OneOff: true}, []Upload{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := e.svc.Receive(ctx, Meta{Product: "custom NAME", OneOff: true, Replace: true}, []Upload{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Project.ID == b.Project.ID || !b.Project.Created || !strings.Contains(strings.Join(b.Warnings, "\n"), "replace ignored") {
+		t.Fatalf("second custom of the same name: %+v %+v", a.Project, b)
+	}
+
+	// The order number.
+	o, err := e.svc.Receive(ctx, Meta{Product: "Custom name", OneOff: true, Order: " #12  34 "}, []Upload{f}, nil)
+	if err != nil || o.Project.Order != "#12 34" {
+		t.Fatalf("order %+v %v", o, err)
+	}
+	if _, err := e.svc.Receive(ctx, Meta{Product: "Other", OneOff: true, Order: "#12 34"}, []Upload{f}, nil); code(err) != CodeExists {
+		t.Fatalf("same order, same variant: %v", err)
+	}
+	same, err := e.svc.Receive(ctx, Meta{Product: "Other", OneOff: true, Order: "#12 34", Variant: "second"}, []Upload{f}, nil)
+	if err != nil || same.Project.ID != o.Project.ID || same.Project.Created {
+		t.Fatalf("same order, new variant: %+v %v", same, err)
+	}
+	if r, err := e.svc.Receive(ctx, Meta{Product: "x", OneOff: true, Order: "#12 34", Replace: true}, []Upload{f}, nil); err != nil || r.Project.ID != o.Project.ID || !r.Files[0].Replaced {
+		t.Fatalf("same order replaced: %+v %v", r, err)
+	}
+	if _, err := e.svc.Receive(ctx, Meta{Product: "Cat", Order: "#1"}, []Upload{f}, nil); code(err) != CodeBadRequest {
+		t.Fatalf("order on a catalog product: %v", err)
+	}
+
+	// replace with a code.
+	r, err := e.svc.Receive(ctx, Meta{Product: "whatever", OneOff: true, ReplaceCode: strings.ToLower(a.Project.Code)}, []Upload{f}, nil)
+	if err != nil || r.Project.ID != a.Project.ID || !r.Files[0].Replaced {
+		t.Fatalf("replace by code: %+v %v", r, err)
+	}
+	if _, err := e.svc.Receive(ctx, Meta{Product: "Cat", ReplaceCode: a.Project.Code}, []Upload{f}, nil); code(err) != CodeBadRequest {
+		t.Fatalf("catalog send naming a one-off: %v", err)
+	}
+	if _, err := e.svc.Receive(ctx, Meta{Product: "x", OneOff: true, ReplaceCode: "P9999"}, []Upload{f}, nil); code(err) != CodeBadRequest {
+		t.Fatalf("unknown code: %v", err)
+	}
+
+	// JSON: replace as a bool or a code.
+	var m Meta
+	if err := json.Unmarshal([]byte(`{"product":"x","replace":"p0012","order":"7"}`), &m); err != nil || !m.Replace || m.ReplaceCode != "P0012" || m.Order != "7" {
+		t.Fatalf("json code %+v %v", m, err)
+	}
+	if err := json.Unmarshal([]byte(`{"product":"x","replace":true}`), &m); err != nil || !m.Replace || m.ReplaceCode != "" {
+		t.Fatalf("json bool %+v %v", m, err)
+	}
+	if err := json.Unmarshal([]byte(`{"product":"x","replace":5}`), &m); err == nil {
+		t.Fatal("json number accepted")
+	}
+	if err := json.Unmarshal([]byte(`{"product":"x","replcae":true}`), &m); err == nil {
+		t.Fatal("unknown field accepted")
 	}
 }

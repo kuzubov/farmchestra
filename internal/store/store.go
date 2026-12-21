@@ -456,6 +456,9 @@ var migrations = []string{
 	// The purchase line a plate or a nozzle came from (0 = not said).
 	`ALTER TABLE plate_units ADD COLUMN purchase_item_id INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE nozzles ADD COLUMN purchase_item_id INTEGER NOT NULL DEFAULT 0;`,
+	// The shop's order number of a one-off order.
+	`ALTER TABLE projects ADD COLUMN order_ref TEXT NOT NULL DEFAULT '';
+	ALTER TABLE deleted_projects ADD COLUMN order_ref TEXT NOT NULL DEFAULT '';`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

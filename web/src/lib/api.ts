@@ -298,6 +298,7 @@ export interface Project {
   deny: string[];
   cover_path: string; // the picture a person chose, '' = automatic
   parent_id: number; // the catalog product a one-off order was made for, 0 = none
+  order_ref: string; // the shop's order number of a one-off order, '' = none
   created_at: string;
   updated_at: string;
 }
@@ -503,6 +504,7 @@ export interface ProjectInput {
   allow?: string[];
   deny?: string[];
   cover_path?: string;
+  order_ref?: string;
 }
 
 export interface UploadResult {
@@ -548,6 +550,7 @@ export interface PrintedOrder extends PrintCount {
   id: number;
   code: string;
   name: string;
+  order_ref?: string;
   deleted: boolean;
   created_at: string;
   deleted_at?: string;
@@ -781,6 +784,7 @@ export interface QueueTask {
   project_id: number;
   project_code: string;
   project_name: string;
+  project_order?: string; // the shop order number of a one-off order
   variant: string;
   name: string;
   sets: number;

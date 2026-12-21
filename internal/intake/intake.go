@@ -51,6 +51,38 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
+// UnmarshalJSON reads replace as a bool or as a product code. Unknown
+// fields are refused, so typos are caught.
+func (m *Meta) UnmarshalJSON(b []byte) error {
+	type plain Meta
+	var v struct {
+		plain
+		Replace json.RawMessage `json:"replace"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	*m = Meta(v.plain)
+	m.Replace, m.ReplaceCode = false, ""
+	raw := strings.TrimSpace(string(v.Replace))
+	if raw == "" || raw == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(v.Replace, &m.Replace); err == nil {
+		return nil
+	}
+	var code string
+	if err := json.Unmarshal(v.Replace, &code); err != nil {
+		return errors.New(`replace must be true, false or a product code like "P0153"`)
+	}
+	if code = strings.ToUpper(strings.TrimSpace(code)); code != "" {
+		m.Replace, m.ReplaceCode = true, code
+	}
+	return nil
+}
+
 func fail(code, format string, a ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, a...)}
 }
@@ -71,8 +103,16 @@ type Meta struct {
 	// Parent is the catalog product a one-off order is made for (matched like
 	// product, in the category sent); "" = the product of the same name. The
 	// product's page sums up the orders made for it.
-	Parent  string `json:"parent"`
-	Replace bool   `json:"replace"` // replace the variant's slicer project
+	Parent string `json:"parent"`
+	// Order is the shop's order number of a one-off order: a send with the
+	// number of an order the farm has goes to that order; without a number
+	// every one-off send is a new order, whatever its name.
+	Order string `json:"order"`
+	// Replace puts the new slicer project in place of the variant's project.
+	// In JSON it is true/false or a product code ("P0153"): the code names
+	// the very product (or one-off order) to change, ReplaceCode.
+	Replace     bool   `json:"replace"`
+	ReplaceCode string `json:"-"`
 	// LockModel: print the variant only on the printer model of its project,
 	// never switched to another one; nil keeps the variant's setting.
 	LockModel *bool    `json:"lock_model"`
@@ -133,6 +173,7 @@ type ProjectRef struct {
 	Code    string `json:"code"`
 	Name    string `json:"name"`
 	OneOff  bool   `json:"one_off"`
+	Order   string `json:"order,omitempty"` // the shop's order number of a one-off order
 	Created bool   `json:"created"`
 	// Parent is the catalog product a one-off order is linked to.
 	Parent *ParentRef `json:"parent,omitempty"`
@@ -210,6 +251,17 @@ func (s *Service) Receive(ctx context.Context, m Meta, files []Upload, preview *
 	m.Category = strings.Join(strings.Fields(m.Category), " ")
 	m.Product = strings.Join(strings.Fields(m.Product), " ")
 	m.Variant = strings.TrimSpace(m.Variant)
+	m.Order = projects.NormalizeOrderRef(m.Order)
+	m.ReplaceCode = strings.ToUpper(strings.TrimSpace(m.ReplaceCode))
+	if m.ReplaceCode != "" {
+		m.Replace = true
+	}
+	if len(m.Order) > 60 {
+		return nil, fail(CodeBadRequest, "order must be up to 60 characters")
+	}
+	if m.Order != "" && !m.OneOff {
+		return nil, fail(CodeBadRequest, "order is for one-off orders only: send it with one_off")
+	}
 	if m.Product == "" {
 		return nil, fail(CodeBadRequest, "product is required")
 	}
@@ -258,9 +310,26 @@ func (s *Service) Receive(ctx context.Context, m Meta, files []Upload, preview *
 	if m.OneOff {
 		kind = store.ProjectOneOff
 	}
-	p, err := s.findProject(ctx, m.Product, kind, m.Category)
-	if err != nil {
-		return nil, err
+	var p *store.Project
+	var err2 error
+	switch {
+	case m.ReplaceCode != "":
+		// The sender names the very product or order to change.
+		p, err2 = s.byCode(ctx, m.ReplaceCode, kind)
+	case m.OneOff && m.Order != "":
+		p, err2 = s.findOrder(ctx, m.Order)
+	case m.OneOff:
+		// Without an order number every one-off send is a new order: customs
+		// often share a name, and one never takes another's place.
+		if m.Replace {
+			res.Warnings = append(res.Warnings, `replace ignored: a one-off send without order or a product code in replace is always a new order`)
+			m.Replace = false
+		}
+	default:
+		p, err2 = s.findProject(ctx, m.Product, kind, m.Category)
+	}
+	if err2 != nil {
+		return nil, err2
 	}
 
 	// A variant has one slicer project: one already there is replaced only
@@ -277,8 +346,8 @@ func (s *Service) Receive(ctx context.Context, m Meta, files []Upload, preview *
 			}
 		}
 		if len(existing) > 0 && !m.Replace {
-			e := fail(CodeExists, "%s / %s already has a slicer project (%s): send again with replace to put the new one in its place",
-				p.Name, variantLabel(m.Variant), existing[0].Name)
+			e := fail(CodeExists, "%s %s / %s already has a slicer project (%s): send again with replace to put the new one in its place",
+				p.Code, p.Name, variantLabel(m.Variant), existing[0].Name)
 			for _, f := range existing {
 				e.Existing = append(e.Existing, Existing{Model: projects.PrinterModel(f.ProjectFile), File: f.Path})
 			}
@@ -295,6 +364,9 @@ func (s *Service) Receive(ctx context.Context, m Meta, files []Upload, preview *
 	}
 	if p == nil {
 		in := projects.Input{Name: &m.Product, Kind: &kind, Notes: &m.Notes, Tags: &m.Tags}
+		if m.Order != "" {
+			in.OrderRef = &m.Order
+		}
 		if res.Category != nil {
 			in.Category = &res.Category.ID
 		}
@@ -320,7 +392,7 @@ func (s *Service) Receive(ctx context.Context, m Meta, files []Upload, preview *
 			res.Category = &NamedRef{ID: p.CategoryID, Name: s.store.CategoryName(ctx, p.CategoryID)}
 		}
 	}
-	res.Project = ProjectRef{ID: p.ID, Code: p.Code, Name: p.Name, OneOff: p.Kind == store.ProjectOneOff,
+	res.Project = ProjectRef{ID: p.ID, Code: p.Code, Name: p.Name, OneOff: p.Kind == store.ProjectOneOff, Order: p.OrderRef,
 		Created: res.Project.Created, URL: fmt.Sprintf("#/projects/%d", p.ID)}
 	if p.Kind == store.ProjectOneOff {
 		ref, warn, err := s.linkParent(ctx, p, m)
@@ -521,6 +593,46 @@ func (s *Service) findProject(ctx context.Context, name, kind, category string) 
 			continue
 		}
 		if (category == "" || p.CategoryID == 0 || p.CategoryID == catID) && (found == 0 || p.ID < found) {
+			found = p.ID
+		}
+	}
+	if found == 0 {
+		return nil, nil
+	}
+	return s.store.GetProject(ctx, found)
+}
+
+// byCode finds the product (or one-off order) a replace names by its code.
+func (s *Service) byCode(ctx context.Context, code, kind string) (*store.Project, error) {
+	var id int64
+	if _, err := fmt.Sscanf(code, "P%d", &id); err != nil || id <= 0 || store.ProjectCode(id) != code {
+		return nil, fail(CodeBadRequest, "replace %q: not a product code (like P0153)", code)
+	}
+	p, err := s.store.GetProject(ctx, id)
+	if errors.Is(err, store.ErrProjectNotFound) {
+		return nil, fail(CodeBadRequest, "replace %s: no such product on the farm (deleted?)", code)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if p.Kind != kind {
+		if kind == store.ProjectOneOff {
+			return nil, fail(CodeBadRequest, "replace %s: %s is a catalog product, not a one-off order", code, p.Name)
+		}
+		return nil, fail(CodeBadRequest, "replace %s: %s is a one-off order: send with one_off", code, p.Name)
+	}
+	return p, nil
+}
+
+// findOrder finds the one-off order (not deleted) with a shop order number.
+func (s *Service) findOrder(ctx context.Context, order string) (*store.Project, error) {
+	list, err := s.store.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var found int64
+	for _, p := range list {
+		if p.Kind == store.ProjectOneOff && strings.EqualFold(p.OrderRef, order) && (found == 0 || p.ID > found) {
 			found = p.ID
 		}
 	}

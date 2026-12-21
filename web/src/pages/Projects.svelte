@@ -94,6 +94,7 @@
       return (
         p.name.toLowerCase().includes(q) ||
         p.code.toLowerCase().includes(q) ||
+        (p.order_ref ?? '').toLowerCase().includes(q) ||
         p.notes.toLowerCase().includes(q) ||
         ptags.some((t) => t.includes(q)) ||
         p.models.some((m) => m.toLowerCase().includes(q))
@@ -370,6 +371,7 @@
           <div class="badges">
             {#if tab === 'all' && p.category_id}<span class="badge">{categoryName(p.category_id)}</span>{/if}
             {#if p.kind === 'one_off'}<span class="badge one">one-off</span>{/if}
+            {#if p.order_ref}<span class="badge one" title="Shop order number">order {p.order_ref}</span>{/if}
             {#if p.variants}<span class="badge">{p.variants} variant{p.variants === 1 ? '' : 's'}</span>{/if}
             {#if p.archived}<span class="badge">archived</span>{/if}
             {#each p.models as m (m)}<span class="badge model">{view === 'cards' ? m : m.replace(/^Bambu Lab |^Creality /, '')}</span>{/each}

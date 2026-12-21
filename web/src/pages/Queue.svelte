@@ -783,6 +783,7 @@
         <b>{t.name}</b>
       {/if}
       <a class="small" href={projectHref(t.project_id)}>{t.project_code}{t.variant ? ' / ' + t.variant : ''}</a>
+      {#if t.project_order}<span class="badge" title="Shop order number">order {t.project_order}</span>{/if}
       <span class="badge" title="Filament rule">{ruleText[t.colors] ?? t.colors}</span>
       {#if t.night}<span class="badge" title={`Long plates are proposed to start in the night window${nightText}`}>night</span>{/if}
       {#if t.status === 'paused'}<span class="badge warn">paused</span>{/if}

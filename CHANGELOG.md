@@ -4,6 +4,11 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- One-off orders are never matched by name any more: every one-off send through the intake API is a new
+  order, even when another order has the same name (custom orders often do). A send goes into an order the
+  farm has only by the shop's order number (new field `order`, shown with the order in the catalog, on the
+  order's page, where it can be changed, in the queue and on the product page) or by `replace` with the
+  order's code (`"P0153"`; `replace` now takes a product code as well as true).
 - Long plates at night: a task can be marked "Long plates at night" (off by default; also `queue.night` in the
   intake API). The queue then proposes to each printer the longest plate left when it would start in the night
   window and the shortest one in the day. The window is set in Settings > Print queue (default 18:00-07:00).
