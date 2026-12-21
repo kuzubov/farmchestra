@@ -918,8 +918,72 @@ export function deleteTask(id: number): Promise<{ ok: boolean }> {
   return call('DELETE', `/api/queue/tasks/${id}`);
 }
 
-export function setTaskPlate(id: number, plate: number, copies: number, done: number): Promise<{ ok: boolean }> {
-  return call('PUT', `/api/queue/tasks/${id}/plates/${plate}`, { copies, done });
+export function setTaskPlate(id: number, plate: number, copies: number, done: number, reason = ''): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/queue/tasks/${id}/plates/${plate}`, { copies, done, reason });
+}
+
+/** A finished print of a task plate, to find which one a bad copy came from. */
+export interface PlatePrint {
+  job_id: number;
+  printer_id: string;
+  label: string;
+  printer_name: string;
+  model: string;
+  name: string;
+  started_at: string;
+  ended_at: string;
+  rejected_at?: string;
+  reject_reason?: string;
+  reprint?: boolean;
+  photo_id?: number;
+  sliced_id?: number;
+}
+
+export function platePrints(task: number, plate: number): Promise<PlatePrint[]> {
+  return call('GET', `/api/queue/tasks/${task}/plates/${plate}/prints`);
+}
+
+/** Marks a finished print found bad afterwards; reprint takes it back from its task plate. */
+export function markJobBad(job: number, reason: string, reprint: boolean): Promise<{ ok: boolean }> {
+  return call('POST', `/api/jobs/${job}/bad`, { reason, reprint });
+}
+
+/** One spool the operator is called to put into a slot. */
+export interface LoadItem {
+  unit: number;
+  slot: number;
+  slot_name: string;
+  material: string;
+  color: string; // RRGGBB
+  color_name: string;
+  profile_id?: string;
+  out?: string; // what is in the slot now and comes out
+  grams?: number;
+}
+
+/** A call to the operator to put spools in for the next print of a free printer. */
+export interface LoadCall {
+  id: string;
+  printer_id: string;
+  task_id?: number;
+  task_name?: string;
+  plate?: number;
+  items: LoadItem[];
+  at: string;
+}
+
+export function callOperator(c: Omit<LoadCall, 'id' | 'at'>): Promise<LoadCall> {
+  return call('POST', '/api/operator/loads', c);
+}
+
+/** Closes a load call: the spools are in, or it is cancelled. */
+export function closeLoad(id: string): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/operator/loads/${encodeURIComponent(id)}`);
+}
+
+/** Takes back a "found bad" mark made by mistake. */
+export function unmarkJobBad(job: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/jobs/${job}/bad`);
 }
 
 /** Marks the failed prints of a task so far as seen (the task is no longer shown red). */
@@ -1553,4 +1617,140 @@ export function dropPendingSlot(printerID: string, unit: number, slot: number): 
 
 export function systemFilaments(): Promise<SystemFilament[]> {
   return call('GET', '/api/filaments');
+}
+
+// --- Reports: operator downtime, failures, slicer estimates ---
+
+export interface PrinterDowntime {
+  id: string;
+  label: string;
+  name: string;
+  model: string;
+  waits: number;
+  wait_h: number;
+  print_h: number;
+  avg_min: number;
+  median_min: number;
+  max_min: number;
+  share: number; // wait / (print + wait)
+  by_how: Record<string, number>; // cleared, next, off, server
+}
+
+export interface DowntimeWait {
+  printer_id: string;
+  label: string;
+  job_id: number;
+  job: string;
+  result: string;
+  from: string;
+  minutes: number;
+  how: string;
+}
+
+export interface DowntimeReport {
+  from: string;
+  to: string;
+  total: PrinterDowntime;
+  printers: PrinterDowntime[];
+  by_hour: number[]; // 24, wait hours
+  by_weekday: number[]; // 7, Monday first
+  longest: DowntimeWait[];
+}
+
+export interface FailSum {
+  name: string;
+  prints: number;
+  good: number;
+  failed: number;
+  canceled: number;
+  rejected: number;
+  bad: number;
+  rate: number;
+  waste_g: number;
+  waste_h: number;
+}
+
+export interface Failure {
+  job_id: number;
+  label: string;
+  name: string;
+  project: string;
+  plate: string;
+  end: string;
+  kind: 'failed' | 'canceled' | 'rejected';
+  reason: string;
+  progress: number;
+  grams: number;
+  hours: number;
+  photo_id?: number;
+}
+
+export interface FailureReport {
+  from: string;
+  to: string;
+  total: FailSum;
+  not_started: number;
+  unknown_bad: number; // copies found bad, printer not known
+  printers: FailSum[];
+  projects: FailSum[];
+  materials: FailSum[];
+  reasons: FailSum[];
+  list: Failure[];
+}
+
+export interface Accuracy {
+  name: string;
+  model?: string;
+  prints: number;
+  est_h: number;
+  real_h: number;
+  ratio: number;
+  median: number;
+  low: number;
+  high: number;
+  printer_prints: number;
+  printer_ratio: number;
+  gram_prints: number;
+  est_g: number;
+  used_g: number;
+  gram_ratio: number;
+}
+
+export interface EstimateJob {
+  job_id: number;
+  label: string;
+  name: string;
+  plate: string;
+  end: string;
+  est_min: number;
+  real_min: number;
+  ratio: number;
+}
+
+export interface EstimateReport {
+  from: string;
+  to: string;
+  total: Accuracy;
+  printers: Accuracy[];
+  models: Accuracy[];
+  jobs: EstimateJob[];
+}
+
+function periodQuery(from: string, to: string): string {
+  const q = new URLSearchParams();
+  if (from) q.set('from', from);
+  if (to) q.set('to', to);
+  return q.toString();
+}
+
+export function downtimeReport(from: string, to: string): Promise<DowntimeReport> {
+  return call('GET', `/api/manage/downtime?${periodQuery(from, to)}`);
+}
+
+export function failureReport(from: string, to: string): Promise<FailureReport> {
+  return call('GET', `/api/manage/failures?${periodQuery(from, to)}`);
+}
+
+export function estimateReport(from: string, to: string): Promise<EstimateReport> {
+  return call('GET', `/api/manage/estimates?${periodQuery(from, to)}`);
 }

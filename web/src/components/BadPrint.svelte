@@ -1,0 +1,297 @@
+<script lang="ts">
+  // "Found a bad one": a copy found bad after it left the bed, also long after. With a task, the
+  // farm lists every finished print of the plate (printer, when, the photo at the last layer) and
+  // the person picks the one it came from, or "don't know which printer" (the plate then counts one
+  // good print less, no printer is charged). With a single print (job), only what is wrong is asked.
+  // "Print it again" takes the print back from its task plate, so the queue prints the plate once more.
+  import { onMount } from 'svelte';
+  import { markJobBad, platePrints, setTaskPlate, unmarkJobBad } from '../lib/api';
+  import type { PlatePrint } from '../lib/api';
+  import { defects } from '../lib/defects';
+  import { toast } from '../lib/toasts.svelte';
+
+  interface PlateRef {
+    plate: number;
+    name?: string;
+    copies: number;
+    done: number;
+  }
+  interface Props {
+    title: string;
+    task?: number; // the task whose plate a bad copy came from
+    plates?: PlateRef[];
+    plate?: number; // preselected plate
+    job?: number; // or one print (from a printer's history)
+    onclose: (changed: boolean) => void;
+  }
+  let { title, task, plates = [], plate, job, onclose }: Props = $props();
+
+  let chosenPlate = $state(0);
+  let prints = $state<PlatePrint[]>([]);
+  let loading = $state(false);
+  let pick = $state<number | 'unknown' | null>(null);
+  let defect = $state('');
+  let ownDefect = $state('');
+  let reprint = $state(true);
+  let busy = $state(false);
+  let changed = false;
+  const why = $derived(defect === '__other' ? ownDefect.trim() : defect);
+  const plateRef = $derived(plates.find((p) => p.plate === chosenPlate));
+
+  async function load() {
+    if (!task || !chosenPlate) return;
+    loading = true;
+    pick = job ?? null;
+    try {
+      prints = await platePrints(task, chosenPlate);
+      if (pick === null && prints.filter((p) => !p.rejected_at).length === 1) pick = prints.find((p) => !p.rejected_at)!.job_id;
+    } catch (err) {
+      toast('error', (err as Error).message, 7000);
+    } finally {
+      loading = false;
+    }
+  }
+  onMount(() => {
+    if (job) pick = job;
+    chosenPlate = plate ?? (plates.length === 1 ? plates[0].plate : 0);
+    void load();
+  });
+
+  function when(s: string): string {
+    return new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  const pic = (p: PlatePrint) => p.photo_id || p.sliced_id;
+  const canUnknown = $derived(!!plateRef && plateRef.done > 0);
+
+  async function save() {
+    if (!why || pick === null) return;
+    busy = true;
+    try {
+      if (pick === 'unknown') {
+        const p = plateRef!;
+        await setTaskPlate(task!, p.plate, p.copies, p.done - 1, `came out bad, printer not known: ${why}`);
+      } else {
+        await markJobBad(pick, why, reprint);
+      }
+      toast('ok', reprint || pick === 'unknown' ? 'Marked bad; the plate will be printed again' : 'Marked bad', 5000);
+      onclose(true);
+    } catch (err) {
+      toast('error', (err as Error).message, 8000);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function undo(p: PlatePrint) {
+    busy = true;
+    try {
+      await unmarkJobBad(p.job_id);
+      changed = true;
+      toast('ok', 'The print counts as good again', 4000);
+      await load();
+    } catch (err) {
+      toast('error', (err as Error).message, 8000);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function key(e: KeyboardEvent) {
+    if (e.key === 'Escape') onclose(changed);
+  }
+</script>
+
+<svelte:window onkeydown={key} />
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="overlay" onclick={(e) => e.target === e.currentTarget && onclose(changed)}>
+  <div class="box">
+    <h3>Found a bad one: {title}</h3>
+
+    {#if task}
+      {#if plates.length > 1}
+        <label class="row">
+          Plate
+          <select
+            bind:value={chosenPlate}
+            onchange={() => {
+              void load();
+            }}
+          >
+            <option value={0} disabled>choose the plate</option>
+            {#each plates as p (p.plate)}<option value={p.plate}>{p.plate}{p.name ? ` - ${p.name}` : ''}</option>{/each}
+          </select>
+        </label>
+      {/if}
+
+      {#if chosenPlate}
+        <p class="dim small">Which print did it come from? Compare the photos taken at the last layer.</p>
+        {#if loading}
+          <p class="dim">Loading...</p>
+        {:else}
+          <div class="prints">
+            {#each prints as p (p.job_id)}
+              {#if p.rejected_at}
+                <div class="print gone">
+                  {#if pic(p)}<img src={`/media/${pic(p)}`} alt="" loading="lazy" />{:else}<div class="nopic dim small">no photo</div>{/if}
+                  <div class="pinfo">
+                    <b>#{p.label || '?'}</b> {p.printer_name}
+                    <div class="dim small">{when(p.ended_at)}</div>
+                    <div class="bad small">found bad: {p.reject_reason}</div>
+                    <button class="small" disabled={busy} onclick={() => undo(p)}>Undo</button>
+                  </div>
+                </div>
+              {:else}
+                <label class="print" class:on={pick === p.job_id}>
+                  <input type="radio" name="bad-print" value={p.job_id} bind:group={pick} />
+                  {#if pic(p)}
+                    <a href={`/media/${pic(p)}`} target="_blank" rel="noopener"><img src={`/media/${pic(p)}`} alt="" loading="lazy" /></a>
+                  {:else}<div class="nopic dim small">no photo</div>{/if}
+                  <div class="pinfo">
+                    <b>#{p.label || '?'}</b> {p.printer_name}
+                    <div class="dim small">{when(p.ended_at)}</div>
+                    {#if !p.photo_id && p.sliced_id}<div class="dim small">sliced picture</div>{/if}
+                  </div>
+                </label>
+              {/if}
+            {:else}
+              <p class="dim">No finished prints of this plate.</p>
+            {/each}
+            <label class="print unknown" class:on={pick === 'unknown'} class:disabled={!canUnknown}>
+              <input type="radio" name="bad-print" value="unknown" bind:group={pick} disabled={!canUnknown} />
+              <div class="pinfo">
+                <b>Don't know which printer</b>
+                <div class="dim small">
+                  {canUnknown ? 'The plate counts one good print less; no printer is charged.' : 'No good print of this plate is counted.'}
+                </div>
+              </div>
+            </label>
+          </div>
+        {/if}
+      {/if}
+    {/if}
+
+    <div class="why">
+      <select bind:value={defect}>
+        <option value="" disabled>What is wrong?</option>
+        {#each defects as d (d)}<option value={d}>{d}</option>{/each}
+        <option value="__other">Something else...</option>
+      </select>
+      {#if defect === '__other'}
+        <!-- svelte-ignore a11y_autofocus -->
+        <input placeholder="What is wrong" maxlength="200" bind:value={ownDefect} autofocus />
+      {/if}
+    </div>
+    {#if pick !== 'unknown'}
+      <label class="check">
+        <input type="checkbox" bind:checked={reprint} />
+        Print it again {job && !task ? '(when it came from the queue)' : '(the task gets the plate back)'}
+      </label>
+    {/if}
+
+    <div class="buttons">
+      <button class="danger" disabled={busy || !why || pick === null} onclick={save}>Mark bad</button>
+      <button onclick={() => onclose(changed)}>Cancel</button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    max-width: 96vw;
+    width: min(720px, 96vw);
+    max-height: 92vh;
+    overflow: auto;
+  }
+  h3 {
+    margin: 0 0 10px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .prints {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .print {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 6px;
+    cursor: pointer;
+  }
+  .print.on {
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+  }
+  .print.gone {
+    cursor: default;
+    opacity: 0.75;
+  }
+  .print.disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .print input[type='radio'] {
+    margin-top: 4px;
+  }
+  .print img,
+  .nopic {
+    width: 80px;
+    height: 60px;
+    object-fit: cover;
+    border-radius: 4px;
+    display: block;
+    flex: none;
+  }
+  .nopic {
+    background: var(--surface-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .bad {
+    color: var(--danger);
+  }
+  .why {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .why input {
+    flex: 1;
+    min-width: 200px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .buttons {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+</style>

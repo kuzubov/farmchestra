@@ -406,6 +406,17 @@ const JobRejected = "rejected"
 // is taken back: its plate counts one print less, so the task is open again
 // and the plate offered once more. Rejecting twice changes nothing.
 func (s *Store) RejectJob(ctx context.Context, id int64, reason string, at time.Time) error {
+	return s.MarkJobBad(ctx, id, reason, at, true)
+}
+
+// ErrNotRejected is returned when undoing a reject of a print not found bad.
+var ErrNotRejected = errors.New("this print is not marked bad")
+
+// MarkJobBad records that a finished print was found bad, also long after
+// it ended. reprint: a queue print is taken back from its plate, so the task
+// is open again and the plate printed once more; otherwise it only counts as
+// bad. Marking twice changes nothing.
+func (s *Store) MarkJobBad(ctx context.Context, id int64, reason string, at time.Time, reprint bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -424,11 +435,14 @@ func (s *Store) RejectJob(ctx context.Context, id int64, reason string, at time.
 	if rejected != "" {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE print_jobs SET rejected_at = ?, reject_reason = ? WHERE id = ?`,
-		ts(at), reason, id); err != nil {
+	if task == 0 {
+		reprint = false
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE print_jobs SET rejected_at = ?, reject_reason = ?, reject_reprint = ? WHERE id = ?`,
+		ts(at), reason, reprint, id); err != nil {
 		return err
 	}
-	if task > 0 {
+	if reprint {
 		if _, err := tx.ExecContext(ctx, `UPDATE task_plates SET done = done - 1 WHERE task_id = ? AND plate = ? AND done > 0`,
 			task, plate); err != nil {
 			return err
@@ -441,6 +455,86 @@ func (s *Store) RejectJob(ctx context.Context, id int64, reason string, at time.
 		return s.settleTask(ctx, task)
 	}
 	return nil
+}
+
+// UnrejectJob takes back a "found bad" mark made by mistake: the print counts
+// as good again, and a plate it was taken back from gets it back.
+func (s *Store) UnrejectJob(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var rejected string
+	var task int64
+	var plate int
+	var reprint bool
+	if err := tx.QueryRowContext(ctx, `SELECT rejected_at, task_id, task_plate, reject_reprint FROM print_jobs WHERE id = ?`, id).
+		Scan(&rejected, &task, &plate, &reprint); err != nil {
+		return err
+	}
+	if rejected == "" {
+		return ErrNotRejected
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE print_jobs SET rejected_at = '', reject_reason = '', reject_reprint = 0 WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if reprint && task > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE task_plates SET done = done + 1 WHERE task_id = ? AND plate = ?`, task, plate); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if reprint && task > 0 {
+		return s.settleTask(ctx, task)
+	}
+	return nil
+}
+
+// PlatePrint is a finished print of a task plate, for finding which one a
+// bad copy came from.
+type PlatePrint struct {
+	JobID        int64     `json:"job_id"`
+	PrinterID    string    `json:"printer_id"`
+	Label        string    `json:"label"`
+	PrinterName  string    `json:"printer_name"`
+	Model        string    `json:"model"`
+	Name         string    `json:"name"`
+	StartedAt    time.Time `json:"started_at"`
+	EndedAt      time.Time `json:"ended_at"`
+	RejectedAt   time.Time `json:"rejected_at,omitzero"`
+	RejectReason string    `json:"reject_reason,omitempty"`
+	Reprint      bool      `json:"reprint,omitempty"`   // the reject took the print back from the plate
+	PhotoID      int64     `json:"photo_id,omitempty"`  // photo at the last layer or the end
+	SlicedID     int64     `json:"sliced_id,omitempty"` // picture of what was sliced
+}
+
+// PlatePrints lists the finished prints of a task plate, newest first.
+func (s *Store) PlatePrints(ctx context.Context, taskID int64, plate int) ([]PlatePrint, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.printer_id, COALESCE(p.label, ''), COALESCE(p.name, ''), j.model, j.name,
+		j.started_at, j.ended_at, j.rejected_at, j.reject_reason, j.reject_reprint,
+		COALESCE((SELECT MAX(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0),
+		COALESCE((SELECT MAX(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'sliced'), 0)
+		FROM print_jobs j LEFT JOIN printers p ON p.id = j.printer_id
+		WHERE j.task_id = ? AND j.task_plate = ? AND j.result = 'finished' ORDER BY j.ended_at DESC, j.id DESC`, taskID, plate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PlatePrint{}
+	for rows.Next() {
+		var p PlatePrint
+		var a, b, rej string
+		if err := rows.Scan(&p.JobID, &p.PrinterID, &p.Label, &p.PrinterName, &p.Model, &p.Name, &a, &b, &rej, &p.RejectReason,
+			&p.Reprint, &p.PhotoID, &p.SlicedID); err != nil {
+			return nil, err
+		}
+		p.StartedAt, p.EndedAt, p.RejectedAt = parseTS(a), parseTS(b), parseTS(rej)
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // TaskPlatePrinted counts one good print of a plate.

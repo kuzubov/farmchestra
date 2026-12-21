@@ -408,6 +408,35 @@ func TestRejectJob(t *testing.T) {
 	if len(issues[tk.ID]) != 1 || issues[tk.ID][0].Result != JobRejected || issues[tk.ID][0].Reason != "Poor quality" {
 		t.Fatalf("issues %+v", issues)
 	}
+
+	// The prints of the plate name the one found bad.
+	prints, err := st.PlatePrints(ctx, tk.ID, 1)
+	if err != nil || len(prints) != 1 || prints[0].RejectedAt.IsZero() || !prints[0].Reprint {
+		t.Fatalf("plate prints %+v %v", prints, err)
+	}
+	// Taken back by mistake: good again, the plate done again.
+	if err := st.UnrejectJob(ctx, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UnrejectJob(ctx, j.ID); !errors.Is(err, ErrNotRejected) {
+		t.Fatalf("second undo: %v", err)
+	}
+	if got, _ := st.GetTask(ctx, tk.ID); got.Status != TaskDone || got.Plates[0].Done != 1 {
+		t.Fatalf("undone %+v", got)
+	}
+	// Marked bad without printing it again: the task stays done.
+	if err := st.MarkJobBad(ctx, j.ID, "Layer shift", time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetTask(ctx, tk.ID); got.Status != TaskDone || got.Plates[0].Done != 1 {
+		t.Fatalf("bad, not reprinted %+v", got)
+	}
+	if err := st.UnrejectJob(ctx, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetTask(ctx, tk.ID); got.Plates[0].Done != 1 {
+		t.Fatalf("undo of a mark without reprint changed the plate %+v", got)
+	}
 }
 
 func TestSaveIdentityMovesHost(t *testing.T) {

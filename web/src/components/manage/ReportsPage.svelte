@@ -6,6 +6,9 @@
   import MonthReport from './MonthReport.svelte';
   import PrintedReport from './PrintedReport.svelte';
   import CalendarReport from './CalendarReport.svelte';
+  import DowntimeReport from './DowntimeReport.svelte';
+  import FailureReport from './FailureReport.svelte';
+  import EstimateReport from './EstimateReport.svelte';
 
   let { report }: { report?: string } = $props();
 
@@ -16,6 +19,9 @@
     { id: 'filament', label: 'Filament use', hint: 'Use per week, how long stock lasts' },
     { id: 'printed', label: 'What was printed', hint: 'Products and variants, photos' },
     { id: 'calendar', label: 'Year calendar', hint: 'Every day of the year at a glance' },
+    { id: 'downtime', label: 'Operator downtime', hint: 'Printers waiting for hands' },
+    { id: 'failures', label: 'Failures', hint: 'What went wrong, where, why' },
+    { id: 'estimates', label: 'Slicer accuracy', hint: 'Real time and filament vs the slicer' },
   ];
   const current = $derived(reports.some((r) => r.id === report) ? report : 'hours');
 </script>
@@ -40,6 +46,12 @@
       <PrintedReport />
     {:else if current === 'calendar'}
       <CalendarReport />
+    {:else if current === 'downtime'}
+      <DowntimeReport />
+    {:else if current === 'failures'}
+      <FailureReport />
+    {:else if current === 'estimates'}
+      <EstimateReport />
     {:else}
       <HoursReport />
     {/if}

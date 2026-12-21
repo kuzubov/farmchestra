@@ -168,14 +168,6 @@ func paintMinutes(start, end, now time.Time, runs []store.ServerRun, onAtStart b
 	}
 	setConn(end)
 
-	runEnd := func(t time.Time) time.Time {
-		for _, r := range runs {
-			if !t.Before(r.Start) && t.Before(r.Seen.Add(time.Minute)) {
-				return r.Seen.Add(time.Minute)
-			}
-		}
-		return t
-	}
 	for i, j := range jobs {
 		if j.End.IsZero() {
 			// Not ended yet: printing only while the printer is seen. A
@@ -192,17 +184,7 @@ func paintMinutes(start, end, now time.Time, runs []store.ServerRun, onAtStart b
 		} else {
 			tl.paint(j.Start, j.End, minPrint, minIdle, minOff)
 		}
-		// Waiting for hands: until the first of these.
-		w := runEnd(j.End)
-		if i+1 < len(jobs) && jobs[i+1].Start.Before(w) {
-			w = jobs[i+1].Start
-		}
-		for _, e := range evs {
-			if e.At.After(j.End) && e.At.Before(w) && (e.Kind == "bed_clear" || e.Kind == "offline") {
-				w = e.At
-				break
-			}
-		}
+		w, _ := waitEnd(runs, evs, jobs, i)
 		tl.paint(j.End, w, minWait, minIdle)
 	}
 	if now.Before(end) {
@@ -211,6 +193,44 @@ func paintMinutes(start, end, now time.Time, runs []store.ServerRun, onAtStart b
 		}
 	}
 	return tl
+}
+
+// How a wait for the operator ended.
+const (
+	WaitCleared  = "cleared" // "bed is clear" pressed
+	WaitNextJob  = "next"    // the next print started (cleared at the printer)
+	WaitOff      = "off"     // the printer went off
+	WaitNoServer = "server"  // the farm server stopped
+)
+
+// waitEnd is when the wait for hands after jobs[i] ended (the jobs of one
+// printer, oldest first, jobs[i] ended): the first of the bed clear, the
+// next print, the printer going off and the end of that server run.
+func waitEnd(runs []store.ServerRun, evs []store.EventAt, jobs []store.ReportJob, i int) (time.Time, string) {
+	j := jobs[i]
+	w, how := j.End, WaitNoServer
+	for _, r := range runs {
+		if !j.End.Before(r.Start) && j.End.Before(r.Seen.Add(time.Minute)) {
+			w = r.Seen.Add(time.Minute)
+			break
+		}
+	}
+	if i+1 < len(jobs) && jobs[i+1].Start.Before(w) {
+		w, how = jobs[i+1].Start, WaitNextJob
+	}
+	for _, e := range evs {
+		if e.At.After(j.End) && e.At.Before(w) && (e.Kind == "bed_clear" || e.Kind == "offline") {
+			w, how = e.At, WaitCleared
+			if e.Kind == "offline" {
+				how = WaitOff
+			}
+			break
+		}
+	}
+	if w.Before(j.End) {
+		w = j.End
+	}
+	return w, how
 }
 
 // hourCells sums the minutes by local hour, 24 a day (on a daylight saving

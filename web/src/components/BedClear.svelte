@@ -1,6 +1,7 @@
 <script lang="ts">
   // The print on the bed of a printer and the user's "Bed is clear" confirmation.
   import { bedClear } from '../lib/api';
+  import { defects } from '../lib/defects';
   import { farmState } from '../lib/format';
   import { toast } from '../lib/toasts.svelte';
   import type { Status } from '../lib/types';
@@ -27,15 +28,7 @@
     canceled: 'stopped by a person',
   };
 
-  // A finished print a person found bad: what is wrong, then it is printed again.
-  const defects = [
-    'Poor quality (stringing, blobs, rough surface)',
-    'Warping or lifted corners',
-    'Layer shift',
-    'Under-extrusion or gaps',
-    'Wrong colour or filament',
-    'Broke when taken off the bed',
-  ];
+  // A finished print a person found bad: what is wrong (lib/defects), then it is printed again.
   let rejecting = $state(false);
   let defect = $state('');
   let ownDefect = $state('');

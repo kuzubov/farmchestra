@@ -852,6 +852,45 @@ func (t *Tracker) BedClear(ctx context.Context, printerID, reason string, reject
 	return nil
 }
 
+// MarkBad records that a finished print was found bad after it left the bed
+// (also long after). reprint takes a queue print back from its task plate, so
+// the plate is printed once more.
+func (t *Tracker) MarkBad(ctx context.Context, jobID int64, reason string, reprint bool) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" || len(reason) > 500 {
+		return ErrReasonNeeded
+	}
+	j, err := t.store.GetJob(ctx, jobID)
+	if err != nil {
+		return err
+	}
+	if j.Result != "finished" {
+		return ErrNotFinished
+	}
+	if err := t.store.MarkJobBad(ctx, jobID, reason, time.Now(), reprint); err != nil {
+		return err
+	}
+	t.log.Info("print marked bad afterwards", "printer", j.PrinterID, "job", jobID, "reason", reason, "reprint", reprint)
+	t.hub.Emit(printer.Event{PrinterID: j.PrinterID, Time: time.Now(), Kind: "print_rejected",
+		Message: fmt.Sprintf("print %q marked bad: %s", j.Name, reason), Data: map[string]any{"job_id": jobID, "reprint": reprint}})
+	return nil
+}
+
+// UnmarkBad takes back a "found bad" mark made by mistake.
+func (t *Tracker) UnmarkBad(ctx context.Context, jobID int64) error {
+	j, err := t.store.GetJob(ctx, jobID)
+	if err != nil {
+		return err
+	}
+	if err := t.store.UnrejectJob(ctx, jobID); err != nil {
+		return err
+	}
+	t.log.Info("bad mark taken back", "printer", j.PrinterID, "job", jobID)
+	t.hub.Emit(printer.Event{PrinterID: j.PrinterID, Time: time.Now(), Kind: "print_unrejected",
+		Message: fmt.Sprintf("print %q is good again (bad mark taken back)", j.Name), Data: map[string]any{"job_id": jobID}})
+	return nil
+}
+
 // printerReason is what the printer reported when it stopped a print: the
 // print error and the critical errors it shows.
 func printerReason(st printer.Status) string {

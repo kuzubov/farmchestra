@@ -16,9 +16,10 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/printers/{id}/command` | `{"action": "..."}` with `pause`, `resume`, `stop`, `light_on`, `light_off`, `identify` (blink / move the bed); 200 = confirmed by the printer, 202 = sent but not confirmed, 409 = rejected, 503 = offline |
 | `POST /api/printers/{id}/slots` | `{"unit", "slot", "profile_id", "color": "RRGGBB"}`: tell a Bambu printer what an AMS slot without a tag holds; 200 = confirmed, 202 = sent but not confirmed, 409 = empty slot / tagged spool / rejected |
 | `GET /api/filaments` | Bambu Studio system filaments: `id` (e.g. GFA19), `name`, `type`, `nozzle_min`, `nozzle_max` |
-| `GET /api/operator` | Operator tasks, most urgent first (`stopped`, `error`, `bed`, `spool`), and spool questions closed in the last 24 h |
+| `GET /api/operator` | Operator tasks, most urgent first (`stopped`, `error`, `bed`, `spool`, `load`), and spool questions closed in the last 24 h |
 | `POST /api/operator/asks/{id}/answer` | What a spool is: `{"same":true}` or `{"profile_id","color"}` / `{"type","color"}`; an idle Bambu printer gets the slot set |
 | `POST /api/operator/errors/hide` | `{"printer_id", "code"}`: hide an error the printer keeps reporting although nothing is to be done (operator page "Hide"); it shows again once the printer has not reported it for 2 min and then does |
+| `POST /api/operator/loads` | `{"printer_id", "task_id", "task_name", "plate", "items": [{"unit", "slot", "slot_name", "material", "color", "color_name", "out", "grams"}]}`: calls the operator to a printer to put spools in (a card on the operator page; one per printer, a new one replaces the old; closed when the printer starts a print). `DELETE /api/operator/loads/{id}` closes it |
 | `GET /api/events?printer=<id>&limit=<n>` | stored events, newest first |
 | `GET /api/printers/{id}/files?dir=/` | list one storage folder (folder sizes are totals) |
 | `POST /api/printers/{id}/files/delete` | `{"paths": [...]}`, returns deleted count and rejected files |
@@ -66,6 +67,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `PUT /api/nozzles/{id}` | the same fields but extruder and installed_at: edit; `POST /api/nozzles/{id}/remove`: taken off |
 | `POST /api/printers/{id}/plate/check` | the printer reads its plate marker (Bambu H2; homes first when needed), camera as backup |
 | `PUT /api/jobs/{id}/stop-reason` | `{"reason"}`: why the print was stopped |
+| `POST /api/jobs/{id}/bad` | `{"reason", "reprint"}`: a finished print found bad afterwards (also long after); `reprint` takes a queue print back from its task plate, so the plate is printed again. `DELETE` takes the mark back (a mistake) |
 | `GET /api/groups` | printer groups: `all`, `model:<model>` (automatic), then user groups `grp-...` |
 | `POST /api/groups` | `{"name", "printer_ids"}`: create a user group |
 | `PUT /api/groups/{id}` | `{"name", "printer_ids"}`: replace a user group |
@@ -88,6 +90,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `DELETE /api/queue/tasks/{id}` | remove a task (409 while its plates are printing) |
 | `PUT /api/queue/tasks/{id}/plates/{plate}` | `{"copies", "done", "reason"}`: correct the counts of a plate by hand (recorded; `manual_done` of the plate = done set by hand) |
 | `GET /api/queue/tasks/{id}/plate_edits` | the changes made by hand to the plate counts of a task: when, from, to, reason |
+| `GET /api/queue/tasks/{id}/plates/{plate}/prints` | the finished prints of a task plate, newest first: printer, when, the last-layer photo and sliced picture, a bad mark (to find which print a bad copy came from) |
 | `PUT /api/queue/order` | `{"ids"}`: these tasks first, in this order |
 | `GET /api/manage/purchases` | orders of filament, nozzles, build plates, parts: date, shop, link, bundle, price, currency, items (an item's `used`: plates or nozzles recorded from it) |
 | `POST /api/manage/purchases`, `PUT /api/manage/purchases/{id}`, `DELETE ...` | add, replace, remove an order (on replace, items sent with their `id` keep it, so plates and nozzles stay linked; a line taken out is unlinked) |
@@ -97,6 +100,9 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/manage/stock/counts` | `{"material", "color", "color_name", "grams", "note"}`: filament of this material and colour on the shelf now; `DELETE /api/manage/stock/counts/{id}` |
 | `GET /api/manage/report?month=YYYY-MM` | a month: tasks done, prints by outcome, print hours, utilization (hours printed of the month so far), filament, money spent; per printer; the last 12 months |
 | `GET /api/manage/hours?days=N&from=YYYY-MM-DD` | the printers hour by hour (default 7 days ending today, at most 92): per printer and local hour the minutes printing, waiting for the operator (print ended, bed not cleared), off, unknown (farm server not running), not yet |
+| `GET /api/manage/downtime?from&to` | waits for the operator (print ended, bed not cleared) in the period (days YYYY-MM-DD, both optional): per printer count, hours, median, longest, share of printing + waiting, how they ended; wait hours by hour of the day and weekday; the longest waits |
+| `GET /api/manage/failures?from&to` | prints that ended in the period: bad ones (failed, canceled after printing started, finished and rejected) with filament and time lost, by printer, product, material, reason; prints stopped before printing apart; the bad prints, newest first |
+| `GET /api/manage/estimates?from&to` | finished prints against the slicer: real time / slicer time (all, median, 10th-90th percentile), the printer's own print time where reported, measured filament / slicer grams; by printer and model; the prints |
 | `POST /api/queue/start` | `{"printer_id", "task_id", "plate", "timelapse", "slots": {"1": {"unit", "slot"}}}`: slice, send and start (slots: rules "manual", "same" and "one"); 409 with the check result when it does not fit |
 | `POST /api/queue/prepare` | same body as start: slice and draw only; answers `{"id", "result", "expires", "picture"}`. The print waits 10 min for its confirmation and holds the printer and the copy meanwhile (the queue page always goes this way) |
 | `GET /api/queue/prepared/{id}/picture` | the prepared print drawn from its G-code (PNG 720x720, colours of the loaded spools) |

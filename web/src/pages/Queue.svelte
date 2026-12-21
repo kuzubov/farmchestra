@@ -6,6 +6,7 @@
   // for each colour of the file. The plate is sliced at start. A finished print
   // counts the plate as done; failed or stopped prints go back to "left".
   import {
+    callOperator,
     projectThumbURL,
     createTask,
     deleteTask,
@@ -36,6 +37,9 @@
     Variant,
   } from '../lib/api';
   import BedClear from '../components/BedClear.svelte';
+  import BadPrint from '../components/BadPrint.svelte';
+  import { planLoad } from '../lib/loadplan';
+  import { stockLines } from '../lib/filament';
   import StartConfirm from '../components/StartConfirm.svelte';
   import Icon from '../components/Icon.svelte';
   import ProgressBar from '../components/ProgressBar.svelte';
@@ -52,6 +56,8 @@
   const nightText = $derived(q?.night ? ` (${q.night.from}-${q.night.to})` : '');
   let loadError = $state('');
   let showDone = $state(false);
+  // "Found a bad one" for a task (and plate).
+  let badFor = $state<{ t: QueueTask; plate?: number } | null>(null);
 
   async function load() {
     try {
@@ -370,6 +376,36 @@
   // material sliced again for it) may make it ready.
   function colourOnly(t: QueueTask, problems: { code: string }[]): boolean {
     return !t.started && t.colors === 'file' && problems.length > 0 && problems.every((p) => p.code === 'filament');
+  }
+
+  // missingOnly: only filaments the printer does not hold stop the plate, so
+  // the operator can be called to put them in.
+  function missingOnly(pc: PlateCheck): boolean {
+    const pr = pc.check.problems;
+    return pr.length > 0 && pr.every((p) => p.code === 'filament') && pc.check.filaments.some((f) => f.match === 'none');
+  }
+
+  // Calls the operator to the printer: the card on the operator page says
+  // which spool goes into which slot (see lib/loadplan).
+  let calling = $state<string | null>(null);
+  async function callFor(t: QueueTask, c: TaskPrinter, pc: PlateCheck) {
+    const p = live.printers[c.printer_id];
+    if (!p) return;
+    calling = `${t.id}:${c.printer_id}`;
+    try {
+      const plan = planLoad(p, pc.check, await stockLines());
+      if (!plan.items.length) {
+        toast('error', `No slot is free for ${plan.unplaced.join(', ')}`, 8000);
+        return;
+      }
+      await callOperator({ printer_id: p.id, task_id: t.id, task_name: t.name, plate: pc.plate, items: plan.items });
+      const what = plan.items.map((i) => `${i.material} ${i.color_name || '#' + i.color} -> ${i.slot_name}`).join(', ');
+      toast('ok', `Operator called to #${p.label}: ${what}${plan.unplaced.length ? `; no slot for ${plan.unplaced.join(', ')}` : ''}`, 8000);
+    } catch (err) {
+      toast('error', (err as Error).message, 8000);
+    } finally {
+      calling = null;
+    }
   }
 
   function oneSpool(t: QueueTask) {
@@ -954,6 +990,9 @@
               {#if p.manual_done}<span class="dim small" title="set by hand, not counted from prints"
                   >{p.manual_done > 0 ? '+' : ''}{p.manual_done} by hand</span
                 >{/if}
+              {#if p.done > 0}<button class="link small" title="A copy of this plate turned out bad after it left the bed"
+                  onclick={() => (badFor = { t, plate: p.plate })}>bad one?</button
+                >{/if}
             </td>
             <td>{p.left || ''}</td>
             <td class="desc">
@@ -1074,6 +1113,13 @@
                   {/if}
                 {:else}
                   <span class="bad small">not ready</span>
+                  {#if pc && missingOnly(pc)}
+                    <button
+                      title="Call the operator to this printer: the operator page shows which spool to put into which slot (empty slots first), and the farm names the slots when the operator confirms"
+                      disabled={calling !== null}
+                      onclick={() => callFor(t, c, pc)}>{calling === `${t.id}:${c.printer_id}` ? 'Calling...' : 'Call operator'}</button
+                    >
+                  {/if}
                   {#if pc && colourOnly(t, pc.check.problems)}
                     <button
                       title="Switch this task to 'choose at start': you pick the slot for each colour; a slot of another material is used with that material's slicer preset (the farm slices the project again)"
@@ -1165,6 +1211,20 @@
   </div>
 {/each}
 
+{#if badFor}
+  {@const bt = badFor.t}
+  <BadPrint
+    title={`${bt.name}`}
+    task={bt.id}
+    plates={bt.plates.map((p) => ({ plate: p.plate, name: p.name, copies: p.copies, done: p.done }))}
+    plate={badFor.plate}
+    onclose={(changed) => {
+      badFor = null;
+      if (changed) void load();
+    }}
+  />
+{/if}
+
 {#if done.length}
   <button class="link" onclick={() => (showDone = !showDone)}>{showDone ? 'Hide' : 'Show'} finished tasks ({done.length})</button>
   {#if showDone}
@@ -1180,6 +1240,7 @@
           <span class="good small">done {sum.done} / {sum.copies} plates</span>
           <span class="dim small">{t.done_at ? new Date(t.done_at).toLocaleString() : ''}</span>
           <span class="spacer"></span>
+          <button title="A copy turned out bad after it left the bed" onclick={() => (badFor = { t })}>Found a bad one</button>
           <button
             title="Print one more set"
             onclick={() => act(() => Promise.all(t.plates.map((p) => setTaskPlate(t.id, p.plate, p.copies + 1, p.done))))}

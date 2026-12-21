@@ -67,6 +67,8 @@ type Service struct {
 	toName map[int64]*store.SpoolAsk
 	// pendingSlots: slot settings made while the printer printed (SetLater).
 	pendingSlots map[string]map[slotRef]*PendingSlot
+	// loads: the open calls to load spools, by printer (loads.go).
+	loads map[string]*LoadCall
 	// codes: Creality material codes by material, learned from the slots.
 	codes   map[string]string
 	setSlot func(context.Context, string, printer.SlotSetting) error // test hook
@@ -77,7 +79,7 @@ func New(log *slog.Logger, h *hub.Hub, st *store.Store, d Drivers, filaments map
 	return &Service{log: log, hub: h, store: st, drivers: d, filaments: filaments,
 		since: map[string]since{}, lastActive: map[string]slotRef{}, known: map[string]map[slotRef]desc{},
 		open: map[int64]*store.SpoolAsk{}, asked: map[string]bool{}, toName: map[int64]*store.SpoolAsk{},
-		pendingSlots: map[string]map[slotRef]*PendingSlot{}, codes: map[string]string{}}
+		pendingSlots: map[string]map[slotRef]*PendingSlot{}, codes: map[string]string{}, loads: map[string]*LoadCall{}}
 }
 
 // Run follows the hub until ctx ends.
@@ -98,6 +100,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.log.Error("operator: load questions", "err", err)
 	}
 	s.loadPending(ctx)
+	s.loadLoads(ctx)
 	s.loadCodes(ctx)
 	s.loadDismissed(ctx)
 	msgs, cancel := s.hub.Subscribe()
@@ -149,6 +152,7 @@ func runout(st printer.Status) bool {
 }
 
 func (s *Service) onStatus(ctx context.Context, st printer.Status) {
+	s.dropLoadOnPrint(ctx, st)
 	if !st.Online {
 		return // offline: nothing is known, keep what was
 	}

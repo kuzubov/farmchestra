@@ -114,6 +114,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/usage", s.handleUsage)
 	mux.HandleFunc("GET /api/usage/jobs", s.handleUsageJobs)
 	mux.HandleFunc("PUT /api/jobs/{id}/stop-reason", s.handleStopReason)
+	mux.HandleFunc("POST /api/jobs/{id}/bad", s.handleJobBad)
+	mux.HandleFunc("DELETE /api/jobs/{id}/bad", s.handleJobBad)
 	mux.HandleFunc("PUT /api/printers/{id}/recording", s.handleRecording)
 	mux.HandleFunc("GET /api/media", s.handleMediaList)
 	mux.HandleFunc("GET /media/{id}", s.handleMediaFile)
@@ -812,6 +814,8 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 type BedKeeper interface {
 	BedClear(ctx context.Context, printerID, reason string, rejected bool) error
 	StopReason(ctx context.Context, jobID int64, reason string) error
+	MarkBad(ctx context.Context, jobID int64, reason string, reprint bool) error
+	UnmarkBad(ctx context.Context, jobID int64) error
 }
 
 // UseBed enables the "bed is clear" confirmation.
@@ -838,6 +842,43 @@ func (s *Server) handleBedClear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleJobBad marks a finished print found bad afterwards (POST
+// {"reason", "reprint"}) or takes the mark back (DELETE).
+func (s *Server) handleJobBad(w http.ResponseWriter, r *http.Request) {
+	if s.bed == nil {
+		writeError(w, http.StatusNotImplemented, "not available")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad job id")
+		return
+	}
+	if r.Method == http.MethodDelete {
+		err = s.bed.UnmarkBad(r.Context(), id)
+	} else {
+		var req struct {
+			Reason  string `json:"reason"`
+			Reprint bool   `json:"reprint"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			writeError(w, http.StatusBadRequest, "need {reason, reprint}")
+			return
+		}
+		err = s.bed.MarkBad(r.Context(), id, req.Reason, req.Reprint)
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, jobs.ErrReasonNeeded), errors.Is(err, jobs.ErrNotFinished), errors.Is(err, store.ErrNotRejected):
+		writeError(w, http.StatusConflict, err.Error())
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
 }
 
 // handleStopReason records why a person stopped a print.

@@ -26,6 +26,7 @@ const (
 	KindBed     = "bed"     // a finished print waits to be taken off
 	KindError   = "error"   // the printer reports an error, the print goes on
 	KindSpool   = "spool"   // say what a spool is
+	KindLoad    = "load"    // put spools in for the next print (a person called)
 )
 
 // SlotRef names one slot of a printer.
@@ -54,6 +55,8 @@ type Task struct {
 	Ask *store.SpoolAsk `json:"ask,omitempty"`
 	// Bed: the print waiting to be taken off.
 	Bed *printer.BedJob `json:"bed,omitempty"`
+	// Load: the spools to put in (task "load").
+	Load *LoadCall `json:"load,omitempty"`
 }
 
 // Overview is the operator page.
@@ -146,6 +149,18 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 			out.Tasks = append(out.Tasks, Task{ID: fmt.Sprintf("spool:%d", a.ID), Kind: KindSpool, Level: level,
 				PrinterID: st.ID, Since: a.CreatedAt, Ask: &a, Slot: &SlotRef{a.Unit, a.Slot, a.ExtID, a.SlotName}})
 		}
+	}
+	online := map[string]bool{}
+	for _, st := range s.hub.Snapshot() {
+		online[st.ID] = st.Online
+	}
+	for _, c := range s.Loads() {
+		if !online[c.PrinterID] {
+			continue
+		}
+		c := c
+		out.Tasks = append(out.Tasks, Task{ID: c.ID, Kind: KindLoad, Level: LevelNotice, PrinterID: c.PrinterID,
+			Since: c.At, Load: &c})
 	}
 	sortTasks(out.Tasks)
 	out.Pending = s.PendingSlots()

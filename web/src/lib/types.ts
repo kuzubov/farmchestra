@@ -365,7 +365,7 @@ export interface SpoolAsk {
 
 export interface OperatorTask {
   id: string;
-  kind: 'stopped' | 'bed' | 'error' | 'spool';
+  kind: 'stopped' | 'bed' | 'error' | 'spool' | 'load';
   level: 'critical' | 'warning' | 'notice' | 'info';
   printer_id: string;
   since: string;
@@ -375,6 +375,7 @@ export interface OperatorTask {
   slot?: { unit: number; slot: number; ext_id?: number; name: string };
   ask?: SpoolAsk;
   bed?: BedJob;
+  load?: import('./api').LoadCall; // kind 'load': the spools to put in
 }
 
 export interface OperatorOverview {

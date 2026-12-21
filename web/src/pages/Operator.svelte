@@ -11,6 +11,7 @@
   import { farmState, jobTitle, slotName } from '../lib/format';
   import type { OperatorOverview, OperatorTask, SpoolAsk, Status, SystemFilament, Tray } from '../lib/types';
   import BedClear from '../components/BedClear.svelte';
+  import LoadCard from '../components/LoadCard.svelte';
   import SpoolQuestion from '../components/SpoolQuestion.svelte';
   import SlotMap from '../components/SlotMap.svelte';
   import SpoolSetup, { type Draft } from '../components/SpoolSetup.svelte';
@@ -280,6 +281,7 @@
     bed: 'Next print waits',
     error: 'Check - print goes on',
     spool: 'Say what the spool is',
+    load: 'Put spools in',
   };
 
   // Printer strip: every online printer and what it needs.
@@ -378,6 +380,8 @@
               take the plate off
             {:else if t.kind === 'error'}
               {t.reason}
+            {:else if t.kind === 'load' && t.load}
+              put {t.load.items.length === 1 ? 'a spool' : `${t.load.items.length} spools`} in for the next print
             {:else if t.ask}
               the spool in {t.ask.slot_name} was changed
             {/if}
@@ -387,6 +391,8 @@
               {jobTitle(p)}{p.total_layers ? ` - layer ${p.layer} of ${p.total_layers}` : ''} - waits for you since {clock(t.since)}
             {:else if t.kind === 'bed' && t.bed}
               {t.bed.name} - {t.bed.result} {clock(t.bed.since)}
+            {:else if t.kind === 'load' && t.load}
+              {t.load.task_name ?? ''}{t.load.plate ? ` - plate ${t.load.plate}` : ''} - called {clock(t.since)}
             {:else if t.kind === 'spool' && t.ask}
               Put in {clock(t.ask.created_at)}{t.ask.job_id ? ' during a print' : ''} - the AMS cannot read this spool
             {/if}
@@ -479,6 +485,8 @@
         <span class="step">Look at the printer, fix what it says, then press Resume on its screen.</span>
       {:else if t.kind === 'bed' && p}
         <div class="bedbox"><BedClear {p} /></div>
+      {:else if t.kind === 'load' && t.load && p}
+        <LoadCard {p} call={t.load} {filaments} ondone={load} />
       {/if}
     </section>
   {:else}

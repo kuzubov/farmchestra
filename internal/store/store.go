@@ -459,6 +459,10 @@ var migrations = []string{
 	// The shop's order number of a one-off order.
 	`ALTER TABLE projects ADD COLUMN order_ref TEXT NOT NULL DEFAULT '';
 	ALTER TABLE deleted_projects ADD COLUMN order_ref TEXT NOT NULL DEFAULT '';`,
+	// A rejected print taken back from its task plate (to print it again);
+	// 0 for one only marked bad. Old rejects were all taken back.
+	`ALTER TABLE print_jobs ADD COLUMN reject_reprint INTEGER NOT NULL DEFAULT 0;
+	UPDATE print_jobs SET reject_reprint = 1 WHERE rejected_at != '' AND task_id > 0;`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

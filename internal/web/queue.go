@@ -24,6 +24,7 @@ func (s *Server) queueRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/queue/tasks/{id}", s.handleTaskDelete)
 	mux.HandleFunc("PUT /api/queue/tasks/{id}/plates/{plate}", s.handleTaskPlate)
 	mux.HandleFunc("GET /api/queue/tasks/{id}/plate_edits", s.handleTaskPlateEdits)
+	mux.HandleFunc("GET /api/queue/tasks/{id}/plates/{plate}/prints", s.handlePlatePrints)
 	mux.HandleFunc("PUT /api/queue/order", s.handleQueueOrder)
 	mux.HandleFunc("POST /api/queue/tasks/{id}/issues-seen", s.handleTaskIssuesSeen)
 	mux.HandleFunc("POST /api/queue/start", s.handleQueueStart)
@@ -194,6 +195,26 @@ func (s *Server) handleTaskPlateEdits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, edits)
+}
+
+// handlePlatePrints lists the finished prints of a task plate (to find which
+// one a bad copy came from).
+func (s *Server) handlePlatePrints(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok || !s.queueReady(w) {
+		return
+	}
+	plate, err := strconv.Atoi(r.PathValue("plate"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad plate")
+		return
+	}
+	list, err := s.store.PlatePrints(r.Context(), id, plate)
+	if err != nil {
+		queueError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 // handleTaskIssuesSeen marks the failed prints of a task so far as seen.

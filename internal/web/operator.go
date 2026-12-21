@@ -16,6 +16,47 @@ func (s *Server) operatorRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/operator", s.handleOperator)
 	mux.HandleFunc("POST /api/operator/asks/{id}/answer", s.handleOperatorAnswer)
 	mux.HandleFunc("POST /api/operator/errors/hide", s.handleOperatorHideError)
+	mux.HandleFunc("POST /api/operator/loads", s.handleOperatorLoad)
+	mux.HandleFunc("DELETE /api/operator/loads/{id}", s.handleOperatorLoadDone)
+}
+
+// handleOperatorLoad calls the operator to a printer to put spools in
+// (operator.LoadCall); a new call for the printer replaces the old one.
+func (s *Server) handleOperatorLoad(w http.ResponseWriter, r *http.Request) {
+	if s.operator == nil {
+		writeError(w, http.StatusNotImplemented, "not available")
+		return
+	}
+	var c operator.LoadCall
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, ok := s.hub.Get(c.PrinterID); !ok {
+		writeError(w, http.StatusNotFound, "no such printer")
+		return
+	}
+	c, err := s.operator.AddLoad(r.Context(), c)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+// handleOperatorLoadDone closes a load call: the spools are in, or it is cancelled.
+func (s *Server) handleOperatorLoadDone(w http.ResponseWriter, r *http.Request) {
+	if s.operator == nil {
+		writeError(w, http.StatusNotImplemented, "not available")
+		return
+	}
+	if err := s.operator.DropLoad(r.Context(), r.PathValue("id")); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // handleOperatorHideError hides {printer_id, code}: an error the printer keeps

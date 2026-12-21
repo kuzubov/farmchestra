@@ -2,9 +2,10 @@
   // Recent print jobs of a printer with what was done after them and their videos.
   import { untrack } from 'svelte';
   import { live } from '../lib/live.svelte';
-  import { mediaURL, printerJobsPage, setStopReason, unlinkedMedia } from '../lib/api';
+  import { mediaURL, printerJobsPage, setStopReason, unlinkedMedia, unmarkJobBad } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
   import StopReason from './StopReason.svelte';
+  import BadPrint from './BadPrint.svelte';
   import { fmtBytes, fmtMinutes } from '../lib/format';
   import type { Job, Media, Status } from '../lib/types';
 
@@ -13,6 +14,17 @@
   let jobs = $state<Job[]>([]);
   let archived = $state<Media[]>([]);
   let showArchived = $state(false);
+  let badJob = $state<Job | null>(null);
+
+  async function unmark(j: Job) {
+    try {
+      await unmarkJobBad(j.id);
+      toast('ok', 'The print counts as good again', 4000);
+      void load();
+    } catch (err) {
+      toast('error', (err as Error).message, 8000);
+    }
+  }
 
   // Pages: the size is kept in this browser.
   const sizes = [10, 20, 50, 100];
@@ -168,6 +180,13 @@
           {#if j.rejected_at}
             <div class="stop small">
               <span class="dim">Finished, but found bad:</span> <b>{j.reject_reason}</b>
+              <button class="link" title="It was marked bad by mistake" onclick={() => unmark(j)}>undo</button>
+            </div>
+          {:else if j.result === 'finished'}
+            <div class="small">
+              <button class="link dim" title="This print turned out bad after it left the bed" onclick={() => (badJob = j)}
+                >came out bad?</button
+              >
             </div>
           {/if}
           {#if j.cleanup}<div class="cleanup dim small">{j.cleanup}</div>{/if}
@@ -224,6 +243,18 @@
     {/if}
   {/if}
 </section>
+
+{#if badJob}
+  {@const bj = badJob}
+  <BadPrint
+    title={bj.name}
+    job={bj.id}
+    onclose={(changed) => {
+      badJob = null;
+      if (changed) void load();
+    }}
+  />
+{/if}
 
 <style>
   .jhead {

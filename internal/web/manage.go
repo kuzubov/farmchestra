@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -26,6 +27,15 @@ func (s *Server) manageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/manage/report", s.handleReport)
 	mux.HandleFunc("GET /api/manage/hours", s.handleHours)
 	mux.HandleFunc("GET /api/manage/cost", s.handleCost)
+	mux.HandleFunc("GET /api/manage/downtime", s.handlePeriodReport(func(ctx context.Context, from, to time.Time) (any, error) {
+		return s.manage.Downtime(ctx, from, to)
+	}))
+	mux.HandleFunc("GET /api/manage/failures", s.handlePeriodReport(func(ctx context.Context, from, to time.Time) (any, error) {
+		return s.manage.Failures(ctx, from, to)
+	}))
+	mux.HandleFunc("GET /api/manage/estimates", s.handlePeriodReport(func(ctx context.Context, from, to time.Time) (any, error) {
+		return s.manage.Estimates(ctx, from, to)
+	}))
 	mux.HandleFunc("GET /api/manage/filament", s.handleFilament)
 	mux.HandleFunc("GET /api/manage/calendar", s.handleCalendar)
 	mux.HandleFunc("GET /api/manage/power", s.handlePowerMeter)
@@ -286,10 +296,9 @@ func (s *Server) handleHours(w http.ResponseWriter, r *http.Request) {
 
 // handleCost reports the cost of the prints that ended from ?from= to ?to=
 // (YYYY-MM-DD, both days included; no from = all prints, no to = today).
-func (s *Server) handleCost(w http.ResponseWriter, r *http.Request) {
-	if !s.manageReady(w) {
-		return
-	}
+// period reads ?from=YYYY-MM-DD&to=YYYY-MM-DD (both days included; left out:
+// from the beginning, to now).
+func period(r *http.Request) (time.Time, time.Time, error) {
 	day := func(v string) (time.Time, error) {
 		return time.ParseInLocation(time.DateOnly, v, time.Local)
 	}
@@ -297,18 +306,48 @@ func (s *Server) handleCost(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("from"); v != "" {
 		t, err := day(v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "from is YYYY-MM-DD")
-			return
+			return from, to, errors.New("from is YYYY-MM-DD")
 		}
 		from = t
 	}
 	if v := r.URL.Query().Get("to"); v != "" {
 		t, err := day(v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "to is YYYY-MM-DD")
-			return
+			return from, to, errors.New("to is YYYY-MM-DD")
 		}
 		to = t.AddDate(0, 0, 1)
+	}
+	return from, to, nil
+}
+
+// handlePeriodReport serves a report over ?from&to.
+func (s *Server) handlePeriodReport(build func(ctx context.Context, from, to time.Time) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.manageReady(w) {
+			return
+		}
+		from, to, err := period(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		rep, err := build(r.Context(), from, to)
+		if err != nil {
+			manageError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, rep)
+	}
+}
+
+func (s *Server) handleCost(w http.ResponseWriter, r *http.Request) {
+	if !s.manageReady(w) {
+		return
+	}
+	from, to, err := period(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	rep, err := s.manage.Cost(r.Context(), from, to)
 	if err != nil {

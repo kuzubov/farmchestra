@@ -4,6 +4,19 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Queue: "Call operator" next to a free printer that lacks only filament for the plate. The operator page gets a
+  big card: which spool (material and the stock colour) goes into which slot, empty slots first, and what comes out.
+  "Spools are in" names the slots on the printer; the card goes away by itself when the printer starts a print.
+- A copy found bad after it left the bed (also long after) can be marked: in the queue ("bad one?" on a plate,
+  "Found a bad one" on a finished task) the farm lists the prints of that plate with the printer, the time and the
+  photo at the last layer, to pick the one it came from, or "don't know which printer" (the plate counts one good
+  print less, no printer is charged). On a printer's print history: "came out bad?". "Print it again" puts the
+  plate back into the queue; a mark made by mistake can be undone. The Failures report counts these marks.
+- Three new reports (Manager > Reports): "Operator downtime" (how long printers stood with a finished print on the
+  bed, by printer, hour of the day and day of the week, the longest waits), "Failures" (failed, stopped and bad
+  prints by printer, material, product and reason, with the filament and time they cost; prints stopped before
+  printing are counted apart) and "Slicer accuracy" (real print time and, where the printer measures it, filament
+  against the slicer's figures, by printer and model).
 - One-off orders are never matched by name any more: every one-off send through the intake API is a new
   order, even when another order has the same name (custom orders often do). A send goes into an order the
   farm has only by the shop's order number (new field `order`, shown with the order in the catalog, on the

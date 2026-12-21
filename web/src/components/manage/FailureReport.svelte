@@ -1,0 +1,362 @@
+<script lang="ts">
+  // Failures: which prints went wrong (failed, canceled, or finished and found bad), where, why,
+  // and what they wasted. Prints stopped before anything was printed are counted apart.
+  import { onMount } from 'svelte';
+  import { failureReport } from '../../lib/api';
+  import type { FailSum, FailureReport } from '../../lib/api';
+  import { periods, periodRange, savedPeriod } from '../../lib/period';
+  import type { Period } from '../../lib/period';
+  import { toast } from '../../lib/toasts.svelte';
+
+  const key = 'reports.failures.period';
+  let period = $state<Period>(savedPeriod(key));
+  let report = $state<FailureReport | null>(null);
+  let loading = $state(false);
+  let allProjects = $state(false);
+
+  async function load() {
+    loading = true;
+    localStorage.setItem(key, period);
+    try {
+      const [from, to] = periodRange(period);
+      report = await failureReport(from, to);
+    } catch (err) {
+      toast('error', (err as Error).message, 7000);
+    } finally {
+      loading = false;
+    }
+  }
+  onMount(() => void load());
+
+  function kg(g: number): string {
+    if (!g) return '0 g';
+    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
+  }
+  function hours(h: number): string {
+    if (!h) return '0 h';
+    return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
+  }
+  function pct(x: number): string {
+    return `${Math.round(x * 100)}%`;
+  }
+  function when(s: string): string {
+    return new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  function kinds(s: FailSum): string {
+    const out: string[] = [];
+    if (s.failed) out.push(`${s.failed} failed`);
+    if (s.canceled) out.push(`${s.canceled} stopped`);
+    if (s.rejected) out.push(`${s.rejected} came out bad`);
+    return out.join(', ');
+  }
+  const kindText: Record<string, string> = { failed: 'failed', canceled: 'stopped', rejected: 'came out bad' };
+  const photo = (id: number) => `/media/${id}`;
+  const rateMax = (list: FailSum[]) => Math.max(0.01, ...list.map((s) => s.rate));
+  const projects = $derived(report ? (allProjects ? report.projects : report.projects.slice(0, 10)) : []);
+</script>
+
+{#snippet groupTable(title: string, list: FailSum[], label: string)}
+  <section class="panel">
+    <h3>{title}</h3>
+    {#if !list.length}
+      <p class="dim">Nothing printed in this period.</p>
+    {:else}
+      {@const max = rateMax(list)}
+      <table>
+        <thead>
+          <tr>
+            <th>{label}</th>
+            <th class="num">Prints</th>
+            <th class="num">Bad</th>
+            <th>Bad share</th>
+            <th class="num">Filament lost</th>
+            <th class="num">Time lost</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each list as s (s.name)}
+            <tr>
+              <td>{s.name}</td>
+              <td class="num">{s.prints}</td>
+              <td class="num" title={kinds(s)}>{s.bad}</td>
+              <td>
+                <div class="track" title={kinds(s) || 'no bad prints'}>
+                  <div class="fill bad" style:width={`${(s.rate / max) * 100}%`}></div>
+                  <span class="tval">{pct(s.rate)}</span>
+                </div>
+              </td>
+              <td class="num">{kg(s.waste_g)}</td>
+              <td class="num">{hours(s.waste_h)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+  </section>
+{/snippet}
+
+<div class="bar">
+  <h2>Failures</h2>
+  <div class="seg no-print">
+    {#each periods as p (p.id)}
+      <button
+        class:on={period === p.id}
+        disabled={loading}
+        onclick={() => {
+          period = p.id;
+          void load();
+        }}>{p.label}</button
+      >
+    {/each}
+  </div>
+  <span class="grow"></span>
+  <button class="no-print" onclick={() => window.print()}>Save as PDF</button>
+</div>
+
+{#if report}
+  {@const t = report.total}
+  <div class="tiles">
+    <div class="tile">
+      <div class="v">{t.bad} <span class="of dim">of {t.prints}</span></div>
+      <div class="k">prints went wrong ({pct(t.rate)})</div>
+      <div class="s dim">
+        {kinds(t) || 'none'}{#if report.unknown_bad}; and {report.unknown_bad} found bad, printer not known{/if}
+      </div>
+    </div>
+    <div class="tile">
+      <div class="v">{kg(t.waste_g)}</div>
+      <div class="k">filament lost</div>
+    </div>
+    <div class="tile">
+      <div class="v">{hours(t.waste_h)}</div>
+      <div class="k">printer time lost</div>
+    </div>
+    <div class="tile">
+      <div class="v">{report.not_started}</div>
+      <div class="k">stopped before printing</div>
+      <div class="s dim">refused plate, start errors; not counted above</div>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h3>Reasons</h3>
+    {#if !report.reasons.length}
+      <p class="dim">No bad prints in this period.</p>
+    {:else}
+      {@const max = Math.max(1, ...report.reasons.map((r) => r.bad))}
+      <div class="reasons" role="list">
+        {#each report.reasons as r (r.name)}
+          <div class="rrow" role="listitem" title={`${kg(r.waste_g)}, ${hours(r.waste_h)} lost`}>
+            <div class="rname" class:dim={r.name === 'no reason given'}>{r.name}</div>
+            <div class="track">
+              <div class="fill bad" style:width={`${(r.bad / max) * 100}%`}></div>
+              <span class="tval">{r.bad}</span>
+            </div>
+            <div class="dim small num">{kg(r.waste_g)} &middot; {hours(r.waste_h)}</div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </section>
+
+  <div class="two">
+    {@render groupTable('By printer', report.printers, 'Printer')}
+    {@render groupTable('By material', report.materials, 'Material')}
+  </div>
+  {@render groupTable('By product', projects, 'Product')}
+  {#if report.projects.length > 10}
+    <button class="small no-print more" onclick={() => (allProjects = !allProjects)}
+      >{allProjects ? 'Show the first 10' : `Show all ${report.projects.length}`}</button
+    >
+  {/if}
+
+  {#if report.list.length}
+    <section class="panel">
+      <h3>Bad prints <span class="dim count">newest first</span></h3>
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>Ended</th>
+            <th>Printer</th>
+            <th>Print</th>
+            <th>What</th>
+            <th>Reason</th>
+            <th class="num">Lost</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each report.list as f (f.job_id)}
+            <tr>
+              <td class="ph">
+                {#if f.photo_id}
+                  <a href={photo(f.photo_id)} target="_blank" rel="noopener"><img src={photo(f.photo_id)} alt="" loading="lazy" /></a>
+                {/if}
+              </td>
+              <td class="dim nowrap">{when(f.end)}</td>
+              <td><b>{f.label}</b></td>
+              <td>
+                {f.project === 'Not sent by the farm' ? f.name : f.project}{#if f.plate}{' '}<span class="dim small">{f.plate}</span>{/if}
+              </td>
+              <td class="nowrap">
+                {kindText[f.kind] ?? f.kind}{#if f.kind !== 'rejected' && f.progress >= 0}{' '}<span class="dim small">at {f.progress}%</span>{/if}
+              </td>
+              <td class:dim={f.reason === 'no reason given'}>{f.reason}</td>
+              <td class="num">{kg(f.grams)}, {hours(f.hours)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </section>
+  {/if}
+  <p class="note dim no-print">
+    Bad = failed, stopped (canceled) after printing started, or finished and marked "came out bad". Filament lost is
+    what the printer measured, else the slicer's figure (part of it for a print stopped midway); time lost is start to
+    end.
+  </p>
+{:else}
+  <p class="dim">Loading...</p>
+{/if}
+
+<style>
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .bar h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .grow {
+    flex: 1;
+  }
+  .seg {
+    display: flex;
+    gap: 2px;
+  }
+  .seg button.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: var(--gap);
+    margin-bottom: var(--gap);
+  }
+  .tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+  .tile .v {
+    font-size: 26px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .tile .v .of {
+    font-size: 15px;
+    font-weight: 400;
+  }
+  .tile .k {
+    color: var(--text-dim);
+  }
+  .tile .s {
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  section {
+    margin-bottom: var(--gap);
+  }
+  h3 .count {
+    font-weight: 400;
+    font-size: 12px;
+    margin-left: 8px;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  th {
+    color: var(--text-dim);
+    font-weight: 500;
+    font-size: 12px;
+  }
+  .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .nowrap {
+    white-space: nowrap;
+  }
+  .track {
+    position: relative;
+    min-width: 110px;
+    height: 16px;
+  }
+  .fill {
+    height: 100%;
+    border-radius: 0 4px 4px 0;
+  }
+  .bad {
+    background: var(--danger);
+  }
+  .tval {
+    position: absolute;
+    left: 6px;
+    top: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text);
+    text-shadow: 0 0 3px var(--bg);
+  }
+  .reasons {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .rrow {
+    display: grid;
+    grid-template-columns: minmax(180px, 2fr) 3fr minmax(110px, auto);
+    gap: 10px;
+    align-items: center;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--gap);
+  }
+  @media (max-width: 900px) {
+    .two {
+      grid-template-columns: 1fr;
+    }
+  }
+  .ph img {
+    width: 48px;
+    height: 36px;
+    object-fit: cover;
+    border-radius: 4px;
+    display: block;
+  }
+  .more {
+    margin: -4px 0 var(--gap);
+  }
+  .note {
+    font-size: 12px;
+  }
+</style>
