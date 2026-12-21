@@ -165,7 +165,7 @@
         {#each installed as n (n.id)}
           {@const w = wear(n)}
           <tr>
-            <td><a href={printerHref(n.printer_id)}>{printer(n.printer_id)}</a>{#if slot(n)} <span class="dim">{slot(n)}</span>{/if}</td>
+            <td><a href={printerHref(n.printer_id)}>{printer(n.printer_id)}</a>{#if slot(n)}<span class="dim">&nbsp;{slot(n)}</span>{/if}</td>
             <td>{kind(n)}{#if n.note}<div class="dim small">{n.note}</div>{/if}</td>
             <td class="num">{n.prints}</td>
             <td class="num">{hours(n.print_s)}</td>
@@ -231,7 +231,7 @@
       <tbody>
         {#each removed as n (n.id)}
           <tr>
-            <td><a href={printerHref(n.printer_id)}>{printer(n.printer_id)}</a>{#if slot(n)} <span class="dim">{slot(n)}</span>{/if}</td>
+            <td><a href={printerHref(n.printer_id)}>{printer(n.printer_id)}</a>{#if slot(n)}<span class="dim">&nbsp;{slot(n)}</span>{/if}</td>
             <td>{kind(n)}{#if n.note}<div class="dim small">{n.note}</div>{/if}</td>
             <td class="num">{n.prints}</td>
             <td class="num">{hours(n.print_s)}</td>

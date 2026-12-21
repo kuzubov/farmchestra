@@ -17,6 +17,7 @@ NAV = [
     ("queue.html", "Print queue"),
     ("projects.html", "Projects"),
     ("statistics.html", "Statistics"),
+    ("maintenance.html", "Parts and service"),
     ("features.html", "Features"),
     ("privacy.html", "Network use and privacy"),
     ("faq.html", "FAQ"),

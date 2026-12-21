@@ -55,6 +55,7 @@
   const max = $derived(Math.max(1, ...rows.map((r) => r.g)));
   const kg = (g: number) => (g / 1000).toFixed(g >= 10000 ? 1 : 2);
   const day = (t: string) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  const short = (t: string) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' });
 
   async function changed(r: Row) {
     if (!confirm(`Record a new PTFE tube in ${r.name}? The slot counts from zero again.`)) return;
@@ -104,13 +105,13 @@
             <td class="num">{kg(r.g)} kg</td>
             <td class="small info">
               {#if r.tube}
-                <span class="dim" title="Tube changed {day(r.tube.installed_at)}">since {day(r.tube.installed_at)}</span>
+                <span class="dim" title="Tube changed {day(r.tube.installed_at)}">since {short(r.tube.installed_at)}</span>
                 {#if editing === r.key}
                   change after <input type="number" min="0" step="1" bind:value={limit} /> kg
                   <button class="small primary" disabled={busy} onclick={() => saveLimit(r)}>Save</button>
                   <button class="small" onclick={() => (editing = null)}>Cancel</button>
                 {:else}
-                  {#if r.tube.limit_kg > 0}<span class:bad={w >= 1}>{w >= 1 ? 'time to change' : `${consumableLeft(r.tube)} left`}</span>{/if}
+                  {#if r.tube.limit_kg > 0}<span class="dim">&middot;</span> <span class:bad={w >= 1}>{w >= 1 ? 'time to change' : `${consumableLeft(r.tube)} left`}</span>{/if}
                   <button class="link" onclick={() => ((editing = r.key), (limit = r.tube?.limit_kg ?? 0))}>limit</button>
                 {/if}
               {:else}

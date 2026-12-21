@@ -1,0 +1,62 @@
+title: Parts and service - Farmchestra
+<h1>Parts and service</h1>
+<p class="lead">Printers wear. Nozzles, PTFE tubes, wipers and rails all have a life, and a farm that runs day and night
+uses it up faster than you think. Farmchestra counts the work every part has done, from the prints it records anyway,
+and tells you what is due. You decide when to stop a printer for it.</p>
+<p>Everything here is counted from your own prints, on your own computer. Nothing is filled in for you: you name the
+parts and the jobs you care about, with the limits you trust. The screenshots show a demo farm.</p>
+
+<h2>Purchases</h2>
+<p><a href="img/purchases.png"><img class="shot" src="img/purchases.png" alt="Purchases: orders from shops with filament, nozzles, build plates and printer parts, each with its price" width="1440" height="800"></a></p>
+<p>Record what you buy: filament, nozzles, build plates and other parts, one order at a time, with the price of each
+line or one price for a bundle. Filament bought here is counted in the filament stock (see
+<a href="statistics.html">Statistics</a>); nozzles, plates and parts can be linked to the purchase line they came from,
+so you see what a part cost and how long it lasted.</p>
+
+<h2>Nozzles</h2>
+<p><a href="img/nozzles.png"><img class="shot" src="img/nozzles.png" alt="Nozzles: every nozzle on every printer with prints, hours, filament and what is left to its limit; and the list of filaments that wear nozzles faster" width="1440" height="870"></a></p>
+<p>Record the nozzle on each extruder once, on the printer's page. From then on it counts its prints, print hours and
+kilograms of filament, and counts down to the limits you set. When you put a new one on, the old one goes to the
+history with what it did.</p>
+<p>Not all filament wears a nozzle alike. Glow-in-the-dark and carbon fibre filaments are abrasive, so by default their
+grams count three times toward the kilogram limit. The list is yours to change: any word found in the material, the
+spool name or the slicer preset, with its own factor. A change counts the whole history again.</p>
+
+<h2>Consumables and PTFE tubes</h2>
+<p><a href="img/printer-parts.png"><img class="shot" src="img/printer-parts.png" alt="Printer page: nozzles, filament fed through each AMS slot since its PTFE tube was changed, consumables such as the nozzle wiper, and the service jobs" width="1440" height="1250"></a></p>
+<p><strong>PTFE tubes</strong>: every AMS slot shows how much filament went through it since its tube was changed.
+Press "Tube changed" when you replace one; set a limit in kilograms if you want a countdown. When the operator is
+called to load spools, the farm puts new spools into the least worn of the slots that would do, so the wear spreads.</p>
+<p><strong>Other parts</strong>: the list starts empty. Add what you replace on your printers: the nozzle wiper, the
+rail grease, a carbon filter, a belt. Each part counts its prints, hours and filament from the day it went on, with a
+limit in hours or kilograms if you give one. "Replaced" records a new one with the same limits; the old one stays in
+the history, so the farm learns how long each kind of part really lasts.</p>
+<p><a href="img/consumables.png"><img class="shot" src="img/consumables.png" alt="Manager, Consumables: every part on every printer, the most worn first, with what is left to its limit" width="1440" height="830"></a></p>
+<p>Manager &gt; Consumables lists every part on every printer, the most worn first, and how long the parts taken off
+lasted on average.</p>
+
+<h2>Service</h2>
+<p>Some work is not a part: oil the rails, clean the fans, check the belts. Name such jobs on each printer's page, with
+how often they are due: every so many print hours, kilograms of filament or days, whichever comes first. If you did a
+job before you started counting, say when.</p>
+<p><a href="img/service.png"><img class="shot" src="img/service.png" alt="Manager, Service: every service job and every part with a limit on every printer, the most due first, with what is planned" width="1440" height="820"></a></p>
+<p>Manager &gt; Service shows everything the farm needs, the most due first: the service jobs and the parts with a
+limit. Deadlines are soft. A late job is shown in red, and that is all: in a rush a printer keeps
+printing. When you choose, tick what to do ("Tick all due" picks everything at or near its limit) and give it to the
+operator for a day:</p>
+<ul>
+  <li><strong>all on that day</strong>: stop the whole farm for one service day;</li>
+  <li><strong>one printer a day</strong>: from that day, one printer at a time, so the farm never stops.</li>
+</ul>
+<p>A planned service can be moved to another day, cancelled, or finished by hand.</p>
+
+<h3>On the operator page</h3>
+<p><a href="img/service-card.png"><img class="shot" src="img/service-card.png" alt="Operator page: a service card for printer 2 with the jobs to do, ticked one by one, and a Service finished button" width="1440" height="585"></a></p>
+<p>On its day the printer gets a service card on the operator page, with the list of things to do in big letters. The
+card shows even when the printer is switched off. If the printer is still printing, the card says to let the print end
+first. The operator ticks each thing as it is done and presses "Service finished".</p>
+<p>From the service day until "Service finished" the printer takes no new print: the queue does not offer or plan it,
+and a print sent to it is refused. Then the farm records the ticked jobs as done, and the ticked parts as replaced
+with new ones under the same limits. Their counts start again. Anything not ticked stays due.</p>
+<p>Nothing is planned on its own: the farm never puts a service card on the operator page unless you gave the
+service.</p>
