@@ -639,6 +639,12 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	if ch.Switch != nil {
 		use, to = m.switchSlicer(ch.Switch.Model), ch.Switch.Model
 	}
+	// Flushing volumes for spools of other colours: Bambu Studio's flush data,
+	// for a project Bambu Studio slices.
+	ch.FlushDir = ""
+	if use == "bambu" && len(ch.Colours) > 0 && m.slicing.paths.BambuStudio != "" {
+		ch.FlushDir = filepath.Join(filepath.Dir(m.slicing.paths.BambuStudio), "resources", "flush")
+	}
 	// A print reuses what the background slicing found on the colours of this
 	// version of the project: Bambu Studio agreed with OrcaSlicer, or it did
 	// not and OrcaSlicer slices it right away.
@@ -653,7 +659,7 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	}
 	work := filepath.Join(m.Dir(p), farmDir, kind, fmt.Sprintf("%d_%d", f.ID, time.Now().UnixNano()))
 	m.log.Info("slicing", "project", p.Code, "file", f.Path, "slicer", use, "for", kind, "switch_to", to,
-		"nozzles", ch.Nozzles, "plate", ch.BedType)
+		"nozzles", ch.Nozzles, "plate", ch.BedType, "colours", ch.Colours)
 	if !ch.Empty() {
 		fixed := work + "_in.3mf"
 		if err := os.MkdirAll(filepath.Dir(fixed), 0o755); err != nil {

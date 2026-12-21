@@ -163,8 +163,16 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   Studio ("Bambu PLA Pure"); when that is another preset than the project's for the filament (or the
   system preset the project's own one comes from), the plate is sliced with the spool's preset
   (PLA Pure loaded, the project made with PLA Matte; support filaments too). When the farm does not
-  know the spool or has no such preset, the project's preset stays and the check says so. Otherwise
-  nothing is adapted
+  know the spool or has no such preset, the project's preset stays and the check says so. A spool of
+  another colour than the project's filament (colour rule "manual", or a colour only close; Bambu
+  Studio's own "same colour" limit, DeltaE 2000 <= 5) is written into the project before a Bambu
+  Studio slicing, and the flushing volumes to and from that filament are worked out again for the real
+  colours the way Bambu Studio does it (`internal/projects/flush.go`, ported from Bambu Studio: its
+  measured tables in `resources/flush` next to bambu-studio.exe, else its colour formula, plus the
+  nozzle volume, at most 900 mm3). The command-line slicer takes the project's matrix as it is, so a
+  white filament printed black and a black one printed white would otherwise get the short
+  white-to-black flush before the white. Volumes between filaments that keep their colour stay as the
+  project has them. Otherwise nothing is adapted
   except the slot: Bambu gets the AMS mapping with the print command, for Creality the tool numbers in
   the G-code are pointed at the CFS slots (T0 -> T3), so spools are never moved. The picture the
   printer shows on its screen is drawn by the farm from the sliced G-code, in the colours of the spools

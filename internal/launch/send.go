@@ -551,7 +551,7 @@ func (s *Sender) Prepare(ctx context.Context, p *store.Project, f store.ProjectF
 	before, _ := s.hub.Get(printerID)
 	nozzles := NozzlesFor(before, r)
 	work, outs, err := s.projects.SliceNow(ctx, p, f, projects.Changes{Nozzles: nozzles, BedType: r.SliceFor, Switch: sw,
-		Merge: r.Merge, Place: sw == nil})
+		Merge: r.Merge, Place: sw == nil, Colours: spoolColours(r)})
 	sliced := *slicing
 	sliced.FinishedAt = time.Now()
 	if err != nil {
@@ -859,6 +859,27 @@ func withPreview(dir, full string, r Result, st printer.Status, m projects.Meta)
 		return dst, preview.Into3MF(dst, full, r.Plate, colors)
 	}
 	return dst, preview.IntoGCode(dst, full, colors)
+}
+
+// spoolColours are the colours of the spools the filaments of the file print
+// from (filament number, 1-based -> colour), so the flushing volumes fit the
+// real colours (see projects.Changes.Colours). A filament merged into another
+// one prints as that one and is left out.
+func spoolColours(r Result) map[int]string {
+	out := map[int]string{}
+	for _, fm := range r.Filaments {
+		if fm.Tray == nil || fm.TrayColor == "" {
+			continue
+		}
+		if _, merged := r.Merge[fm.Slot]; merged {
+			continue
+		}
+		out[fm.Slot] = fm.TrayColor
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // previewColors is the colour of each filament of the file (index = number -

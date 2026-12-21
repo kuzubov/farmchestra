@@ -82,11 +82,19 @@ type Changes struct {
 	// Nozzles, else those of Prefer (printer extruders with an AMS) or any.
 	Place  bool
 	Prefer []int
+	// Colours are the colours of the spools the filaments (1-based) print
+	// from ("#RRGGBB" or "RRGGBB[AA]"): one that is not the project's colour is
+	// written into it, with its flushing volumes worked out again from
+	// Bambu Studio's flush data in FlushDir (see recolour). Nothing changes
+	// without FlushDir.
+	Colours  map[int]string
+	FlushDir string
 }
 
 // Empty tells whether there is nothing to change.
 func (c Changes) Empty() bool {
-	return len(c.Nozzles) == 0 && c.BedType == "" && c.Switch == nil && len(c.Merge) == 0 && !c.Place
+	return len(c.Nozzles) == 0 && c.BedType == "" && c.Switch == nil && len(c.Merge) == 0 && !c.Place &&
+		(len(c.Colours) == 0 || c.FlushDir == "")
 }
 
 var (
@@ -185,6 +193,9 @@ func Prepare(in, out string, ch Changes) error {
 	if ch.BedType != "" {
 		bed := []byte(`"curr_bed_type": ` + strconv.Quote(ch.BedType))
 		settings = addOrReplace(settings, projBedRe, bed)
+	}
+	if settings, _, err = recolour(settings, ch.Colours, ch.FlushDir); err != nil {
+		return err
 	}
 	merge := len(ch.Merge) > 0
 	noPaint := merge && mergesAll(ch.Merge, filamentCount(settings))
