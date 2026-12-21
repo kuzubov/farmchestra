@@ -427,6 +427,10 @@ func run(cfgPath string, log *slog.Logger, out *logWriter) (string, power.Action
 	api.UseOperator(ops)
 	api.UseManage(manage.New(st))
 	sender := launch.NewSender(log, h, fl, library, tracker)
+	sender.UseHold(func(ctx context.Context, printerID string) bool {
+		m, err := st.ServiceHeld(ctx, store.Today())
+		return err == nil && m[printerID] != 0
+	})
 	printQueue := queue.New(log, st, library, sender, h)
 	api.UseQueue(printQueue)
 	// Other programs (model generators) send slicer projects and print tasks.

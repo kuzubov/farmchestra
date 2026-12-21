@@ -12,6 +12,7 @@
   import type { OperatorOverview, OperatorTask, SpoolAsk, Status, SystemFilament, Tray } from '../lib/types';
   import BedClear from '../components/BedClear.svelte';
   import LoadCard from '../components/LoadCard.svelte';
+  import ServiceCard from '../components/ServiceCard.svelte';
   import SpoolQuestion from '../components/SpoolQuestion.svelte';
   import SlotMap from '../components/SlotMap.svelte';
   import SpoolSetup, { type Draft } from '../components/SpoolSetup.svelte';
@@ -282,6 +283,7 @@
     error: 'Check - print goes on',
     spool: 'Say what the spool is',
     load: 'Put spools in',
+    service: 'Service',
   };
 
   // Printer strip: every online printer and what it needs.
@@ -380,6 +382,8 @@
               take the plate off
             {:else if t.kind === 'error'}
               {t.reason}
+            {:else if t.kind === 'service' && t.service}
+              service it today ({t.service.items.length} {t.service.items.length === 1 ? 'thing' : 'things'} to do)
             {:else if t.kind === 'load' && t.load}
               put {t.load.items.length === 1 ? 'a spool' : `${t.load.items.length} spools`} in for the next print
             {:else if t.ask}
@@ -391,6 +395,8 @@
               {jobTitle(p)}{p.total_layers ? ` - layer ${p.layer} of ${p.total_layers}` : ''} - waits for you since {clock(t.since)}
             {:else if t.kind === 'bed' && t.bed}
               {t.bed.name} - {t.bed.result} {clock(t.bed.since)}
+            {:else if t.kind === 'service' && t.service}
+              planned for {t.service.day}{p && !p.online ? ' - the printer is off' : ''}{p && p.online && ['printing', 'paused', 'preparing', 'calibrating'].includes(p.state) ? ` - now ${p.state}: let the print end first` : ''}
             {:else if t.kind === 'load' && t.load}
               {t.load.task_name ?? ''}{t.load.plate ? ` - plate ${t.load.plate}` : ''} - called {clock(t.since)}
             {:else if t.kind === 'spool' && t.ask}
@@ -487,6 +493,8 @@
         <div class="bedbox"><BedClear {p} /></div>
       {:else if t.kind === 'load' && t.load && p}
         <LoadCard {p} call={t.load} {filaments} ondone={load} />
+      {:else if t.kind === 'service' && t.service}
+        <ServiceCard order={t.service} ondone={load} />
       {/if}
     </section>
   {:else}

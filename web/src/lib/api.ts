@@ -7,7 +7,7 @@ export interface CommandResult {
   error?: string;
 }
 
-async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const r = await fetch(url, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -41,6 +41,206 @@ export interface NozzleInput {
 /** The nozzles of all printers (installed first), with their work. */
 export function listAllNozzles(): Promise<Nozzle[]> {
   return call('GET', '/api/nozzles');
+}
+
+/** A part of a printer that wears: a PTFE tube of an AMS slot (on_slot) or a part the owner names. */
+export interface Consumable {
+  id: number;
+  printer_id: string;
+  name: string;
+  on_slot?: boolean;
+  unit: number;
+  slot: number;
+  note?: string;
+  limit_h: number;
+  limit_kg: number;
+  installed_at: string;
+  removed_at?: string;
+  purchase_item_id?: number;
+  prints: number;
+  print_s: number;
+  used_g: number;
+}
+
+export interface ConsumableInput {
+  name: string;
+  on_slot?: boolean;
+  unit?: number;
+  slot?: number;
+  note?: string;
+  limit_h?: number;
+  limit_kg?: number;
+  installed_at?: string;
+  purchase_item_id?: number;
+}
+
+/** The name a slot's "tube changed" records. */
+export const tubeName = 'PTFE tube';
+
+export function listConsumables(printerID = ''): Promise<Consumable[]> {
+  return call('GET', printerID ? `/api/printers/${encodeURIComponent(printerID)}/consumables` : '/api/consumables');
+}
+
+/** Records a part put on; the one of the same name (and slot) is taken off, its limits carried over when none are given. */
+export function installConsumable(printerID: string, c: ConsumableInput): Promise<Consumable> {
+  return call('POST', `/api/printers/${encodeURIComponent(printerID)}/consumables`, c);
+}
+
+export function updateConsumable(id: number, c: ConsumableInput): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/consumables/${id}`, c);
+}
+
+export function removeConsumable(id: number): Promise<{ ok: boolean }> {
+  return call('POST', `/api/consumables/${id}/remove`);
+}
+
+export function deleteConsumable(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/consumables/${id}`);
+}
+
+/** Share of the limit used, the larger of hours and kilograms (0 when no limit). */
+export function consumableWear(c: { limit_h: number; limit_kg: number; print_s: number; used_g: number }): number {
+  let w = 0;
+  if (c.limit_h > 0) w = Math.max(w, c.print_s / 3600 / c.limit_h);
+  if (c.limit_kg > 0) w = Math.max(w, c.used_g / 1000 / c.limit_kg);
+  return w;
+}
+
+/** What is left to the limit, e.g. "120 h / 3.5 kg". */
+export function consumableLeft(c: { limit_h: number; limit_kg: number; print_s: number; used_g: number }): string {
+  const parts: string[] = [];
+  if (c.limit_h > 0) parts.push(`${Math.max(0, Math.round(c.limit_h - c.print_s / 3600))} h`);
+  if (c.limit_kg > 0) parts.push(`${Math.max(0, c.limit_kg - c.used_g / 1000).toFixed(1)} kg`);
+  return parts.join(' / ');
+}
+
+/** A piece of printer service the owner names; due after every_h print hours, every_kg kg or every_days days. */
+export interface ServiceJob {
+  id: number;
+  printer_id: string;
+  name: string;
+  note?: string;
+  every_h: number;
+  every_kg: number;
+  every_days: number;
+  since: string;
+  created_at: string;
+  from: string;
+  prints: number;
+  print_s: number;
+  used_g: number;
+  days: number;
+  /** Share of the interval used up: 1 = due, more = late (0 = no interval). */
+  due: number;
+  done: { id: number; job_id: number; done_at: string; note?: string; order_id?: number }[];
+  order_id?: number;
+}
+
+export interface ServiceJobInput {
+  name: string;
+  note?: string;
+  every_h: number;
+  every_kg: number;
+  every_days: number;
+  since?: string;
+}
+
+export interface ServiceItem {
+  id: number;
+  order_id: number;
+  kind: 'job' | 'part';
+  ref_id: number;
+  name: string;
+  done_at?: string;
+}
+
+/** A service of one printer given to the operator for a day; the printer takes no print until it is finished. */
+export interface ServiceOrder {
+  id: number;
+  printer_id: string;
+  day: string;
+  note?: string;
+  created_at: string;
+  finished_at?: string;
+  items: ServiceItem[];
+}
+
+export interface ServicePlan {
+  printer_id: string;
+  day: string;
+  note?: string;
+  jobs: number[];
+  parts: number[];
+}
+
+export function listServiceJobs(printerID = ''): Promise<ServiceJob[]> {
+  return call('GET', printerID ? `/api/printers/${encodeURIComponent(printerID)}/service-jobs` : '/api/service/jobs');
+}
+export function addServiceJob(printerID: string, j: ServiceJobInput): Promise<ServiceJob> {
+  return call('POST', `/api/printers/${encodeURIComponent(printerID)}/service-jobs`, j);
+}
+export function updateServiceJob(id: number, j: ServiceJobInput): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/service/jobs/${id}`, j);
+}
+export function deleteServiceJob(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/service/jobs/${id}`);
+}
+export function serviceJobDone(id: number, at?: string, note?: string): Promise<unknown> {
+  return call('POST', `/api/service/jobs/${id}/done`, { at: at ?? '', note: note ?? '' });
+}
+export function deleteServiceDone(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/service/done/${id}`);
+}
+export function listServiceOrders(days = 30): Promise<{ orders: ServiceOrder[]; today: string }> {
+  return call('GET', `/api/service/orders?days=${days}`);
+}
+export function planService(orders: ServicePlan[]): Promise<ServiceOrder[]> {
+  return call('POST', '/api/service/orders', { orders });
+}
+export function moveServiceOrder(id: number, day: string, note: string): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/service/orders/${id}`, { day, note });
+}
+export function cancelServiceOrder(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/service/orders/${id}`);
+}
+export function finishServiceOrder(id: number): Promise<{ ok: boolean }> {
+  return call('POST', `/api/service/orders/${id}/finish`);
+}
+export function tickServiceItem(id: number, done: boolean): Promise<{ ok: boolean }> {
+  return call(done ? 'POST' : 'DELETE', `/api/service/items/${id}/done`);
+}
+
+/** What is left of a service job's interval, e.g. "12 h / 0.8 kg / 20 days", or how late it is. */
+export function serviceLeft(j: ServiceJob): string {
+  const parts: string[] = [];
+  if (j.every_h > 0) parts.push(`${Math.round(Math.abs(j.every_h - j.print_s / 3600))} h`);
+  if (j.every_kg > 0) parts.push(`${Math.abs(j.every_kg - j.used_g / 1000).toFixed(1)} kg`);
+  if (j.every_days > 0) parts.push(`${Math.round(Math.abs(j.every_days - j.days))} days`);
+  if (!parts.length) return '';
+  return j.due >= 1 ? `due${j.due > 1.05 ? ' - late' : ''}` : `${parts.join(' / ')} left`;
+}
+
+/** The intervals of a job, e.g. "every 200 h or 30 days". */
+export function serviceEvery(j: { every_h: number; every_kg: number; every_days: number }): string {
+  const parts: string[] = [];
+  if (j.every_h > 0) parts.push(`${j.every_h} h`);
+  if (j.every_kg > 0) parts.push(`${j.every_kg} kg`);
+  if (j.every_days > 0) parts.push(`${j.every_days} days`);
+  return parts.length ? `every ${parts.join(' or ')}` : 'no interval';
+}
+
+/** A filament that wears nozzles faster: its grams count factor times toward the kilogram limit. */
+export interface WearRule {
+  match: string;
+  factor: number;
+}
+
+export function wearRules(): Promise<WearRule[]> {
+  return call('GET', '/api/nozzles/wear-rules');
+}
+
+export function setWearRules(rules: WearRule[]): Promise<WearRule[]> {
+  return call('PUT', '/api/nozzles/wear-rules', rules);
 }
 
 /** The nozzles of a printer (installed first), with their work. */

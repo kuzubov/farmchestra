@@ -83,7 +83,7 @@ func planInput(s *taskState, cands []Candidate, printers []printer.Status, paces
 	var out []planPrinter
 	for _, c := range cands {
 		st, ok := byID[c.PrinterID]
-		if !ok || c.CannotPrint || !st.Online {
+		if !ok || c.CannotPrint || c.Held || !st.Online {
 			continue
 		}
 		mf, ok := fileFor(s.models, c.Model)

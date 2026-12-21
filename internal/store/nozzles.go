@@ -31,6 +31,9 @@ type Nozzle struct {
 	PrintS int64   `json:"print_s"`
 	UsedG  float64 `json:"used_g"`
 	UsedM  float64 `json:"used_m"`
+	// WearG is UsedG with the grams of hard-wearing filaments counted
+	// several times (WearRules); the kilogram limit counts it.
+	WearG float64 `json:"wear_g"`
 	// UsedMApprox: some lengths were worked out from grams (the printer and
 	// the slicer gave only the weight).
 	UsedMApprox bool `json:"used_m_approx,omitempty"`
@@ -173,12 +176,17 @@ func (s *Store) NozzleWork(ctx context.Context, list []Nozzle) error {
 		extruder int
 		g, m     float64
 		kind     string
+		factor   float64
 	}
 	type job struct {
 		start, end time.Time
 		fils       []fil
 	}
 	printerID := list[0].PrinterID
+	rules, err := s.WearRules(ctx)
+	if err != nil {
+		return err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, started_at, ended_at FROM print_jobs
 		WHERE printer_id = ? AND ended_at != '' ORDER BY id`, printerID)
 	if err != nil {
@@ -201,7 +209,7 @@ func (s *Store) NozzleWork(ctx context.Context, list []Nozzle) error {
 		return err
 	}
 	frows, err := s.db.QueryContext(ctx, `SELECT f.job_id, f.extruder, f.used_g, f.used_m,
-		CASE WHEN f.loaded_type != '' THEN f.loaded_type ELSE f.type END
+		CASE WHEN f.loaded_type != '' THEN f.loaded_type ELSE f.type END, f.loaded_brand, f.preset
 		FROM job_filaments f JOIN print_jobs j ON j.id = f.job_id WHERE j.printer_id = ?`, printerID)
 	if err != nil {
 		return err
@@ -209,10 +217,12 @@ func (s *Store) NozzleWork(ctx context.Context, list []Nozzle) error {
 	for frows.Next() {
 		var id int64
 		var f fil
-		if err := frows.Scan(&id, &f.extruder, &f.g, &f.m, &f.kind); err != nil {
+		var brand, preset string
+		if err := frows.Scan(&id, &f.extruder, &f.g, &f.m, &f.kind, &brand, &preset); err != nil {
 			frows.Close()
 			return err
 		}
+		f.factor = wearFactor(rules, f.kind, brand, preset)
 		if j := jobs[id]; j != nil {
 			j.fils = append(j.fils, f)
 		}
@@ -223,7 +233,7 @@ func (s *Store) NozzleWork(ctx context.Context, list []Nozzle) error {
 	}
 	for i := range list {
 		n := &list[i]
-		n.Prints, n.PrintS, n.UsedG, n.UsedM, n.UsedMApprox = 0, 0, 0, 0, false
+		n.Prints, n.PrintS, n.UsedG, n.UsedM, n.WearG, n.UsedMApprox = 0, 0, 0, 0, 0, false
 		for _, id := range order {
 			j := jobs[id]
 			if j.start.Before(n.InstalledAt) || (!n.RemovedAt.IsZero() && !j.start.Before(n.RemovedAt)) {
@@ -248,6 +258,7 @@ func (s *Store) NozzleWork(ctx context.Context, list []Nozzle) error {
 					continue
 				}
 				n.UsedG += f.g
+				n.WearG += f.g * f.factor
 				switch {
 				case f.m > 0:
 					n.UsedM += f.m

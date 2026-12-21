@@ -4,6 +4,18 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Service by usage: the owner names service jobs per printer (every N print hours, kg of filament or days, whichever
+  comes first; deadlines are soft). Manager > Service lists jobs and parts with limits on every printer, the most due
+  first; the manager ticks what to do and gives it to the operator for a day (the whole farm on one day, or one
+  printer a day). From that day the operator page shows a service card and the printer takes no print until
+  "Service finished"; ticked jobs are recorded done, ticked parts replaced.
+- Consumables: PTFE tubes per AMS slot ("Tube changed" on the printer page counts the slot from zero, keeping the
+  limit) and any parts the owner names (wiper, grease, filter...) with limits in hours or kilograms and a purchase
+  line. Manager > Consumables lists them all, the most worn first, and how long they last.
+- Nozzle wear by material: filaments that wear a nozzle faster (default: Glow and CF, 3 times) count several times
+  toward its kilogram limit; the list is set in Manager > Nozzles and the whole history is counted again.
+- Printer page: filament fed through each slot (since its tube was changed). "Call operator" puts spools into the
+  least worn of alike slots.
 - Queue: "Call operator" next to a free printer that lacks only filament for the plate. The operator page gets a
   big card: which spool (material and the stock colour) goes into which slot, empty slots first, and what comes out.
   "Spools are in" names the slots on the printer; the card goes away by itself when the printer starts a print.

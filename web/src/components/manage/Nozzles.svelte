@@ -3,7 +3,7 @@
   // how long the nozzles taken off lasted per type, and where each came from (the purchase line).
   // A nozzle is put on or taken off on the printer's page; here only its purchase line can be set.
   import { onMount } from 'svelte';
-  import { listAllNozzles, updateNozzle } from '../../lib/api';
+  import { listAllNozzles, setWearRules, updateNozzle, wearRules, type WearRule } from '../../lib/api';
   import { live } from '../../lib/live.svelte';
   import { loadPurchaseLines, money, type PurchaseLine } from '../../lib/purchaseLines';
   import { printerHref } from '../../lib/router.svelte';
@@ -31,6 +31,27 @@
   }
   onMount(load);
 
+  // Filaments that wear a nozzle faster than plain PLA.
+  let rules = $state<WearRule[]>([]);
+  let rulesDirty = $state(false);
+  onMount(async () => {
+    try {
+      rules = await wearRules();
+    } catch {
+      /* shown empty */
+    }
+  });
+  async function saveRules() {
+    try {
+      rules = await setWearRules(rules.filter((r) => r.match.trim()).map((r) => ({ match: r.match, factor: Number(r.factor) })));
+      rulesDirty = false;
+      toast('ok', 'Saved; the nozzles are counted again', 4000);
+      await load();
+    } catch (err) {
+      toast('error', (err as Error).message, 7000);
+    }
+  }
+
   function printer(id: string): string {
     const p = live.printers[id];
     return p ? `#${p.label} ${p.name || p.model}` : id;
@@ -51,13 +72,13 @@
   function wear(n: Nozzle): number {
     let w = 0;
     if (n.limit_h > 0) w = Math.max(w, n.print_s / 3600 / n.limit_h);
-    if (n.limit_kg > 0) w = Math.max(w, n.used_g / 1000 / n.limit_kg);
+    if (n.limit_kg > 0) w = Math.max(w, n.wear_g / 1000 / n.limit_kg);
     return w;
   }
   function left(n: Nozzle): string {
     const parts: string[] = [];
     if (n.limit_h > 0) parts.push(`${Math.max(0, Math.round(n.limit_h - n.print_s / 3600))} h`);
-    if (n.limit_kg > 0) parts.push(`${Math.max(0, n.limit_kg - n.used_g / 1000).toFixed(1)} kg`);
+    if (n.limit_kg > 0) parts.push(`${Math.max(0, n.limit_kg - n.wear_g / 1000).toFixed(1)} kg`);
     return parts.join(' / ');
   }
   function kind(n: Nozzle): string {
@@ -148,7 +169,11 @@
             <td>{kind(n)}{#if n.note}<div class="dim small">{n.note}</div>{/if}</td>
             <td class="num">{n.prints}</td>
             <td class="num">{hours(n.print_s)}</td>
-            <td class="num">{kg(n.used_g)}</td>
+            <td class="num"
+              >{kg(n.used_g)}{#if n.wear_g > n.used_g + 1}<div class="dim small" title="Counted toward the limit (wear rules below)">
+                  counts as {kg(n.wear_g)}
+                </div>{/if}</td
+            >
             <td class:warn={w >= 0.9 && w < 1} class:bad={w >= 1}>{left(n) || '-'}</td>
             <td class="small">{day(n.installed_at)} <span class="dim">({days(n.installed_at)} d)</span></td>
             <td>{@render from(n)}</td>
@@ -220,7 +245,45 @@
   </section>
 {/if}
 
+<section class="panel">
+  <h3>Filaments that wear nozzles faster</h3>
+  <p class="dim small">
+    Their grams count several times toward a nozzle's kilogram limit. The text is looked for in the material, the spool
+    name and the slicer preset; a short one (3 letters or less, like CF) must be a whole word (PLA-CF), a longer one may
+    be part of a word (Glow in "PLA Glow"). Everything else counts once.
+  </p>
+  <table class="rules">
+    <thead><tr><th>Filament contains</th><th class="num">Counts as</th><th></th></tr></thead>
+    <tbody>
+      {#each rules as r, i (i)}
+        <tr>
+          <td><input bind:value={r.match} maxlength="40" oninput={() => (rulesDirty = true)} /></td>
+          <td class="num"
+            ><input type="number" min="0.1" max="20" step="0.5" bind:value={r.factor} oninput={() => (rulesDirty = true)} /> x</td
+          >
+          <td><button class="small" onclick={() => ((rules = rules.filter((_, k) => k !== i)), (rulesDirty = true))}>Remove</button></td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+  <div class="rulebar">
+    <button onclick={() => ((rules = [...rules, { match: '', factor: 2 }]), (rulesDirty = true))}>Add</button>
+    <button class="primary" disabled={!rulesDirty} onclick={saveRules}>Save</button>
+  </div>
+</section>
+
 <style>
+  .rules input:not([type='number']) {
+    width: 14em;
+  }
+  .rules input[type='number'] {
+    width: 5em;
+  }
+  .rulebar {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
   .intro {
     margin: 6px 0 12px;
     font-size: 13px;

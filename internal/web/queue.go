@@ -278,7 +278,7 @@ func (s *Server) handleQueueStart(w http.ResponseWriter, r *http.Request) {
 func writeStartResult(w http.ResponseWriter, res launch.Result, err error) {
 	var rej *printer.RejectedError
 	switch {
-	case errors.Is(err, launch.ErrNotPrintable):
+	case errors.Is(err, launch.ErrNotPrintable), errors.Is(err, launch.ErrHeld):
 		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "result": res})
 	case errors.As(err, &rej):
 		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error(), "result": res})

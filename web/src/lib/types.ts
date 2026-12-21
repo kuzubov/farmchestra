@@ -86,6 +86,7 @@ export interface Nozzle {
   prints: number;
   print_s: number;
   used_g: number;
+  wear_g: number; // used_g with hard-wearing filaments counted several times (wear rules)
   used_m: number;
   used_m_approx?: boolean;
   purchase_item_id?: number; // the purchase line it came from
@@ -365,7 +366,7 @@ export interface SpoolAsk {
 
 export interface OperatorTask {
   id: string;
-  kind: 'stopped' | 'bed' | 'error' | 'spool' | 'load';
+  kind: 'stopped' | 'bed' | 'error' | 'spool' | 'load' | 'service';
   level: 'critical' | 'warning' | 'notice' | 'info';
   printer_id: string;
   since: string;
@@ -376,6 +377,7 @@ export interface OperatorTask {
   ask?: SpoolAsk;
   bed?: BedJob;
   load?: import('./api').LoadCall; // kind 'load': the spools to put in
+  service?: import('./api').ServiceOrder; // kind 'service': the service planned for today
 }
 
 export interface OperatorOverview {

@@ -456,6 +456,9 @@ type Candidate struct {
 	CannotPrint bool `json:"cannot_print,omitempty"`
 	// Next is the plate the task's plan gives this printer next (0 = none).
 	Next int `json:"next,omitempty"`
+	// Held: the printer is given to the operator for service (an open
+	// service order due today): it takes no print until that is finished.
+	Held bool `json:"held,omitempty"`
 }
 
 // TaskView is a task with what the queue knows about it.
@@ -556,6 +559,7 @@ func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
 	}
 	now := time.Now()
 	nw := q.Night(ctx)
+	held := q.held(ctx)
 	planned := map[string]time.Time{} // printer -> busy with the plans of the tasks before
 	out := &Overview{Tasks: []TaskView{}, Night: nw}
 	for _, t := range tasks {
@@ -565,7 +569,7 @@ func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
 			continue
 		}
 		if t.Status != store.TaskDone {
-			s.view.Printers = q.candidates(s, printers)
+			s.view.Printers = q.candidates(s, printers, held)
 			q.planTask(s, printers, paces, planned, now, nw)
 			s.view.Prints = append(s.view.Prints, prints[t.ID]...)
 			s.view.Issues = append(s.view.Issues, issues[t.ID]...)
@@ -688,6 +692,17 @@ func lessLabel(a, b string) bool {
 	return a < b
 }
 
+// held maps the printers given to the operator for service today to their
+// service order: they take no new print.
+func (q *Queue) held(ctx context.Context) map[string]int64 {
+	m, err := q.store.ServiceHeld(ctx, store.Today())
+	if err != nil {
+		q.log.Warn("service orders", "err", err)
+		return map[string]int64{}
+	}
+	return m
+}
+
 // freeReason tells why a printer cannot take a print now ("" = it can).
 func freeReason(st printer.Status) string {
 	switch {
@@ -783,7 +798,7 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 
 // candidates lists the printers a task may go to: ready ones first, then the
 // other free ones, then the busy ones.
-func (q *Queue) candidates(s *taskState, printers []printer.Status) []Candidate {
+func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[string]int64) []Candidate {
 	out := []Candidate{}
 	for _, st := range printers {
 		if !s.allowed[st.ID] {
@@ -807,6 +822,12 @@ func (q *Queue) candidates(s *taskState, printers []printer.Status) []Candidate 
 		}
 		if c.Reason == "" && q.sentTo(st.ID) {
 			c.Reason = "a print was just sent to it"
+		}
+		if held[st.ID] != 0 {
+			c.Held = true
+			if c.Reason == "" {
+				c.Reason = "given to the operator for service"
+			}
 		}
 		c.Free = c.Reason == ""
 		if c.Free && s.view.Status == store.TaskActive {
@@ -902,6 +923,9 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 	}
 	if q.sentTo(printerID) {
 		return nil, launch.Result{}, ErrPrinterTaken
+	}
+	if q.held(ctx)[printerID] != 0 {
+		return nil, launch.Result{}, launch.ErrHeld
 	}
 	opt := launch.Options{Timelapse: timelapse, Colors: t.Colors, Slots: slots, TaskID: taskID, Fixed: t.ColorSet}
 	// Under the rules "same" and "one" the colours of this print are fixed for

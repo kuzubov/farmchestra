@@ -463,6 +463,63 @@ var migrations = []string{
 	// 0 for one only marked bad. Old rejects were all taken back.
 	`ALTER TABLE print_jobs ADD COLUMN reject_reprint INTEGER NOT NULL DEFAULT 0;
 	UPDATE print_jobs SET reject_reprint = 1 WHERE rejected_at != '' AND task_id > 0;`,
+	// Consumables of the printers: PTFE tubes of AMS slots and the parts the
+	// owner names (see Consumable).
+	`CREATE TABLE consumables (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		printer_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		on_slot INTEGER NOT NULL DEFAULT 0,
+		unit INTEGER NOT NULL DEFAULT 0,
+		slot INTEGER NOT NULL DEFAULT 0,
+		note TEXT NOT NULL DEFAULT '',
+		limit_h REAL NOT NULL DEFAULT 0,
+		limit_kg REAL NOT NULL DEFAULT 0,
+		installed_at TEXT NOT NULL,
+		removed_at TEXT NOT NULL DEFAULT '',
+		purchase_item_id INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX idx_consumables_printer ON consumables(printer_id);`,
+	// Service of the printers (see ServiceJob): the jobs the owner names, when
+	// each was done, and the services planned for the operator (ServiceOrder).
+	`CREATE TABLE service_jobs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		printer_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		note TEXT NOT NULL DEFAULT '',
+		every_h REAL NOT NULL DEFAULT 0,
+		every_kg REAL NOT NULL DEFAULT 0,
+		every_days REAL NOT NULL DEFAULT 0,
+		since TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	);
+	CREATE INDEX idx_service_jobs_printer ON service_jobs(printer_id);
+	CREATE TABLE service_orders (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		printer_id TEXT NOT NULL,
+		day TEXT NOT NULL,
+		note TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL,
+		finished_at TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX idx_service_orders_printer ON service_orders(printer_id);
+	CREATE TABLE service_items (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		order_id INTEGER NOT NULL REFERENCES service_orders(id) ON DELETE CASCADE,
+		kind TEXT NOT NULL,
+		ref_id INTEGER NOT NULL,
+		name TEXT NOT NULL,
+		done_at TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX idx_service_items_order ON service_items(order_id);
+	CREATE TABLE service_done (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		job_id INTEGER NOT NULL REFERENCES service_jobs(id) ON DELETE CASCADE,
+		done_at TEXT NOT NULL,
+		note TEXT NOT NULL DEFAULT '',
+		order_id INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX idx_service_done_job ON service_done(job_id);`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

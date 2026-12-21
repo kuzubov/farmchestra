@@ -137,6 +137,8 @@ func (s *Server) Handler() http.Handler {
 	s.screenPictureRoutes(mux)
 	s.plateRoutes(mux)
 	s.nozzleRoutes(mux)
+	s.consumableRoutes(mux)
+	s.serviceRoutes(mux)
 	s.manageRoutes(mux)
 	s.operatorRoutes(mux)
 	mux.HandleFunc("GET /api/groups", s.handleGroups)

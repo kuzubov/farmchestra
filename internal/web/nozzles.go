@@ -18,6 +18,34 @@ func (s *Server) nozzleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/printers/{id}/nozzles", s.handleNozzleInstall)
 	mux.HandleFunc("PUT /api/nozzles/{nid}", s.handleNozzleUpdate)
 	mux.HandleFunc("POST /api/nozzles/{nid}/remove", s.handleNozzleRemove)
+	mux.HandleFunc("GET /api/nozzles/wear-rules", s.handleWearRules)
+	mux.HandleFunc("PUT /api/nozzles/wear-rules", s.handleSetWearRules)
+}
+
+// handleWearRules lists the filaments that wear nozzles faster.
+func (s *Server) handleWearRules(w http.ResponseWriter, r *http.Request) {
+	rules, err := s.store.WearRules(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rules)
+}
+
+// handleSetWearRules replaces them: [{match, factor}].
+func (s *Server) handleSetWearRules(w http.ResponseWriter, r *http.Request) {
+	var rules []store.WearRule
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rules); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.store.SetWearRules(r.Context(), rules); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.handleWearRules(w, r)
 }
 
 // nozzleInput is what a person says about a nozzle.

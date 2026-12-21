@@ -27,6 +27,7 @@ const (
 	KindError   = "error"   // the printer reports an error, the print goes on
 	KindSpool   = "spool"   // say what a spool is
 	KindLoad    = "load"    // put spools in for the next print (a person called)
+	KindService = "service" // service the printer (the manager planned it for today)
 )
 
 // SlotRef names one slot of a printer.
@@ -57,6 +58,8 @@ type Task struct {
 	Bed *printer.BedJob `json:"bed,omitempty"`
 	// Load: the spools to put in (task "load").
 	Load *LoadCall `json:"load,omitempty"`
+	// Service: the service order (task "service").
+	Service *store.ServiceOrder `json:"service,omitempty"`
 }
 
 // Overview is the operator page.
@@ -161,6 +164,20 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		c := c
 		out.Tasks = append(out.Tasks, Task{ID: c.ID, Kind: KindLoad, Level: LevelNotice, PrinterID: c.PrinterID,
 			Since: c.At, Load: &c})
+	}
+	// Services planned for today or before: shown also when the printer is
+	// off (it may be switched off for the service).
+	if held, err := s.store.ServiceHeld(ctx, store.Today()); err != nil {
+		s.log.Warn("operator: service orders", "err", err)
+	} else {
+		for _, id := range held {
+			o, err := s.store.ServiceOrder(ctx, id)
+			if err != nil || o == nil {
+				continue
+			}
+			out.Tasks = append(out.Tasks, Task{ID: fmt.Sprintf("service:%d", o.ID), Kind: KindService, Level: LevelNotice,
+				PrinterID: o.PrinterID, Since: o.CreatedAt, Service: o})
+		}
 	}
 	sortTasks(out.Tasks)
 	out.Pending = s.PendingSlots()

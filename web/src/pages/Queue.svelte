@@ -39,6 +39,7 @@
   import BedClear from '../components/BedClear.svelte';
   import BadPrint from '../components/BadPrint.svelte';
   import { planLoad } from '../lib/loadplan';
+  import { slotWear } from '../lib/slotwear';
   import { stockLines } from '../lib/filament';
   import StartConfirm from '../components/StartConfirm.svelte';
   import Icon from '../components/Icon.svelte';
@@ -393,7 +394,8 @@
     if (!p) return;
     calling = `${t.id}:${c.printer_id}`;
     try {
-      const plan = planLoad(p, pc.check, await stockLines());
+      const [stock, wear] = await Promise.all([stockLines(), slotWear(p.id)]);
+      const plan = planLoad(p, pc.check, stock, wear);
       if (!plan.items.length) {
         toast('error', `No slot is free for ${plan.unplaced.join(', ')}`, 8000);
         return;

@@ -17,6 +17,9 @@
   import StoragePanel from '../components/StoragePanel.svelte';
   import JobsPanel from '../components/JobsPanel.svelte';
   import NozzlesPanel from '../components/NozzlesPanel.svelte';
+  import SlotWear from '../components/SlotWear.svelte';
+  import ConsumablesPanel from '../components/ConsumablesPanel.svelte';
+  import ServicePanel from '../components/ServicePanel.svelte';
 
   let { id }: { id: string } = $props();
 
@@ -173,6 +176,11 @@
         </section>
         <NozzlesPanel {p} />
       </div>
+      <div class="pair">
+        <SlotWear {p} />
+        <ConsumablesPanel {p} />
+      </div>
+      <ServicePanel {p} />
 
       {#if p.online}
         <div class="pair">

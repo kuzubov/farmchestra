@@ -63,6 +63,7 @@ type Sender struct {
 	jobs     Expecter
 	plates   PlateChecker                                          // may be nil
 	settings func(ctx context.Context, key string) (string, error) // may be nil
+	held     func(ctx context.Context, printerID string) bool      // may be nil
 
 	mu       sync.Mutex
 	busy     map[string]bool      // printers receiving a file now (or holding a prepared print)
@@ -78,6 +79,10 @@ func NewSender(log *slog.Logger, h *hub.Hub, fl *fleet.Fleet, pm *projects.Manag
 
 // UsePlates lets the sender check the build plate before a print.
 func (s *Sender) UsePlates(p PlateChecker) { s.plates = p }
+
+// UseHold lets the sender ask whether a printer is held for service (may be
+// nil: never held).
+func (s *Sender) UseHold(held func(ctx context.Context, printerID string) bool) { s.held = held }
 
 // UseSettings lets the sender read the farm's settings (the screen picture).
 func (s *Sender) UseSettings(get func(ctx context.Context, key string) (string, error)) {
@@ -100,6 +105,10 @@ func (s *Sender) farmPicture(ctx context.Context) bool {
 
 // ErrNotPrintable is returned when the check found problems.
 var ErrNotPrintable = errors.New("the file cannot be printed on this printer now")
+
+// ErrHeld: the printer is given to the operator for service and takes no print
+// until the service is finished.
+var ErrHeld = errors.New("the printer is in service: finish the service first")
 
 func (s *Sender) farmModels() []string {
 	var out []string
@@ -478,6 +487,9 @@ func (s *Sender) Prepare(ctx context.Context, p *store.Project, f store.ProjectF
 	onDrop func()) (*Prepared, Result, error) {
 	if power.Stopping() {
 		return nil, Result{}, power.ErrStopping
+	}
+	if s.held != nil && s.held(ctx, printerID) {
+		return nil, Result{}, ErrHeld
 	}
 	defer power.Begin(fmt.Sprintf("slicing %s plate %d for printer %s", p.Code, plate, printerID))()
 	r, err := s.Check(f, printerID, plate, opt)

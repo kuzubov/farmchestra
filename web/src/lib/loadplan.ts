@@ -1,7 +1,9 @@
 // Which spools the operator is called to put in, and where: the filaments of a
 // plate the printer does not hold go to the empty slots first, then to slots
 // whose spool this plate does not use (the one with the least left first,
-// backup-linked spools last). The
+// backup-linked spools last). Among alike slots the one with the least
+// filament fed through it so far goes first, to spread the wear of the AMS
+// tubes and feeders (wear: grams by "unit:slot"). The
 // colour is the stock line's nearest colour of the material (the stock is the
 // one source of colours), else the file's.
 import type { CheckResult, LoadItem, StockLine } from './api';
@@ -24,14 +26,17 @@ export interface LoadPlan {
   unplaced: string[]; // filaments with no slot left for them
 }
 
-export function planLoad(p: Status, check: CheckResult, stock: StockLine[]): LoadPlan {
+export function planLoad(p: Status, check: CheckResult, stock: StockLine[], wear: Record<string, number> = {}): LoadPlan {
   const used = new Set(check.filaments.filter((f) => f.match !== 'none' && f.tray).map((f) => key(f.tray!)));
   // Empty first, then unknown spools, then plain ones; spools linked as backups (on purpose) last.
   const rank = (t: Tray) => (t.empty ? 0 : t.unidentified || t.unverified ? 1 : t.linked ? 3 : 2);
   const left = (t: Tray) => (t.rfid && t.remain_g >= 0 ? t.remain_g : 1e9);
   const free = p.trays
     .filter((t) => t.unit >= 0 && !used.has(key(t)))
-    .sort((a, b) => rank(a) - rank(b) || left(a) - left(b) || a.unit - b.unit || a.slot - b.slot);
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) || left(a) - left(b) || (wear[key(a)] ?? 0) - (wear[key(b)] ?? 0) || a.unit - b.unit || a.slot - b.slot,
+    );
   const out: LoadPlan = { items: [], unplaced: [] };
   const done = new Map<string, LoadItem>();
   for (const f of check.filaments) {

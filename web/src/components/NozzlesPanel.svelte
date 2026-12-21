@@ -123,13 +123,13 @@
   function wear(n: Nozzle): number {
     let w = 0;
     if (n.limit_h > 0) w = Math.max(w, n.print_s / 3600 / n.limit_h);
-    if (n.limit_kg > 0) w = Math.max(w, n.used_g / 1000 / n.limit_kg);
+    if (n.limit_kg > 0) w = Math.max(w, n.wear_g / 1000 / n.limit_kg);
     return w;
   }
   function left(n: Nozzle): string {
     const parts: string[] = [];
     if (n.limit_h > 0) parts.push(`${Math.max(0, Math.round(n.limit_h - n.print_s / 3600))} h`);
-    if (n.limit_kg > 0) parts.push(`${Math.max(0, n.limit_kg - n.used_g / 1000).toFixed(1)} kg`);
+    if (n.limit_kg > 0) parts.push(`${Math.max(0, n.limit_kg - n.wear_g / 1000).toFixed(1)} kg`);
     return parts.join(' / ');
   }
 </script>
@@ -154,7 +154,10 @@
       </div>
       {#if n}
         <div class="dim small">
-          since {day(n.installed_at)} &middot; {n.prints} prints &middot; {hours(n.print_s)} h &middot; {kg(n.used_g)} kg
+          since {day(n.installed_at)} &middot; {n.prints} prints &middot; {hours(n.print_s)} h &middot; {kg(n.used_g)} kg{#if n.wear_g > n.used_g + 1}
+            <span title="Hard-wearing filaments count several times toward the limit (wear rules: Manager > Nozzles)"
+              >(counts as {kg(n.wear_g)})</span
+            >{/if}
           &middot; {n.used_m_approx ? '~' : ''}{km(n.used_m)}
         </div>
         {#if n.limit_h > 0 || n.limit_kg > 0}

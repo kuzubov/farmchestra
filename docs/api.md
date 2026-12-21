@@ -65,6 +65,17 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `GET /api/nozzles`, `GET /api/printers/{id}/nozzles` | the nozzles of all printers or of one (installed first) with their work: prints, print seconds, grams, metres |
 | `POST /api/printers/{id}/nozzles` | `{"extruder", "diameter", "type", "note", "limit_h", "limit_kg", "installed_at", "purchase_item_id"}`: a nozzle put on (the one there before is taken off) |
 | `PUT /api/nozzles/{id}` | the same fields but extruder and installed_at: edit; `POST /api/nozzles/{id}/remove`: taken off |
+| `GET /api/nozzles/wear-rules` | the filaments that wear nozzles faster: `[{"match", "factor"}]`; their grams count `factor` times toward the kilogram limit (`wear_g` of a nozzle). Default: Glow x3, CF x3. `PUT` replaces the list |
+| `GET /api/consumables`, `GET /api/printers/{id}/consumables` | the parts that wear (PTFE tubes of AMS slots: `on_slot`, `unit`, `slot`; parts the owner names) with their work since put on: `prints`, `print_s`, `used_g` (a slot part: only the prints through its slot) |
+| `POST /api/printers/{id}/consumables` | `{"name", "on_slot", "unit", "slot", "note", "limit_h", "limit_kg", "installed_at", "purchase_item_id"}`: a part put on; the one of the same name (and slot) is taken off, its limits carried over when none are given. Slot tubes are named `PTFE tube` |
+| `PUT /api/consumables/{id}` | name, note, limits, purchase line; `POST /api/consumables/{id}/remove` takes it off; `DELETE` forgets a record made by mistake |
+| `GET /api/service/jobs`, `GET /api/printers/{id}/service-jobs` | the service jobs the owner names, with `every_h`, `every_kg`, `every_days` and the work since last done (`from`, `prints`, `print_s`, `used_g`, `days`); `due` = share of the interval used (1 = due); `done` = latest records; `order_id` = open service holding it |
+| `POST /api/printers/{id}/service-jobs` | `{"name", "note", "every_h", "every_kg", "every_days", "since"}` (since = last done, default now); `PUT /api/service/jobs/{id}` changes it; `DELETE` forgets it |
+| `POST /api/service/jobs/{id}/done` | `{"at", "note"}` (both optional): the job done now or at a past time; `DELETE /api/service/done/{id}` forgets such a record |
+| `GET /api/service/orders?days=30` | `{"orders", "today"}`: open services and the ones finished in the last days; each is one printer, a `day` (YYYY-MM-DD) and `items` (`kind` job or part, `done_at` when ticked) |
+| `POST /api/service/orders` | `{"orders": [{"printer_id", "day", "note", "jobs": [ids], "parts": [consumable ids]}]}`: services for the operator. From its day until finished the printer takes no print (queue and sends answer 409) and the operator page shows a service card |
+| `PUT /api/service/orders/{id}` | `{"day", "note"}`: move an open service; `DELETE` cancels it; `POST /api/service/orders/{id}/finish` closes it: ticked jobs are recorded done, ticked parts replaced (same name and limits) |
+| `POST /api/service/items/{id}/done` | tick one thing of an open service done; `DELETE` unticks it |
 | `POST /api/printers/{id}/plate/check` | the printer reads its plate marker (Bambu H2; homes first when needed), camera as backup |
 | `PUT /api/jobs/{id}/stop-reason` | `{"reason"}`: why the print was stopped |
 | `POST /api/jobs/{id}/bad` | `{"reason", "reprint"}`: a finished print found bad afterwards (also long after); `reprint` takes a queue print back from its task plate, so the plate is printed again. `DELETE` takes the mark back (a mistake) |
