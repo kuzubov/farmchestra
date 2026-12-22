@@ -459,7 +459,10 @@ function connect() {
   };
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
-    if (m.type === "snapshot") m.printers.forEach(update);
+    if (m.type === "snapshot") {
+      m.printers.forEach(update);
+      renderAlerts(); // the alerts may have come first, without the printer names
+    }
     else if (m.type === "status") update(m.printer);
     else if (m.type === "removed") remove(m.id);
     else if (m.type === "event") addEvent(m.event);
@@ -844,7 +847,7 @@ function renderAlerts() {
     a.title = "Open the operator page";
     const mins = Math.max(0, Math.floor((Date.now() - Date.parse(t.since)) / 60000));
     const who = document.createElement("b");
-    who.textContent = p ? `#${p.label} ${p.model || ""}` : t.printer_id;
+    who.textContent = p ? `#${p.label || "?"} ${p.name || p.product_name || p.model || ""}`.trim() : "Printer";
     a.append(who, span(alertWhat(t), "why"), span(t.kind === "stopped" || t.kind === "bed" ? fmtMin(mins) : "", "age"));
     return a;
   }));

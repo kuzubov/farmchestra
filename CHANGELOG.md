@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Wall monitor: the lines at the top (stopped prints, finished plates) show the printer's number and name at once.
+  Before, they could show an internal id for the first seconds after opening, and the model instead of the name.
 - Flushing volumes follow the spools: when a print takes a filament from a spool of another colour (colour rule
   "manual" or a close colour), the spool's colour goes into the project and Bambu Studio's flushing volumes for it
   are worked out again (its measured tables and formula). Before, a white filament printed black and a black one
