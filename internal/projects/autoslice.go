@@ -69,6 +69,7 @@ type sliceJob struct {
 	fileID    int64
 	path      string // slicer project, relative to the project folder
 	model     string // printer model switched to, "" = as it is
+	layout    bool   // find how many copies fit on the plate (see Layout)
 }
 
 // sliceKey names one slicing: a file as it is (model "") or switched to a
@@ -83,6 +84,8 @@ type slicing struct {
 	queue chan sliceJob
 	mu    sync.Mutex
 	state map[sliceKey]*SliceState
+	// layouts is how many copies of a project fit on a plate, by the same keys.
+	layouts map[sliceKey]*Layout
 	// gone are projects being deleted: their queued jobs are skipped.
 	gone map[int64]bool
 	// The job running now: its project, a way to stop it and a signal when done.
@@ -99,7 +102,7 @@ var ErrNotSliced = errors.New("the slicer project is not sliced yet")
 
 // UseSlicers turns on slicing; RunSlicing must be started.
 func (m *Manager) UseSlicers(p slicer.Paths) {
-	m.slicing = &slicing{paths: p, queue: make(chan sliceJob, 256), state: map[sliceKey]*SliceState{}, byModel: map[string]string{},
+	m.slicing = &slicing{paths: p, queue: make(chan sliceJob, 256), state: map[sliceKey]*SliceState{}, layouts: map[sliceKey]*Layout{}, byModel: map[string]string{},
 		gone: map[int64]bool{}}
 }
 
@@ -237,7 +240,11 @@ func (m *Manager) runJob(ctx context.Context, j sliceJob) {
 		s.mu.Unlock()
 		close(done)
 	}()
-	m.sliceOne(jctx, j)
+	if j.layout {
+		m.layoutOne(jctx, j)
+	} else {
+		m.sliceOne(jctx, j)
+	}
 }
 
 // stopSlicing keeps the slicing of a project from starting and stops the job
@@ -279,6 +286,11 @@ func (m *Manager) forgetFileSlices(files []store.ProjectFile) {
 	for k := range s.state {
 		if ids[k.file] {
 			delete(s.state, k)
+		}
+	}
+	for k := range s.layouts {
+		if ids[k.file] {
+			delete(s.layouts, k)
 		}
 	}
 }
@@ -542,6 +554,11 @@ func (m *Manager) forgetSlice(p *store.Project, fileID int64) {
 				delete(m.slicing.state, k)
 			}
 		}
+		for k := range m.slicing.layouts {
+			if k.file == fileID {
+				delete(m.slicing.layouts, k)
+			}
+		}
 		m.slicing.mu.Unlock()
 	}
 	_ = os.RemoveAll(m.cacheDir(p, fileID, ""))
@@ -560,6 +577,23 @@ func (m *Manager) setSlice(key sliceKey, source time.Time, fn func(*SliceState))
 	}
 }
 
+// backgroundChanges are the changes a project is sliced with in the
+// background: switched to model ("" = its own), placed where the nozzles reach.
+func (m *Manager) backgroundChanges(p *store.Project, f store.ProjectFile, model string) Changes {
+	var ch Changes
+	if model != "" {
+		ch.Switch = m.SwitchFor(p, f, model)
+	}
+	if ch.Switch == nil {
+		// On its own model: the plates go where the nozzles reach (H2D).
+		ch.Place = true
+		if m.amsNozzles != nil {
+			ch.Prefer = m.amsNozzles(PrinterModel(f))
+		}
+	}
+	return ch
+}
+
 // sliceOne slices a project in the background, as it is or switched to j.model.
 func (m *Manager) sliceOne(ctx context.Context, j sliceJob) {
 	p, err := m.store.GetProject(ctx, j.projectID)
@@ -571,23 +605,10 @@ func (m *Manager) sliceOne(ctx context.Context, j sliceJob) {
 		return // the file is gone
 	}
 	key, src := sliceKey{f.ID, squash(j.model)}, f.ModTime
-	var ch Changes
-	if j.model != "" {
-		sw := m.SwitchFor(p, f, j.model)
-		if sw != nil && !sw.OK() {
-			m.setSlice(key, src, func(s *SliceState) { s.State, s.Error, s.Switch = "cannot", sw.Text, sw })
-			return
-		}
-		ch.Switch = sw
-	}
-	if ch.Switch == nil {
-		// On its own model: the plates go where the nozzles reach (H2D).
-		ch.Place = true
-		if m.amsNozzles != nil {
-			var meta Meta
-			_ = json.Unmarshal(f.Meta, &meta)
-			ch.Prefer = m.amsNozzles(meta.PrinterModel)
-		}
+	ch := m.backgroundChanges(p, f, j.model)
+	if sw := ch.Switch; sw != nil && !sw.OK() {
+		m.setSlice(key, src, func(s *SliceState) { s.State, s.Error, s.Switch = "cannot", sw.Text, sw })
+		return
 	}
 	m.setSlice(key, src, func(s *SliceState) { s.State, s.At = "slicing", time.Now() })
 	work, outs, res, colours, err := m.slice(ctx, p, f, "slice", ch)
@@ -679,6 +700,18 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 		defer os.Remove(fixed)
 		in = fixed
 	}
+	if ch.Copies > 1 {
+		laid := work + "_laid.3mf"
+		defer os.Remove(laid)
+		fits, _, err := m.arrangeCopies(ctx, use, in, laid, ch.Copies)
+		if err != nil {
+			return work, nil, slicer.Result{}, nil, fmt.Errorf("laying out %d copies: %w", ch.Copies, err)
+		}
+		if !fits {
+			return work, nil, slicer.Result{}, nil, fmt.Errorf("%w: %d copies", ErrNoRoom, ch.Copies)
+		}
+		in = laid
+	}
 	base := Slug(outputBase(f.Path))
 	if base == "" {
 		base = "print"
@@ -723,6 +756,9 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	}
 	if err == nil && ch.Switch != nil {
 		err = checkSwitched(outs, f)
+	}
+	if err == nil && ch.Copies > 1 {
+		err = checkCopies(outs, f, ch.Copies)
 	}
 	if err == nil && colours != nil {
 		b, _ := json.Marshal(colours)

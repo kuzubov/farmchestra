@@ -140,7 +140,7 @@ func (s *Sender) check(f store.ProjectFile, printerID string, plate int, opt Opt
 	if state == nil || state.State != "done" {
 		r = notReady(f, state, plate, st)
 	} else {
-		r = s.checkOutputs(outs, plate, st, opt)
+		r = s.checkOutputs(copiesOf(outs, opt.Copies), plate, st, opt)
 	}
 	if state != nil && state.Switch != nil {
 		r.Switch = state.Switch
@@ -395,6 +395,35 @@ func (s *Sender) checkOutputs(outs []projects.Output, plate int, st printer.Stat
 	return r
 }
 
+// copiesOf is what the sliced outputs of one copy come to with n copies on
+// the plate: n times the filament and time (a little too much: the start of a
+// print is counted n times). The file sliced for the print has the real data.
+func copiesOf(outs []projects.Output, n int) []projects.Output {
+	if n < 2 {
+		return outs
+	}
+	k := float64(n)
+	more := func(fs []projects.Filament) []projects.Filament {
+		fs = append([]projects.Filament(nil), fs...)
+		for i := range fs {
+			fs[i].UsedG *= k
+			fs[i].UsedM *= k
+		}
+		return fs
+	}
+	out := append([]projects.Output(nil), outs...)
+	for i := range out {
+		m := &out[i].Meta
+		m.TimeS, m.WeightG, m.Filaments = m.TimeS*n, m.WeightG*k, more(m.Filaments)
+		m.Plates = append([]projects.Plate(nil), m.Plates...)
+		for j := range m.Plates {
+			p := &m.Plates[j]
+			p.TimeS, p.WeightG, p.Filaments = p.TimeS*n, p.WeightG*k, more(p.Filaments)
+		}
+	}
+	return out
+}
+
 // pickOutput returns the output that holds the plate, and the plates there are
 // when every plate is a file of its own.
 func pickOutput(outs []projects.Output, plate int) (projects.Output, []int) {
@@ -466,6 +495,8 @@ type Options struct {
 	TaskID int64 `json:"task_id"`
 	// Pieces are the pieces on the plate of a serial task (0 = ordinary).
 	Pieces int `json:"pieces,omitempty"`
+	// Copies of the project to lay out on the plate (0 or 1 = its own layout).
+	Copies int `json:"copies,omitempty"`
 }
 
 // Send checks the slicer project, slices it again, checks the fresh print file,
@@ -553,7 +584,7 @@ func (s *Sender) Prepare(ctx context.Context, p *store.Project, f store.ProjectF
 	before, _ := s.hub.Get(printerID)
 	nozzles := NozzlesFor(before, r)
 	work, outs, err := s.projects.SliceNow(ctx, p, f, projects.Changes{Nozzles: nozzles, BedType: r.SliceFor, Switch: sw,
-		Merge: r.Merge, Place: sw == nil, Colours: spoolColours(r)})
+		Merge: r.Merge, Place: sw == nil, Colours: spoolColours(r), Copies: opt.Copies})
 	sliced := *slicing
 	sliced.FinishedAt = time.Now()
 	if err != nil {

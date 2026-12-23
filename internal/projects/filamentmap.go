@@ -90,6 +90,9 @@ type Changes struct {
 	// for the new model's nozzle. Nothing changes without FlushDir.
 	Colours  map[int]string
 	FlushDir string
+	// Copies puts the whole project this many times on its plate, laid out
+	// anew by the slicer (see arrangeCopies); 0 and 1 keep its own layout.
+	Copies int
 }
 
 // Empty tells whether there is nothing to change.

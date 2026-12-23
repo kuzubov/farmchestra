@@ -1010,6 +1010,8 @@ export interface QueueTask {
   series_id?: number; // the series the task is a row of
   series?: string; // and its name
   only_printers?: string[]; // printer ids the task may go to (none = any the product may go to)
+  auto_copies?: number; // the farm lays out at most this many copies of the project on a plate
+  spare?: number; // percent expected to come out bad: that many more are printed at once
   colors: ColorRule;
   night: boolean; // long plates in the night window
   color_set?: Record<string, TaskColor>; // fixed colours by filament number (rules "same", "one")
@@ -1133,6 +1135,38 @@ export interface SeriesRow {
   pieces: number;
   per_plate: PerPlate;
   colors: ColorRule;
+  auto_copies?: number;
+  spare?: number;
+}
+
+/** What the farm can lay out for a row and how long each choice takes. */
+export interface SeriesForecast {
+  state: 'working' | 'done' | 'cannot'; // working: ask again
+  error?: string;
+  models: { model: string; state: string; max?: number; error?: string }[];
+  options: ForecastOption[]; // fewest copies first
+  printers: string[]; // labels counted
+  offline: string[]; // labels left out, not connected
+}
+export interface ForecastOption {
+  copies: number; // at most, on one plate
+  done_at: string;
+  time_s: number;
+  prints: number;
+  pieces: number;
+  longest_s: number;
+  printers: { label: string; prints: number; pieces: number }[];
+}
+
+export function seriesForecast(input: {
+  project_id: number;
+  variant: string;
+  pieces: number;
+  per_plate: PerPlate;
+  spare: number;
+  only_printers: string[];
+}): Promise<SeriesForecast> {
+  return call('POST', '/api/series/forecast', input);
 }
 
 /** A production run: serial tasks made together; the queue prints its rows. */

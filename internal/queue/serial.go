@@ -43,7 +43,11 @@ func taskPlate(t store.Task, plate int) store.TaskPlate {
 // piecesOf is how many pieces one print of a task plate gives with a slicer
 // project: what the person said for the project's printer model (a switched
 // project keeps its layout), else the objects on the plate, at least 1.
-func piecesOf(mf modelFile, tp store.TaskPlate) int {
+//
+// A task laid out by the farm has several copies of the project on the plate.
+func piecesOf(mf modelFile, tp store.TaskPlate) int { return piecesOfOne(mf, tp) * max(1, mf.copies) }
+
+func piecesOfOne(mf modelFile, tp store.TaskPlate) int {
 	own := projects.PrinterModel(mf.file.ProjectFile)
 	for model, n := range tp.PerPlate {
 		if n > 0 && projects.SameModel(model, own) {
@@ -56,6 +60,19 @@ func piecesOf(mf modelFile, tp store.TaskPlate) int {
 		}
 	}
 	return 1
+}
+
+// piecesLeft is how many pieces of a serial plate are still to be started:
+// what is missing, with the spare (percent expected bad) on top.
+func piecesLeft(copies, done, printing, spare int) int {
+	missing := copies - done
+	if missing <= 0 {
+		return 0
+	}
+	if spare > 0 {
+		missing = (missing*100 + 99 - spare) / (100 - spare) // rounded up
+	}
+	return max(0, missing-printing)
 }
 
 // extra sets how many pieces more than asked each plate gives in the end.

@@ -2,7 +2,7 @@
   // Production: a series makes variants of products in numbers. Each of its rows
   // is a serial task of the print queue (printed and confirmed there); here a
   // person makes the series, sees how far it is and repeats it.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import {
     createSeries,
     deleteSeries,
@@ -11,10 +11,11 @@
     listProjects,
     listSeries,
     projectThumbURL,
+    seriesForecast,
     setTaskPlate,
     updateSeries,
   } from '../lib/api';
-  import type { ColorRule, PerPlate, ProjectSummary, QueueTask, Series, Variant } from '../lib/api';
+  import type { ColorRule, PerPlate, ProjectSummary, QueueTask, Series, SeriesForecast, Variant } from '../lib/api';
   import { displayName, fmtMinutes } from '../lib/format';
   import { live } from '../lib/live.svelte';
   import { projectHref, queueTaskHref } from '../lib/router.svelte';
@@ -58,6 +59,12 @@
     colors: ColorRule;
     variants: Variant[];
     per: PerPlate; // plate -> model of the slicer project -> products
+    from?: PerPlate; // of the series repeated
+    auto: boolean; // the farm lays out copies of the project
+    copies: number; // at most this many on a plate (0 = not chosen: the full plate)
+    spare: number; // percent expected bad
+    fc: SeriesForecast | null;
+    fcError: string;
   }
   let adding = $state(false);
   let saving = $state(false);
@@ -66,7 +73,7 @@
   let nextKey = 1;
 
   function emptyRow(): Row {
-    return { key: nextKey++, project: 0, variant: '', pieces: 10, colors: 'file', variants: [], per: {} };
+    return { key: nextKey++, project: 0, variant: '', pieces: 10, colors: 'file', variants: [], per: {}, auto: true, copies: 0, spare: 0, fc: null, fcError: '' };
   }
 
   async function openForm(from: Partial<Row>[] = [{}], head: Partial<typeof draft> = {}) {
@@ -103,13 +110,18 @@
   async function loadPer(r: Row) {
     const pid = r.project,
       v = r.variant;
-    const last = await lastPerPlate(pid, v).catch((): PerPlate => ({}));
+    const last = r.from ?? (await lastPerPlate(pid, v).catch((): PerPlate => ({})));
     if (r.project !== pid || r.variant !== v) return;
     const out: PerPlate = {};
     for (const m of variantOf(r)?.models ?? [])
       if (!m.from) // a switched project keeps the layout of its own model
         for (const p of m.plates) (out[p.index] ??= {})[m.model] = last[p.index]?.[m.model] ?? (p.pieces || 1);
     r.per = out;
+    // The farm lays out what it can: a number then means what it puts on the
+    // plate, not what the project already holds (that is one product).
+    if (!onePlate(r)) r.auto = false;
+    else if (r.auto && !r.from) setAuto(r, true);
+    r.from = undefined;
   }
   const plateOf = (r: Row, model: string, plate: number) =>
     variantOf(r)
@@ -130,7 +142,65 @@
     );
   }
 
-  const rowOk = (r: Row) => !!variantOf(r) && valid(r.pieces) && Object.values(r.per).every((m) => Object.values(m).every(valid));
+  // ---- Layout by the farm ----
+  const onePlate = (r: Row) => Object.keys(r.per).length === 1;
+  const perOk = (r: Row) => Object.values(r.per).every((m) => Object.values(m).every(valid));
+  const spareOk = (r: Row) => Number.isInteger(r.spare) && r.spare >= 0 && r.spare <= 50;
+  function setAuto(r: Row, on: boolean) {
+    r.auto = on;
+    if (on) // the project then holds one product, whatever its parts
+      for (const m of Object.values(r.per)) for (const k of Object.keys(m)) m[k] = 1;
+  }
+  // The choice of copies: the one asked for, or the nearest one offered below it.
+  const chosen = (r: Row) => {
+    const o = r.fc?.options ?? [];
+    return (r.copies ? o.filter((x) => x.copies <= r.copies).at(-1) : undefined) ?? o.at(-1);
+  };
+  const forecastKey = $derived(
+    adding
+      ? JSON.stringify([
+          draft.any ? [] : draft.printers,
+          ...draft.rows.map((r) => r.auto && onePlate(r) && [r.key, r.project, r.variant, r.pieces, r.spare, r.per]),
+        ])
+      : '',
+  );
+  let forecastRun = 0;
+  $effect(() => {
+    void forecastKey;
+    const run = ++forecastRun;
+    const t = setTimeout(() => untrack(() => void loadForecasts(run)), 400);
+    return () => clearTimeout(t);
+  });
+  async function loadForecasts(run: number) {
+    if (!adding) return;
+    let again = false;
+    const only = draft.any ? [] : $state.snapshot(draft.printers);
+    for (const r of draft.rows) {
+      if (!r.auto || !onePlate(r) || !variantOf(r) || !valid(r.pieces) || !spareOk(r) || !perOk(r)) continue;
+      try {
+        const fc = await seriesForecast({
+          project_id: r.project,
+          variant: r.variant,
+          pieces: r.pieces,
+          per_plate: $state.snapshot(r.per),
+          spare: r.spare,
+          only_printers: only,
+        });
+        if (run !== forecastRun) return;
+        r.fc = fc;
+        r.fcError = '';
+        again ||= fc.state === 'working';
+      } catch (err) {
+        if (run !== forecastRun) return;
+        r.fc = null;
+        r.fcError = (err as Error).message;
+      }
+    }
+    if (again) setTimeout(() => run === forecastRun && void loadForecasts(run), 2000);
+  }
+  const layoutOk = (r: Row) => !r.auto || (onePlate(r) && r.fc?.state === 'done' && !!chosen(r));
+
+  const rowOk = (r: Row) => !!variantOf(r) && valid(r.pieces) && spareOk(r) && layoutOk(r) && Object.values(r.per).every((m) => Object.values(m).every(valid));
   const formOk = $derived(draft.rows.length > 0 && draft.rows.every(rowOk) && (draft.any || draft.printers.length > 0));
 
   function closeForm() {
@@ -153,6 +223,8 @@
           pieces: r.pieces,
           per_plate: $state.snapshot(r.per),
           colors: r.colors,
+          auto_copies: r.auto ? chosen(r)!.copies : 0,
+          spare: r.spare,
         })),
       });
       closeForm();
@@ -193,7 +265,7 @@
   function repeat(s: Series) {
     const only = s.rows[0]?.only_printers ?? [];
     void openForm(
-      s.rows.map((t) => ({ project: t.project_id, variant: t.variant, pieces: need(t), colors: t.colors })),
+      s.rows.map((t) => ({ project: t.project_id, variant: t.variant, pieces: need(t), colors: t.colors, from: Object.fromEntries(t.plates.map((p) => [p.plate, p.per_plate ?? {}])), auto: !!t.auto_copies, copies: t.auto_copies ?? 0, spare: t.spare ?? 0 })),
       { name: s.name, notes: s.notes, any: !only.length, printers: only.filter((id) => live.printers[id]) },
     );
   }
@@ -254,25 +326,78 @@
           {/if}
         </div>
         <label>Finished products needed <input type="number" min="1" max="10000" bind:value={r.pieces} /></label>
+        {#if onePlate(r)}
+          <label class="radio"
+            ><input type="radio" name={`layout${r.key}`} checked={r.auto} onchange={() => setAuto(r, true)} /> The project holds one product: the farm puts
+            several on a plate</label
+          >
+          <label class="radio"
+            ><input type="radio" name={`layout${r.key}`} checked={!r.auto} onchange={() => setAuto(r, false)} /> Print the plate exactly as it is in the project,
+            nothing is added</label
+          >
+        {/if}
         {#each Object.entries(r.per) as [plate, byModel] (plate)}
           {#each Object.keys(byModel) as model (model)}
             {@const objects = plateOf(r, model, Number(plate))?.pieces ?? 0}
             <label
-              >{Object.keys(r.per).length > 1 ? `Finished products from plate ${plate}` : 'Finished products from one plate'}{Object.keys(
+              >{Object.keys(r.per).length > 1 ? `Finished products already on plate ${plate} of the project` : r.auto ? 'Finished products in the project' : 'Finished products already on the plate of the project'}{Object.keys(
                 byModel,
               ).length > 1
                 ? ` (${model})`
                 : ''}
               <input type="number" min="1" max="10000" bind:value={r.per[Number(plate)][model]} />
-              <span class="dim small">{forecast(r, model, Number(plate))}</span></label
+              {#if !r.auto}<span class="dim small">{forecast(r, model, Number(plate))}</span>{/if}</label
             >
             {#if objects > 1}
               <span class="dim small">{objects} objects on the plate: if together they make one product, enter 1</span>
+            {/if}
+            {#if objects > 0 && r.per[Number(plate)][model] > objects}
+              <span class="warnt small">More products than objects on the plate of the project ({objects}): is that right?</span>
             {/if}
           {/each}
         {/each}
         {#if Object.keys(r.per).length > 1}
           <span class="dim small">The project has several plates: each of them is printed until it gives enough for this many products.</span>
+        {/if}
+        <label
+          >Spare for bad ones, % <input type="number" min="0" max="50" bind:value={r.spare} />
+          {#if r.spare > 0 && spareOk(r) && valid(r.pieces)}
+            <span class="dim small">{Math.ceil((r.pieces * 100) / (100 - r.spare))} are printed at first to get {r.pieces} good</span>
+          {/if}</label
+        >
+        {#if r.auto && onePlate(r)}
+          {#if r.fcError}
+            <span class="bad small">{r.fcError}</span>
+          {:else if r.fc?.state === 'cannot'}
+            <span class="bad small">The farm cannot lay it out: {r.fc.error}</span>
+          {:else if !r.fc || r.fc.state === 'working'}
+            <span class="dim small">Working out how many fit on a plate, this takes up to a few minutes...</span>
+          {:else}
+            <table class="choices">
+              <thead><tr><th>On a plate</th><th>Ready in</th><th>Plates to start</th><th>Longest print</th><th>Printers</th></tr></thead>
+              <tbody>
+                {#each r.fc.options as o (o.copies)}
+                  <tr class:on={chosen(r) === o} onclick={() => (r.copies = o.copies)}>
+                    <td
+                      ><label class="radio"
+                        ><input type="radio" name={`copies${r.key}`} checked={chosen(r) === o} onchange={() => (r.copies = o.copies)} />
+                        {o === r.fc.options.at(-1) ? `full plate (${o.copies})` : o.copies}</label
+                      ></td
+                    >
+                    <td title={new Date(o.done_at).toLocaleString()}>{time(o.time_s)}</td>
+                    <td>{o.prints}</td>
+                    <td>{time(o.longest_s)}</td>
+                    <td class="small">{o.printers.map((p) => `#${p.label}: ${p.prints} x ${p.pieces}`).join(', ')}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+            <span class="dim small"
+              >If started now, with no pause between plates{r.fc.offline.length
+                ? `; not counted because not connected: ${r.fc.offline.map((l) => `#${l}`).join(', ')}`
+                : ''}. Most on one plate: {r.fc.models.map((m) => `${m.model} ${m.max ?? 1}`).join(', ')}.</span
+            >
+          {/if}
         {/if}
         <label
           >Filament
@@ -370,6 +495,8 @@
             <span>{t.project_name}{t.variant ? ` / ${t.variant}` : ''}</span>
             <a class="small" href={projectHref(t.project_id)}>{t.project_code}</a>
             <span class="dim small">{colourText[t.colors] ?? t.colors}</span>
+            {#if t.auto_copies}<span class="dim small">laid out by the farm, up to {t.auto_copies} on a plate</span>{/if}
+            {#if t.spare}<span class="dim small">{t.spare}% spare</span>{/if}
           </div>
           <div class="bar"><div style:width={`${n ? Math.min(100, (100 * g) / n) : 0}%`}></div></div>
           <div class="line small">
@@ -437,6 +564,33 @@
     border-radius: 6px;
     padding: 8px 10px;
     min-width: 0;
+  }
+  .choices {
+    border-collapse: collapse;
+    align-self: flex-start;
+    max-width: 100%;
+  }
+  .choices th,
+  .choices td {
+    text-align: left;
+    padding: 4px 10px 4px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .choices th {
+    font-size: 13px;
+    font-weight: normal;
+    color: var(--text-dim);
+  }
+  .choices td:nth-child(-n + 4),
+  .choices label {
+    white-space: nowrap;
+    flex-wrap: nowrap;
+  }
+  .choices tbody tr {
+    cursor: pointer;
+  }
+  .choices tr.on {
+    background: var(--surface-2);
   }
   .series {
     margin: 10px 0;

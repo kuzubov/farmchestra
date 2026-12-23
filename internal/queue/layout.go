@@ -1,0 +1,235 @@
+package queue
+
+import (
+	"context"
+	"math"
+	"slices"
+	"sort"
+	"time"
+
+	"github.com/kuzubov/farmchestra/internal/printer"
+	"github.com/kuzubov/farmchestra/internal/projects"
+)
+
+// Serial tasks can be laid out by the farm (store.Task.AutoCopies): the
+// project holds one product, and the farm puts as many copies on each
+// printer's plate as asked and as fit there. The forecast compares the
+// choices before the series is made: a full plate needs fewer starts, small
+// plates spread over the printers end earlier.
+
+// maxSpare is the most percent of bad pieces a task may plan for.
+const maxSpare = 50
+
+// layOut puts at most want copies on the plate of the model.
+func (mf *modelFile) layOut(l projects.Layout, want int) {
+	if mf.problem != "" {
+		return
+	}
+	switch l.State {
+	case "done":
+	case "cannot":
+		return // its own layout, one copy
+	default:
+		mf.problem = "the farm is working out how many copies fit on the plate of " + mf.model + ": wait a moment"
+		return
+	}
+	mf.copies = min(want, l.Max)
+	if mf.copies < 2 {
+		return
+	}
+	mf.plates = slices.Clone(mf.plates)
+	for i := range mf.plates {
+		p := &mf.plates[i]
+		more := 1.0
+		if l.WeightG1 > 0 {
+			more = l.Weight(mf.copies) / l.WeightG1
+		}
+		p.TimeS, p.WeightG, p.Changes = l.Time(mf.copies), l.Weight(mf.copies), 0
+		p.Grams = slices.Clone(p.Grams)
+		for j := range p.Grams {
+			p.Grams[j].UsedG *= more
+		}
+	}
+}
+
+// ForecastInput is a row of a series before it is made.
+type ForecastInput struct {
+	ProjectID    int64                  `json:"project_id"`
+	Variant      string                 `json:"variant"`
+	Pieces       int                    `json:"pieces"`
+	PerPlate     map[int]map[string]int `json:"per_plate,omitempty"`
+	Spare        int                    `json:"spare,omitempty"`
+	OnlyPrinters []string               `json:"only_printers,omitempty"`
+}
+
+// Forecast is what the farm can lay out and how long it takes.
+type Forecast struct {
+	// State: working (ask again), done, or cannot (Error says why).
+	State  string          `json:"state"`
+	Error  string          `json:"error,omitempty"`
+	Models []ForecastModel `json:"models"`
+	// Options are the choices, fewest copies first.
+	Options []ForecastOption `json:"options"`
+	// Printers are the printers counted; Offline the ones left out because
+	// they are not connected (chosen printers always count).
+	Printers []string `json:"printers"`
+	Offline  []string `json:"offline"`
+}
+
+// ForecastModel is how many copies fit on the plate of a printer model.
+type ForecastModel struct {
+	Model string `json:"model"`
+	State string `json:"state"`
+	Max   int    `json:"max,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// ForecastOption is the row printed with at most Copies copies on a plate.
+type ForecastOption struct {
+	Copies int       `json:"copies"`
+	DoneAt time.Time `json:"done_at"`
+	TimeS  int       `json:"time_s"` // from now to DoneAt
+	Prints int       `json:"prints"` // plates to start
+	Pieces int       `json:"pieces"` // they give, all good
+	// LongestS is the longest single print.
+	LongestS int            `json:"longest_s"`
+	Printers []ForecastPart `json:"printers"`
+}
+
+// ForecastPart is what one printer makes: Prints plates of Pieces each.
+type ForecastPart struct {
+	Label  string `json:"label"`
+	Prints int    `json:"prints"`
+	Pieces int    `json:"pieces"`
+}
+
+// Forecast compares the layouts of a row on the printers it may go to, as if
+// it started now, after what they print at the moment.
+func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, error) {
+	t, p, err := q.newTask(ctx, TaskInput{ProjectID: in.ProjectID, Variant: in.Variant, Pieces: in.Pieces, PerPlate: in.PerPlate,
+		Spare: in.Spare})
+	if err != nil {
+		return nil, err
+	}
+	t.OnlyPrinters = in.OnlyPrinters
+	out := &Forecast{State: "done", Models: []ForecastModel{}, Options: []ForecastOption{}, Printers: []string{}, Offline: []string{}}
+	s, err := q.taskState(ctx, *t, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	// The printers: chosen ones count even when off now; else the connected
+	// ones, or all when none is.
+	all := q.hub.Snapshot()
+	sort.Slice(all, func(i, j int) bool { return lessLabel(all[i].Label, all[j].Label) })
+	online := 0
+	for _, c := range q.candidates(s, all, nil) {
+		if c.State != "offline" && !c.CannotPrint {
+			online++
+		}
+	}
+	var printers []printer.Status
+	for _, st := range all {
+		if !st.Online && s.allowed[st.ID] {
+			if len(in.OnlyPrinters) == 0 && online > 0 {
+				out.Offline = append(out.Offline, st.Label)
+				continue
+			}
+			st.Online, st.State = true, printer.StateIdle
+		}
+		printers = append(printers, st)
+	}
+	cands := q.candidates(s, printers, nil)
+
+	layouts := map[string]projects.Layout{}
+	most := 0
+	for _, c := range cands {
+		if _, seen := layouts[c.Model]; seen || c.CannotPrint {
+			continue
+		}
+		mf, _ := fileFor(s.models, c.Model)
+		l := q.projects.Layout(p, mf.file.ProjectFile, mf.model)
+		layouts[c.Model] = l
+		out.Models = append(out.Models, ForecastModel{Model: c.Model, State: l.State, Max: l.Max, Error: l.Error})
+		switch l.State {
+		case "done":
+			most = max(most, l.Max)
+		case "cannot":
+			most = max(most, 1)
+		default:
+			out.State = "working"
+		}
+	}
+	if len(cands) == 0 || len(out.Models) == 0 {
+		out.State, out.Error = "cannot", "no printer of the farm can print this product now"
+		return out, nil
+	}
+	if out.State == "working" {
+		return out, nil
+	}
+	if most == 1 {
+		for _, m := range out.Models {
+			if m.State == "cannot" {
+				out.State, out.Error = "cannot", m.Error
+			}
+		}
+	}
+
+	paces, err := q.store.PrinterPaces(ctx)
+	if err != nil {
+		q.log.Warn("printer paces", "err", err)
+	}
+	now := time.Now()
+	own := s.models
+	for _, n := range layoutChoices(most) {
+		s.models = slices.Clone(own)
+		for i := range s.models {
+			for model, l := range layouts {
+				if projects.SameModel(model, s.models[i].model) {
+					s.models[i].layOut(l, n)
+				}
+			}
+		}
+		ps := planInput(s, cands, printers, paces, nil, nil, now)
+		plan := serialPlan(ps, s.left, now)
+		if plan == nil || len(plan.Unknown) > 0 {
+			continue
+		}
+		o := ForecastOption{Copies: n, DoneAt: plan.DoneAt, TimeS: int(plan.DoneAt.Sub(now).Seconds()), Printers: []ForecastPart{}}
+		for _, pp := range plan.Printers {
+			if len(pp.Plates) == 0 {
+				continue
+			}
+			o.Prints += len(pp.Plates)
+			for _, pl := range pp.Plates {
+				o.Pieces += pl.Pieces
+				o.LongestS = max(o.LongestS, int(math.Round(pl.EndAt.Sub(pl.StartAt).Seconds()))-sendS)
+			}
+			o.Printers = append(o.Printers, ForecastPart{Label: pp.Label, Prints: len(pp.Plates), Pieces: pp.Plates[0].Pieces})
+		}
+		sort.Slice(o.Printers, func(i, j int) bool { return lessLabel(o.Printers[i].Label, o.Printers[j].Label) })
+		out.Options = append(out.Options, o)
+	}
+	for _, c := range cands {
+		if !c.CannotPrint {
+			out.Printers = append(out.Printers, c.Label)
+		}
+	}
+	sort.Slice(out.Printers, func(i, j int) bool { return lessLabel(out.Printers[i], out.Printers[j]) })
+	return out, nil
+}
+
+// layoutChoices are the numbers of copies worth comparing: every one up to 6,
+// else doubling ones, with the full plate.
+func layoutChoices(most int) []int {
+	var out []int
+	for n := 1; n < most; {
+		out = append(out, n)
+		if most <= 6 {
+			n++
+		} else {
+			n *= 2
+		}
+	}
+	return append(out, max(1, most))
+}

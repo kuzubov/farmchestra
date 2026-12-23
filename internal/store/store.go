@@ -540,6 +540,10 @@ var migrations = []string{
 		COALESCE((SELECT p.name FROM projects p WHERE p.id = tasks.project_id), 'Series') END, created_at FROM tasks WHERE pieces > 0;
 	UPDATE tasks SET series_id = id WHERE pieces > 0;
 	CREATE INDEX idx_tasks_series ON tasks(series_id);`,
+	// Serial tasks laid out by the farm (see Task.AutoCopies) and the spare
+	// for prints that come out bad (Task.Spare).
+	`ALTER TABLE tasks ADD COLUMN auto_copies INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tasks ADD COLUMN spare INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

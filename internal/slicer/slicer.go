@@ -96,51 +96,13 @@ func Slice(ctx context.Context, paths Paths, kind, in, outDir, base string, slic
 	if kind == "bambu" {
 		sliced3MF = true
 	}
-	exe := paths.OrcaSlicer
-	if kind == "bambu" {
-		exe = paths.BambuStudio
-	}
-	res := Result{Slicer: kind}
-	if exe == "" {
-		return res, fmt.Errorf("%w (%s)", ErrNoSlicer, map[string]string{"bambu": "Bambu Studio", "orca": "OrcaSlicer"}[kind])
-	}
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return res, err
-	}
 	args := []string{"--slice", "0"}
-	if kind == "orca" {
-		// Projects saved by a newer Bambu Studio are read too.
-		args = append(args, "--allow-newer-file")
-	}
 	if sliced3MF {
 		args = append(args, "--export-3mf", base+".gcode.3mf")
 	}
-	args = append(args, "--outputdir", outDir, in)
-
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, args...)
-	cmd.Dir = outDir
-	start := time.Now()
-	out, err := cmd.CombinedOutput()
-	res.Took = time.Since(start)
-	res.Log = tail(string(out), 4000)
-	if ctx.Err() != nil {
-		return res, fmt.Errorf("slicing took too long: %w", ctx.Err())
-	}
-	// result.json tells success or the reason.
-	var rj struct {
-		ReturnCode  int    `json:"return_code"`
-		ErrorString string `json:"error_string"`
-	}
-	if b, rerr := os.ReadFile(filepath.Join(outDir, "result.json")); rerr == nil {
-		_ = json.Unmarshal(b, &rj)
-		if rj.ReturnCode != 0 {
-			return res, fmt.Errorf("slicer: %s (code %d)", strings.TrimSpace(rj.ErrorString), rj.ReturnCode)
-		}
-	}
+	res, err := run(ctx, paths, kind, in, outDir, args)
 	if err != nil {
-		return res, fmt.Errorf("slicer: %w", err)
+		return res, err
 	}
 
 	if sliced3MF {
@@ -174,6 +136,71 @@ func Slice(ctx context.Context, paths Paths, kind, in, outDir, base string, slic
 			return res, err
 		}
 		res.Outputs = append(res.Outputs, Output{Path: to, Plate: n})
+	}
+	return res, nil
+}
+
+// Arrange lays out the objects of the project in on its plates anew and
+// writes the project with the new places as outDir/name. Objects that do not
+// fit on the first plate go to further ones.
+func Arrange(ctx context.Context, paths Paths, kind, in, outDir, name string) (Result, error) {
+	if kind != "bambu" {
+		kind = "orca"
+	}
+	res, err := run(ctx, paths, kind, in, outDir, []string{"--arrange", "1", "--export-3mf", name})
+	if err != nil {
+		return res, err
+	}
+	if _, err := os.Stat(filepath.Join(outDir, name)); err != nil {
+		return res, fmt.Errorf("the slicer made no file (%s)", lastLine(res.Log))
+	}
+	return res, nil
+}
+
+// run starts the slicer kind on the project in with args, its files going to
+// outDir (created).
+func run(ctx context.Context, paths Paths, kind, in, outDir string, args []string) (Result, error) {
+	exe := paths.OrcaSlicer
+	if kind == "bambu" {
+		exe = paths.BambuStudio
+	}
+	res := Result{Slicer: kind}
+	if exe == "" {
+		return res, fmt.Errorf("%w (%s)", ErrNoSlicer, map[string]string{"bambu": "Bambu Studio", "orca": "OrcaSlicer"}[kind])
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return res, err
+	}
+	if kind == "orca" {
+		// Projects saved by a newer Bambu Studio are read too.
+		args = append(args, "--allow-newer-file")
+	}
+	args = append(args, "--outputdir", outDir, in)
+
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Dir = outDir
+	start := time.Now()
+	out, err := cmd.CombinedOutput()
+	res.Took = time.Since(start)
+	res.Log = tail(string(out), 4000)
+	if ctx.Err() != nil {
+		return res, fmt.Errorf("slicing took too long: %w", ctx.Err())
+	}
+	// result.json tells success or the reason.
+	var rj struct {
+		ReturnCode  int    `json:"return_code"`
+		ErrorString string `json:"error_string"`
+	}
+	if b, rerr := os.ReadFile(filepath.Join(outDir, "result.json")); rerr == nil {
+		_ = json.Unmarshal(b, &rj)
+		if rj.ReturnCode != 0 {
+			return res, fmt.Errorf("slicer: %s (code %d)", strings.TrimSpace(rj.ErrorString), rj.ReturnCode)
+		}
+	}
+	if err != nil {
+		return res, fmt.Errorf("slicer: %w", err)
 	}
 	return res, nil
 }

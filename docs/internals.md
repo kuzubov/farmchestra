@@ -147,6 +147,13 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   Series (Production page, `series` table, internal/queue/series.go): serial tasks made together under one
   name; a row is a task with `tasks.series_id`, so the queue plans and prints it like any other. The status
   of a series is that of its rows; `tasks.only_printers` limits the printers they may go to.
+  Automatic layout (`tasks.auto_copies`, internal/projects/copies.go): the farm writes n copies of the build into
+  the 3MF and has the slicer arrange them (`--arrange 1`, about 1-3 s); they fit when all stay on the first plate. The
+  arranged file gets the project's own settings back (only the wipe tower moves) and is sliced as usual. The most
+  copies per printer model is searched once in the background and kept in `.farm/cache/<file>-layout-<model>.json`
+  with the times of one copy and of the full plate; the times between are interpolated (a print is a fixed part plus about
+  the same for each copy). The arranger ignores what each nozzle of an H2D reaches (the slicer then refuses the
+  plate), so it is given a bed as large as the common part and the layout is moved there.
   Serial tasks (`tasks.pieces` > 0, always rows of a series): the counts of their plates are good pieces. A print carries the
   pieces on its plate (`print_jobs.pieces`: `task_plates.per_plate` of the slicer project's model, else
   the objects on the plate) and the good ones (`print_jobs.good`: all when it finishes, corrected at

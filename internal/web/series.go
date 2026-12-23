@@ -11,6 +11,7 @@ import (
 func (s *Server) seriesRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/series", s.handleSeries)
 	mux.HandleFunc("POST /api/series", s.handleSeriesCreate)
+	mux.HandleFunc("POST /api/series/forecast", s.handleSeriesForecast)
 	mux.HandleFunc("PUT /api/series/{id}", s.handleSeriesUpdate)
 	mux.HandleFunc("DELETE /api/series/{id}", s.handleSeriesDelete)
 }
@@ -44,6 +45,26 @@ func (s *Server) handleSeriesCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": rows[0].SeriesID, "rows": rows})
+}
+
+// handleSeriesForecast tells for {project_id, variant, pieces, per_plate,
+// spare, only_printers} how many copies fit on the plates of the printers and
+// when the row would be done with 1, 2, ... copies on a plate.
+func (s *Server) handleSeriesForecast(w http.ResponseWriter, r *http.Request) {
+	if !s.queueReady(w) {
+		return
+	}
+	var in queue.ForecastInput
+	if json.NewDecoder(r.Body).Decode(&in) != nil {
+		writeError(w, http.StatusBadRequest, "need {project_id, variant, pieces}")
+		return
+	}
+	f, err := s.queue.Forecast(r.Context(), in)
+	if err != nil {
+		queueError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
 }
 
 func seriesID(w http.ResponseWriter, r *http.Request) (int64, bool) {

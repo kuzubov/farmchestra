@@ -150,6 +150,9 @@ type modelFile struct {
 	// ("" = it can be printed).
 	problem string
 	plates  []projects.PlateInfo
+	// copies of the project the farm lays out on the plate (0 or 1 = its own
+	// layout); the times and weights of plates are then of all of them.
+	copies int
 }
 
 // variantModels lists, for every printer model of the variant's projects and
@@ -256,6 +259,9 @@ type TaskInput struct {
 	// gives: plate -> printer model of the slicer project -> pieces.
 	Pieces   int                    `json:"pieces,omitempty"`
 	PerPlate map[int]map[string]int `json:"per_plate,omitempty"`
+	// AutoCopies and Spare of a serial task: see store.Task.
+	AutoCopies int `json:"auto_copies,omitempty"`
+	Spare      int `json:"spare,omitempty"`
 }
 
 // validColors is the colour rule of a task: "manual", "same", "one" or else "file".
@@ -295,6 +301,9 @@ func (q *Queue) newTask(ctx context.Context, in TaskInput) (t *store.Task, p *st
 	if err := checkPerPlate(in.PerPlate); err != nil {
 		return nil, nil, err
 	}
+	if in.AutoCopies < 0 || in.AutoCopies > maxPieces || in.Spare < 0 || in.Spare > maxSpare {
+		return nil, nil, fmt.Errorf("%w: the copies on a plate must be 0 to %d, the spare 0 to %d %%", ErrInput, maxPieces, maxSpare)
+	}
 	if in.Pieces > 0 {
 		in.Sets, in.Night = 1, nil // one print kind: nothing to keep for the night
 	}
@@ -322,8 +331,14 @@ func (q *Queue) newTask(ctx context.Context, in TaskInput) (t *store.Task, p *st
 			plates[pl.Index] = true
 		}
 	}
+	if in.Pieces > 0 && in.AutoCopies > 0 && len(plates) != 1 {
+		return nil, nil, fmt.Errorf("%w: the farm lays out only projects with one plate, this one has %d", ErrInput, len(plates))
+	}
 	t = &store.Task{ProjectID: p.ID, Variant: in.Variant, Name: strings.TrimSpace(in.Name), Sets: in.Sets,
 		Colors: validColors(in.Colors), Notes: strings.TrimSpace(in.Notes), Night: in.Night != nil && *in.Night, Pieces: in.Pieces}
+	if in.Pieces > 0 {
+		t.AutoCopies, t.Spare = in.AutoCopies, in.Spare
+	}
 	for i := range plates {
 		tp := store.TaskPlate{Plate: i, Copies: in.Sets}
 		if in.Pieces > 0 {
@@ -789,6 +804,11 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 	}
 	s := &taskState{project: p, models: variantModels(files, t.Variant, q.projects), allowed: map[string]bool{},
 		left: map[int]int{}}
+	if t.Pieces > 0 && t.AutoCopies > 0 && t.Status != store.TaskDone {
+		for i := range s.models {
+			s.models[i].layOut(q.projects.Layout(p, s.models[i].file.ProjectFile, s.models[i].model), t.AutoCopies)
+		}
+	}
 	targets, err := q.projects.Targets(ctx, p, nil)
 	if err != nil {
 		return nil, err
@@ -828,7 +848,7 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 	}
 	for _, tp := range t.Plates {
 		pv := PlateView{TaskPlate: tp, Printing: printing[tp.Plate], Models: []string{}}
-		pv.Left = max(0, tp.Copies-tp.Done-pv.Printing)
+		pv.Left = piecesLeft(tp.Copies, tp.Done, pv.Printing, t.Spare)
 		for _, mf := range s.models {
 			if mf.problem != "" {
 				continue
@@ -902,9 +922,12 @@ func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[str
 				if s.left[pl.Index] <= 0 {
 					continue
 				}
-				r, err := q.sender.Check(mf.file.ProjectFile, st.ID, pl.Index, launch.Options{Colors: s.view.Colors, Fixed: s.view.ColorSet})
+				r, err := q.sender.Check(mf.file.ProjectFile, st.ID, pl.Index, launch.Options{Colors: s.view.Colors, Fixed: s.view.ColorSet, Copies: mf.copies})
 				if err != nil {
 					continue
+				}
+				if mf.copies > 1 { // the layout knows better than n times one copy
+					r.TimeS, r.WeightG = pl.TimeS, pl.WeightG
 				}
 				pc := PlateCheck{Plate: pl.Index, Check: r}
 				if s.view.Pieces > 0 {
@@ -998,7 +1021,8 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 	if q.held(ctx)[printerID] != 0 {
 		return nil, launch.Result{}, launch.ErrHeld
 	}
-	opt := launch.Options{Timelapse: timelapse, Colors: t.Colors, Slots: slots, TaskID: taskID, Fixed: t.ColorSet}
+	opt := launch.Options{Timelapse: timelapse, Colors: t.Colors, Slots: slots, TaskID: taskID, Fixed: t.ColorSet,
+		Copies: mf.copies}
 	if t.Pieces > 0 {
 		opt.Pieces = piecesOf(mf, taskPlate(*t, plate))
 	}

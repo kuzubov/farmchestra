@@ -66,6 +66,13 @@ type Task struct {
 	// OnlyPrinters are the printers (ids) the task may go to; empty = every
 	// printer the product may go to.
 	OnlyPrinters []string `json:"only_printers,omitempty"`
+	// AutoCopies lets the farm lay out a serial task: at most this many copies
+	// of the project on a plate, fewer on a printer where fewer fit (0 = the
+	// project's own layout).
+	AutoCopies int `json:"auto_copies,omitempty"`
+	// Spare is how many percent of the pieces are expected to come out bad:
+	// a serial task prints that many more at once.
+	Spare int `json:"spare,omitempty"`
 
 	CreatedAt time.Time   `json:"created_at"`
 	DoneAt    time.Time   `json:"done_at,omitzero"`
@@ -150,9 +157,9 @@ func insertTask(ctx context.Context, tx *sql.Tx, t *Task) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) + 1 FROM tasks`).Scan(&t.Position); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, night, pieces, series_id, only_printers, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, t.Night, t.Pieces,
-		t.SeriesID, printersText(t.OnlyPrinters), ts(t.CreatedAt))
+	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, night, pieces, series_id, only_printers,
+		auto_copies, spare, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, t.Night, t.Pieces,
+		t.SeriesID, printersText(t.OnlyPrinters), t.AutoCopies, t.Spare, ts(t.CreatedAt))
 	if err != nil {
 		return err
 	}
@@ -177,13 +184,13 @@ func printersText(ids []string) string {
 }
 
 const taskCols = `id, project_id, variant, name, sets, colors, status, position, notes, created_at, done_at, color_set, night, pieces,
-	series_id, COALESCE((SELECT s.name FROM series s WHERE s.id = series_id), ''), only_printers`
+	series_id, COALESCE((SELECT s.name FROM series s WHERE s.id = series_id), ''), only_printers, auto_copies, spare`
 
 func scanTask(r scanner) (Task, error) {
 	var t Task
 	var created, done, set, only string
 	err := r.Scan(&t.ID, &t.ProjectID, &t.Variant, &t.Name, &t.Sets, &t.Colors, &t.Status, &t.Position, &t.Notes, &created, &done, &set, &t.Night, &t.Pieces,
-		&t.SeriesID, &t.Series, &only)
+		&t.SeriesID, &t.Series, &only, &t.AutoCopies, &t.Spare)
 	t.CreatedAt, t.DoneAt = parseTS(created), parseTS(done)
 	if set != "" {
 		_ = json.Unmarshal([]byte(set), &t.ColorSet)
