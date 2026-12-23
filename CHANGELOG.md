@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-23
+
 - Production page: a series makes one or more products in numbers. It has a name, its products (a variant, how many good
   ones, how many come from one plate, the filament rule) and, if wanted, the only printers it may use. The page shows how
   many good ones are done, the number can be changed at any time, and a series can be paused and repeated. Its plates are
@@ -15,7 +17,7 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   printed layer by layer; the last plate takes only as many as are still missing; on the H2D only the part of the bed both nozzles reach is used.
 - Series: a spare in percent for products expected to come out bad; that many more are printed at once.
 - Printing a project downloaded with photos of the model inside: the photos are no longer sent to the Bambu printer, and the plate
-  picture is the file's cover again (an H2S showed its placeholder instead of the picture).
+  picture is the file's cover, as in the files Bambu Studio sends (an H2S showed a placeholder instead of a picture for such a print).
 - Spools with a Bambu chip: "Read chip" in a slot (printer page) has the AMS read the chip. The farm also asks for it by itself
   after a printer was switched on and after a print during which a spool was put in, as the AMS does not notice a swapped spool
   then (Settings > Slicers and presets turns that off).
@@ -120,5 +122,6 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.1.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.1.1
 [1.1.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.1.0
 [1.0.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.0.0

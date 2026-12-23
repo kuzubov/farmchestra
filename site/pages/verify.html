@@ -7,7 +7,7 @@ Scoop, which check the checksum for you).</p>
 <h2>1. SHA256 checksum</h2>
 <p>Each release has <code>SHA256SUMS.txt</code> with the checksum of every file. Compare:</p>
 <p>Windows (PowerShell):</p>
-<pre><code>Get-FileHash .\Farmchestra-1.1.0-setup.exe -Algorithm SHA256</code></pre>
+<pre><code>Get-FileHash .\Farmchestra-1.1.1-setup.exe -Algorithm SHA256</code></pre>
 <p>Linux:</p>
 <pre><code>sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
 <p>The printed checksum must match the line for that file in <code>SHA256SUMS.txt</code>.</p>
@@ -15,7 +15,7 @@ Scoop, which check the checksum for you).</p>
 <h2>2. Build provenance</h2>
 <p>Every release file carries a signed attestation from GitHub that says which commit and which workflow run built it.
 With the <a href="https://cli.github.com/">GitHub CLI</a>:</p>
-<pre><code>gh attestation verify Farmchestra-1.1.0-setup.exe --repo kuzubov/farmchestra</code></pre>
+<pre><code>gh attestation verify Farmchestra-1.1.1-setup.exe --repo kuzubov/farmchestra</code></pre>
 <p>It must report that the file was built by <code>.github/workflows/release.yml</code> in kuzubov/farmchestra.</p>
 
 <h2>Antivirus warnings</h2>
