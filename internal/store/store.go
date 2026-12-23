@@ -526,6 +526,20 @@ var migrations = []string{
 	ALTER TABLE task_plates ADD COLUMN per_plate TEXT NOT NULL DEFAULT '';
 	ALTER TABLE print_jobs ADD COLUMN pieces INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE print_jobs ADD COLUMN good INTEGER NOT NULL DEFAULT 0;`,
+	// Series (Production page): serial tasks made together under one name.
+	// Serial tasks made before get a series of their own.
+	`CREATE TABLE series (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		notes TEXT NOT NULL DEFAULT '',
+		created_at TEXT NOT NULL
+	);
+	ALTER TABLE tasks ADD COLUMN series_id INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tasks ADD COLUMN only_printers TEXT NOT NULL DEFAULT '';
+	INSERT INTO series (id, name, created_at) SELECT id, CASE WHEN name != '' THEN name ELSE
+		COALESCE((SELECT p.name FROM projects p WHERE p.id = tasks.project_id), 'Series') END, created_at FROM tasks WHERE pieces > 0;
+	UPDATE tasks SET series_id = id WHERE pieces > 0;
+	CREATE INDEX idx_tasks_series ON tasks(series_id);`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

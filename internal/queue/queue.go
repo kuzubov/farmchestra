@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -268,32 +269,52 @@ func validColors(c string) string {
 // Create adds a task: every plate of the variant (all printer models share
 // the plate numbers) printed in.Sets times.
 func (q *Queue) Create(ctx context.Context, in TaskInput) (*store.Task, error) {
+	if in.Pieces > 0 { // serial printing is always a series
+		s, err := q.CreateSeries(ctx, SeriesInput{Name: in.Name, Notes: in.Notes, Rows: []TaskInput{in}})
+		if err != nil {
+			return nil, err
+		}
+		return s[0], nil
+	}
+	t, p, err := q.newTask(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.store.CreateTask(ctx, t); err != nil {
+		return nil, err
+	}
+	q.log.Info("task added", "task", t.ID, "project", p.Code, "variant", t.Variant, "plates", len(t.Plates), "sets", t.Sets)
+	return t, nil
+}
+
+// newTask checks the input of a new task and makes the task (not saved yet).
+func (q *Queue) newTask(ctx context.Context, in TaskInput) (t *store.Task, p *store.Project, err error) {
 	if in.Pieces < 0 || in.Pieces > maxPieces {
-		return nil, fmt.Errorf("%w: pieces must be 1 to %d", ErrInput, maxPieces)
+		return nil, nil, fmt.Errorf("%w: pieces must be 1 to %d", ErrInput, maxPieces)
 	}
 	if err := checkPerPlate(in.PerPlate); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if in.Pieces > 0 {
 		in.Sets, in.Night = 1, nil // one print kind: nothing to keep for the night
 	}
 	if in.Sets < 1 || in.Sets > 10000 {
-		return nil, fmt.Errorf("%w: sets must be 1 to 10000", ErrInput)
+		return nil, nil, fmt.Errorf("%w: sets must be 1 to 10000", ErrInput)
 	}
-	p, err := q.store.GetProject(ctx, in.ProjectID)
+	p, err = q.store.GetProject(ctx, in.ProjectID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	q.mu.Lock()
 	delete(q.synced, p.ID) // read the folder now
 	q.mu.Unlock()
 	files, err := q.files(ctx, p)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	vf := variantFiles(files, in.Variant)
 	if len(vf) == 0 {
-		return nil, ErrNoFiles
+		return nil, nil, ErrNoFiles
 	}
 	plates := map[int]bool{}
 	for _, f := range vf {
@@ -301,7 +322,7 @@ func (q *Queue) Create(ctx context.Context, in TaskInput) (*store.Task, error) {
 			plates[pl.Index] = true
 		}
 	}
-	t := &store.Task{ProjectID: p.ID, Variant: in.Variant, Name: strings.TrimSpace(in.Name), Sets: in.Sets,
+	t = &store.Task{ProjectID: p.ID, Variant: in.Variant, Name: strings.TrimSpace(in.Name), Sets: in.Sets,
 		Colors: validColors(in.Colors), Notes: strings.TrimSpace(in.Notes), Night: in.Night != nil && *in.Night, Pieces: in.Pieces}
 	for i := range plates {
 		tp := store.TaskPlate{Plate: i, Copies: in.Sets}
@@ -311,11 +332,7 @@ func (q *Queue) Create(ctx context.Context, in TaskInput) (*store.Task, error) {
 		t.Plates = append(t.Plates, tp)
 	}
 	sort.Slice(t.Plates, func(i, j int) bool { return t.Plates[i].Plate < t.Plates[j].Plate })
-	if err := q.store.CreateTask(ctx, t); err != nil {
-		return nil, err
-	}
-	q.log.Info("task added", "task", t.ID, "project", p.Code, "variant", t.Variant, "plates", len(t.Plates), "sets", t.Sets, "pieces", t.Pieces)
-	return t, nil
+	return t, p, nil
 }
 
 // Update changes the name, notes, colour rule and state (active or paused).
@@ -777,7 +794,9 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 		return nil, err
 	}
 	for _, tg := range targets {
-		s.allowed[tg.PrinterID] = true
+		if len(t.OnlyPrinters) == 0 || slices.Contains(t.OnlyPrinters, tg.PrinterID) {
+			s.allowed[tg.PrinterID] = true
+		}
 	}
 	v := &TaskView{Task: t, Plates: []PlateView{}, ProjectCode: p.Code, ProjectName: p.Name, ProjectOrder: p.OrderRef, Models: []string{},
 		Filaments: []projects.Filament{}, Printers: []Candidate{}, Prints: []TaskPrint{}, Issues: []TaskIssue{}}

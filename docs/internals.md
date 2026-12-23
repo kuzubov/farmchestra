@@ -144,7 +144,10 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   to print and for the whole task, with the print time; under "one spool" the colours add up to one
   spool of the material, under "same colours" the fixed colours count. Plates not sliced yet are
   counted apart.
-  Serial tasks (`tasks.pieces` > 0): the counts of their plates are good pieces. A print carries the
+  Series (Production page, `series` table, internal/queue/series.go): serial tasks made together under one
+  name; a row is a task with `tasks.series_id`, so the queue plans and prints it like any other. The status
+  of a series is that of its rows; `tasks.only_printers` limits the printers they may go to.
+  Serial tasks (`tasks.pieces` > 0, always rows of a series): the counts of their plates are good pieces. A print carries the
   pieces on its plate (`print_jobs.pieces`: `task_plates.per_plate` of the slicer project's model, else
   the objects on the plate) and the good ones (`print_jobs.good`: all when it finishes, corrected at
   "Bed is clear" or later), and every change of `good` moves the plate's done count by the difference.

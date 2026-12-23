@@ -4,6 +4,7 @@
   import Printers from './pages/Printers.svelte';
   import PrinterDetail from './pages/PrinterDetail.svelte';
   import Queue from './pages/Queue.svelte';
+  import Production from './pages/Production.svelte';
   import Projects from './pages/Projects.svelte';
   import ProjectPage from './pages/ProjectPage.svelte';
   import Settings from './pages/Settings.svelte';
@@ -29,6 +30,7 @@
     printer: 'Printers',
     projects: 'Projects',
     project: 'Projects',
+    production: 'Production',
     queue: 'Queue',
     manager: 'Manager',
     settings: 'Settings',
@@ -48,6 +50,7 @@
     <a href="#/operator" class:active={route.name === 'operator'}>Operator</a>
     <a href="#/printers" class:active={route.name === 'printers' || route.name === 'printer'}>Printers</a>
     <a href="#/projects" class:active={route.name === 'projects' || route.name === 'project'}>Projects</a>
+    <a href="#/production" class:active={route.name === 'production'}>Production</a>
     <a href="#/queue" class:active={route.name === 'queue'}>Queue</a>
     <a href="#/manager" class:active={route.name === 'manager'}>Manager</a>
     <a href="#/settings" class:active={route.name === 'settings'}>Settings</a>
@@ -73,7 +76,9 @@
       <ProjectPage id={route.id} />
     {/key}
   {:else if route.name === 'queue'}
-    <Queue project={route.project} variant={route.variant} />
+    <Queue project={route.project} variant={route.variant} task={route.task} />
+  {:else if route.name === 'production'}
+    <Production project={route.project} variant={route.variant} />
   {:else if route.name === 'manager'}
     <Manager tab={route.tab} report={route.report} />
   {:else if route.name === 'settings'}

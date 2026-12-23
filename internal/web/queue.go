@@ -35,6 +35,7 @@ func (s *Server) queueRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/queue/prepared/{id}/cancel", s.handlePreparedCancel)
 	mux.HandleFunc("GET /api/queue/night", s.handleNightGet)
 	mux.HandleFunc("PUT /api/queue/night", s.handleNightSet)
+	s.seriesRoutes(mux)
 }
 
 // handleNightGet gives the night window ({from, to}, "HH:MM" local time).
@@ -74,7 +75,7 @@ func (s *Server) queueReady(w http.ResponseWriter) bool {
 // queueError answers a failed queue action.
 func queueError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, store.ErrTaskNotFound), errors.Is(err, store.ErrProjectNotFound):
+	case errors.Is(err, store.ErrTaskNotFound), errors.Is(err, store.ErrSeriesNotFound), errors.Is(err, store.ErrProjectNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, queue.ErrInput), errors.Is(err, queue.ErrNoFiles), errors.Is(err, queue.ErrNoPlate),
 		errors.Is(err, store.ErrTaskPlateGone):

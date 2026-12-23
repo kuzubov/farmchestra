@@ -35,7 +35,7 @@
   } from '../lib/api';
   import { fmtBytes, fmtMinutes } from '../lib/format';
   import { live } from '../lib/live.svelte';
-  import { printerHref, queueAddHref } from '../lib/router.svelte';
+  import { printerHref, queueAddHref, seriesAddHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
   import ProductTotals from '../components/ProductTotals.svelte';
 
@@ -600,6 +600,7 @@
               <span class="spacer"></span>
               {#if v.models.length}
                 <button title="Add a task to the print queue for this variant" onclick={() => (location.hash = queueAddHref(id, v.name))}>Queue...</button>
+                <button title="Make this variant in numbers: a new series on the Production page" onclick={() => (location.hash = seriesAddHref(id, v.name))}>Series...</button>
               {/if}
               <button onclick={() => uploadInto(v.name)} disabled={!!busy}>Add files</button>
               {#if v.name}

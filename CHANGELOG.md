@@ -4,6 +4,12 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Production page: a series makes one or more products in numbers. It has a name, its products (a variant, how many good
+  ones, how many come from one plate, the filament rule) and, if wanted, the only printers it may use. The page shows how
+  many good ones are done, the number can be changed at any time, and a series can be paused and repeated. Its plates are
+  started in the queue as before. The form of the Queue page no longer asks for serial printing; serial tasks made
+  before became series of their own.
+
 ## [1.1.0] - 2026-12-23
 
 - Serial printing: a queue task can ask for finished products instead of sets ("10 products, 4 from one plate"). The queue plans

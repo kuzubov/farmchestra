@@ -1007,6 +1007,9 @@ export interface QueueTask {
   name: string;
   sets: number;
   pieces?: number; // serial task: this many good pieces are asked for
+  series_id?: number; // the series the task is a row of
+  series?: string; // and its name
+  only_printers?: string[]; // printer ids the task may go to (none = any the product may go to)
   colors: ColorRule;
   night: boolean; // long plates in the night window
   color_set?: Record<string, TaskColor>; // fixed colours by filament number (rules "same", "one")
@@ -1114,14 +1117,48 @@ export interface TaskInput {
   project_id?: number;
   variant?: string;
   sets?: number;
-  pieces?: number; // makes the task a serial one: good pieces asked for
-  per_plate?: PerPlate;
+  per_plate?: PerPlate; // serial task
   colors: ColorRule;
   name: string;
   notes: string;
   status?: 'active' | 'paused';
   reset_colors?: boolean; // forget the colours fixed under "same" / "one"
   night?: boolean; // long plates in the night window, short ones in the day
+}
+
+/** One row of a new series: a variant of a product and the good products wanted. */
+export interface SeriesRow {
+  project_id: number;
+  variant: string;
+  pieces: number;
+  per_plate: PerPlate;
+  colors: ColorRule;
+}
+
+/** A production run: serial tasks made together; the queue prints its rows. */
+export interface Series {
+  id: number;
+  name: string;
+  notes: string;
+  created_at: string;
+  status: 'active' | 'paused' | 'done' | 'empty';
+  rows: QueueTask[]; // without printers and plan
+}
+
+export function listSeries(): Promise<Series[]> {
+  return call('GET', '/api/series');
+}
+
+export function createSeries(input: { name: string; notes: string; only_printers: string[]; rows: SeriesRow[] }): Promise<{ id: number }> {
+  return call('POST', '/api/series', input);
+}
+
+export function updateSeries(id: number, input: { name: string; notes: string; status?: 'active' | 'paused' }): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/series/${id}`, input);
+}
+
+export function deleteSeries(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/series/${id}`);
 }
 
 export function getQueue(): Promise<QueueOverview> {

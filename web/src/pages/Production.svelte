@@ -1,0 +1,527 @@
+<script lang="ts">
+  // Production: a series makes variants of products in numbers. Each of its rows
+  // is a serial task of the print queue (printed and confirmed there); here a
+  // person makes the series, sees how far it is and repeats it.
+  import { onMount } from 'svelte';
+  import {
+    createSeries,
+    deleteSeries,
+    getProject,
+    lastPerPlate,
+    listProjects,
+    listSeries,
+    projectThumbURL,
+    setTaskPlate,
+    updateSeries,
+  } from '../lib/api';
+  import type { ColorRule, PerPlate, ProjectSummary, QueueTask, Series, Variant } from '../lib/api';
+  import { displayName, fmtMinutes } from '../lib/format';
+  import { live } from '../lib/live.svelte';
+  import { projectHref, queueTaskHref } from '../lib/router.svelte';
+  import { toast } from '../lib/toasts.svelte';
+
+  let { project = undefined, variant = undefined }: { project?: number; variant?: string } = $props();
+
+  let list = $state<Series[] | null>(null);
+  let loadError = $state('');
+  let showDone = $state(false);
+
+  async function load() {
+    try {
+      list = await listSeries();
+      loadError = '';
+    } catch (err) {
+      loadError = (err as Error).message;
+    }
+  }
+  onMount(() => {
+    void load();
+    const t = setInterval(() => {
+      if (document.activeElement?.tagName !== 'INPUT') void load();
+    }, 5000);
+    return () => clearInterval(t);
+  });
+
+  const running = $derived((list ?? []).filter((s) => s.status !== 'done'));
+  const finished = $derived((list ?? []).filter((s) => s.status === 'done'));
+
+  const productsText = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
+  const valid = (n: number | null | undefined) => Number.isInteger(n) && n! >= 1 && n! <= 10000;
+  const time = (s: number) => fmtMinutes(Math.round(s / 60));
+
+  // ---- New series ----
+  interface Row {
+    key: number;
+    project: number;
+    variant: string;
+    pieces: number;
+    colors: ColorRule;
+    variants: Variant[];
+    per: PerPlate; // plate -> model of the slicer project -> products
+  }
+  let adding = $state(false);
+  let saving = $state(false);
+  let products = $state<ProjectSummary[]>([]);
+  let draft = $state({ name: '', notes: '', any: true, printers: [] as string[], rows: [] as Row[] });
+  let nextKey = 1;
+
+  function emptyRow(): Row {
+    return { key: nextKey++, project: 0, variant: '', pieces: 10, colors: 'file', variants: [], per: {} };
+  }
+
+  async function openForm(from: Partial<Row>[] = [{}], head: Partial<typeof draft> = {}) {
+    draft = { name: '', notes: '', any: true, printers: [], ...head, rows: from.map((r) => ({ ...emptyRow(), ...r })) };
+    adding = true;
+    window.scrollTo(0, 0);
+    try {
+      products = (await listProjects()).filter((p) => !p.archived && p.models.length > 0);
+      await Promise.all(draft.rows.filter((r) => r.project).map((r) => loadVariants(r, r.variant)));
+    } catch (err) {
+      toast('error', (err as Error).message);
+    }
+  }
+
+  async function loadVariants(r: Row, keep = '') {
+    const pid = r.project;
+    r.variants = [];
+    r.per = {};
+    try {
+      const d = await getProject(pid);
+      if (r.project !== pid) return;
+      r.variants = d.variants.filter((v) => v.models.length > 0);
+      r.variant = r.variants.some((v) => v.name === keep) ? keep : (r.variants[0]?.name ?? '');
+      await loadPer(r);
+    } catch (err) {
+      toast('error', (err as Error).message);
+    }
+  }
+
+  const variantOf = (r: Row) => r.variants.find((v) => v.name === r.variant);
+
+  // Products from each plate: as in the last series of the variant, else the
+  // objects on the plate (an object may be a part of a product: the user corrects it).
+  async function loadPer(r: Row) {
+    const pid = r.project,
+      v = r.variant;
+    const last = await lastPerPlate(pid, v).catch((): PerPlate => ({}));
+    if (r.project !== pid || r.variant !== v) return;
+    const out: PerPlate = {};
+    for (const m of variantOf(r)?.models ?? [])
+      if (!m.from) // a switched project keeps the layout of its own model
+        for (const p of m.plates) (out[p.index] ??= {})[m.model] = last[p.index]?.[m.model] ?? (p.pieces || 1);
+    r.per = out;
+  }
+  const plateOf = (r: Row, model: string, plate: number) =>
+    variantOf(r)
+      ?.models.find((m) => m.model === model)
+      ?.plates.find((p) => p.index === plate);
+
+  // What the row comes to when one printer model prints all of it.
+  function forecast(r: Row, model: string, plate: number): string {
+    const n = r.per[plate]?.[model];
+    if (!valid(n) || !valid(r.pieces)) return '';
+    const k = Math.ceil(r.pieces / n),
+      extra = k * n - r.pieces;
+    const t = plateOf(r, model, plate)?.time_s;
+    return (
+      `${k} plate${k === 1 ? '' : 's'}` +
+      (t ? `${k > 1 ? `, ${time(t)} each` : ''}, ${time(t * k)} of printing` : '') +
+      (extra ? `, ${extra} extra` : '')
+    );
+  }
+
+  const rowOk = (r: Row) => !!variantOf(r) && valid(r.pieces) && Object.values(r.per).every((m) => Object.values(m).every(valid));
+  const formOk = $derived(draft.rows.length > 0 && draft.rows.every(rowOk) && (draft.any || draft.printers.length > 0));
+
+  function closeForm() {
+    adding = false;
+    if (project) location.hash = '#/production';
+  }
+
+  async function save(e: Event) {
+    e.preventDefault();
+    if (!formOk) return;
+    saving = true;
+    try {
+      await createSeries({
+        name: draft.name,
+        notes: draft.notes,
+        only_printers: draft.any ? [] : $state.snapshot(draft.printers),
+        rows: draft.rows.map((r) => ({
+          project_id: r.project,
+          variant: r.variant,
+          pieces: r.pieces,
+          per_plate: $state.snapshot(r.per),
+          colors: r.colors,
+        })),
+      });
+      closeForm();
+      toast('ok', 'Series added: its plates are started in the queue');
+      await load();
+    } catch (err) {
+      toast('error', (err as Error).message, 8000);
+    } finally {
+      saving = false;
+    }
+  }
+
+  // Opened from a product page: #/production?project=5&variant=50mm
+  $effect(() => {
+    if (project) void openForm([{ project, variant: variant ?? '' }]);
+  });
+
+  // ---- Series ----
+  const need = (t: QueueTask) => Math.max(0, ...t.plates.map((p) => p.copies));
+  const good = (t: QueueTask) => (t.plates.length ? Math.min(...t.plates.map((p) => p.done)) : 0);
+  const printing = (t: QueueTask) => t.plates.reduce((n, p) => n + p.printing, 0);
+  function sum(s: Series) {
+    return {
+      need: s.rows.reduce((n, t) => n + need(t), 0),
+      good: s.rows.reduce((n, t) => n + Math.min(good(t), need(t)), 0),
+      printing: s.rows.reduce((n, t) => n + printing(t), 0),
+    };
+  }
+  const statusText = { active: 'in the queue', paused: 'paused', done: 'done', empty: 'no rows left' };
+  const colourText: Record<ColorRule, string> = {
+    file: 'colours as in the file',
+    manual: 'colours chosen at start',
+    same: 'same colours on every plate',
+    one: 'one spool for all colours',
+  };
+  const printerName = (id: string) => (live.printers[id] ? `#${live.printers[id].label}` : id);
+
+  function repeat(s: Series) {
+    const only = s.rows[0]?.only_printers ?? [];
+    void openForm(
+      s.rows.map((t) => ({ project: t.project_id, variant: t.variant, pieces: need(t), colors: t.colors })),
+      { name: s.name, notes: s.notes, any: !only.length, printers: only.filter((id) => live.printers[id]) },
+    );
+  }
+
+  let confirmDelete = $state<number | null>(null);
+  let editing = $state<{ id: number; name: string; notes: string } | null>(null);
+
+  async function act(fn: () => Promise<unknown>, ok = '') {
+    try {
+      await fn();
+      if (ok) toast('ok', ok);
+    } catch (err) {
+      toast('error', (err as Error).message);
+    }
+    await load();
+  }
+  function setNeed(t: QueueTask, e: Event) {
+    const n = Number((e.currentTarget as HTMLInputElement).value);
+    if (!valid(n)) return void load();
+    void act(() => Promise.all(t.plates.map((p) => setTaskPlate(t.id, p.plate, n, p.done))));
+  }
+</script>
+
+<div class="head">
+  <h2>Production</h2>
+  <span class="spacer"></span>
+  {#if !adding}<button class="primary" onclick={() => openForm()}>New series</button>{/if}
+</div>
+{#if loadError}<p class="bad">{loadError}</p>{/if}
+
+{#if adding}
+  <form class="panel add" onsubmit={save}>
+    <h3>New series</h3>
+    <label>Name <input class="wide" bind:value={draft.name} placeholder="optional, e.g. Hearts for the fair" maxlength="120" /></label>
+
+    {#each draft.rows as r, i (r.key)}
+      <fieldset>
+        <legend>{draft.rows.length > 1 ? `Product ${i + 1}` : 'What to make'}</legend>
+        <div class="line">
+          <label
+            >Product
+            <select bind:value={r.project} onchange={() => loadVariants(r)} required>
+              <option value={0} disabled>choose...</option>
+              {#each products as p (p.id)}<option value={p.id}>{p.code} {p.name}</option>{/each}
+            </select></label
+          >
+          {#if r.variants.length}
+            <label
+              >Variant
+              <select bind:value={r.variant} onchange={() => loadPer(r)}>
+                {#each r.variants as v (v.name)}<option value={v.name}>{v.name || 'Main'}</option>{/each}
+              </select></label
+            >
+          {/if}
+          {#if draft.rows.length > 1}
+            <span class="spacer"></span>
+            <button type="button" onclick={() => (draft.rows = draft.rows.filter((x) => x !== r))}>Remove</button>
+          {/if}
+        </div>
+        <label>Finished products needed <input type="number" min="1" max="10000" bind:value={r.pieces} /></label>
+        {#each Object.entries(r.per) as [plate, byModel] (plate)}
+          {#each Object.keys(byModel) as model (model)}
+            {@const objects = plateOf(r, model, Number(plate))?.pieces ?? 0}
+            <label
+              >{Object.keys(r.per).length > 1 ? `Finished products from plate ${plate}` : 'Finished products from one plate'}{Object.keys(
+                byModel,
+              ).length > 1
+                ? ` (${model})`
+                : ''}
+              <input type="number" min="1" max="10000" bind:value={r.per[Number(plate)][model]} />
+              <span class="dim small">{forecast(r, model, Number(plate))}</span></label
+            >
+            {#if objects > 1}
+              <span class="dim small">{objects} objects on the plate: if together they make one product, enter 1</span>
+            {/if}
+          {/each}
+        {/each}
+        {#if Object.keys(r.per).length > 1}
+          <span class="dim small">The project has several plates: each of them is printed until it gives enough for this many products.</span>
+        {/if}
+        <label
+          >Filament
+          <select bind:value={r.colors}>
+            <option value="file">colours exactly as in the file</option>
+            <option value="manual">same material, colours chosen at each start</option>
+            <option value="same">any colours, the same on every plate</option>
+            <option value="one">one spool for all colours</option>
+          </select></label
+        >
+      </fieldset>
+    {/each}
+    <div><button type="button" onclick={() => (draft.rows = [...draft.rows, emptyRow()])}>Add another product</button></div>
+
+    <fieldset>
+      <legend>Printers</legend>
+      <label class="radio"><input type="radio" bind:group={draft.any} value={true} /> Any printer the product may go to</label>
+      <label class="radio"><input type="radio" bind:group={draft.any} value={false} /> Only these</label>
+      {#if !draft.any}
+        <div class="line">
+          {#each live.list as p (p.id)}
+            <label class="radio"
+              ><input type="checkbox" bind:group={draft.printers} value={p.id} /> <span class="label-chip">{p.label}</span>
+              {displayName(p)}</label
+            >
+          {/each}
+        </div>
+      {/if}
+    </fieldset>
+    <label>Notes <input class="wide" bind:value={draft.notes} maxlength="500" /></label>
+    <div class="line">
+      <button class="primary" type="submit" disabled={saving || !formOk}>Add series</button>
+      <button type="button" onclick={closeForm}>Cancel</button>
+      <span class="dim small">The plates go to the end of the queue; each is started there.</span>
+    </div>
+  </form>
+{/if}
+
+{#if list && !list.length && !adding}
+  <p class="dim">No series yet. A series makes one or more products in numbers: the farm counts the good ones and prints what is missing.</p>
+{/if}
+
+{#snippet card(s: Series)}
+  {@const total = sum(s)}
+  <div class="panel series">
+    <div class="line">
+      {#if editing?.id === s.id}
+        <input class="wide" bind:value={editing.name} maxlength="120" />
+        <input class="wide" bind:value={editing.notes} placeholder="notes" maxlength="500" />
+        <button
+          class="primary"
+          disabled={!editing.name.trim()}
+          onclick={() => {
+            const e = editing!;
+            editing = null;
+            void act(() => updateSeries(s.id, { name: e.name, notes: e.notes }));
+          }}>Save</button
+        >
+        <button onclick={() => (editing = null)}>Cancel</button>
+      {:else}
+        <b>{s.name}</b>
+        <span class="badge" class:warn={s.status === 'paused'} class:ok={s.status === 'done'}>{statusText[s.status]}</span>
+        <span class="small">{total.good} of {productsText(total.need)} good{total.printing ? `, ${total.printing} printing` : ''}</span>
+        <span class="dim small">{new Date(s.created_at).toLocaleDateString()}</span>
+        {#if s.rows[0]?.only_printers?.length}<span class="dim small">only on {s.rows[0].only_printers.map(printerName).join(', ')}</span>{/if}
+        <span class="spacer"></span>
+        {#if s.rows.length}<button title="A new series with the same products; the numbers can be changed" onclick={() => repeat(s)}>Repeat</button>{/if}
+        {#if s.status === 'active'}
+          <button title="Keep it, but start no more plates" onclick={() => act(() => updateSeries(s.id, { name: s.name, notes: s.notes, status: 'paused' }))}
+            >Pause</button
+          >
+        {:else if s.status === 'paused'}
+          <button onclick={() => act(() => updateSeries(s.id, { name: s.name, notes: s.notes, status: 'active' }))}>Resume</button>
+        {/if}
+        <button onclick={() => (editing = { id: s.id, name: s.name, notes: s.notes })}>Edit</button>
+        {#if confirmDelete === s.id}
+          <span class="warnt small">Remove the series and its queue tasks?</span>
+          <button class="danger solid" onclick={() => ((confirmDelete = null), act(() => deleteSeries(s.id), 'Series removed'))}>Remove</button>
+          <button onclick={() => (confirmDelete = null)}>Cancel</button>
+        {:else}
+          <button class="danger" onclick={() => (confirmDelete = s.id)}>Remove</button>
+        {/if}
+      {/if}
+    </div>
+    {#if s.notes && editing?.id !== s.id}<div class="dim small">{s.notes}</div>{/if}
+    {#each s.rows as t (t.id)}
+      {@const n = need(t)}
+      {@const g = good(t)}
+      <div class="srow">
+        <a class="pic" href={projectHref(t.project_id)} title={`${t.project_code} ${t.project_name}`}>
+          {#if t.cover}<img src={projectThumbURL(t.project_id, t.cover, t.cover_time, 's')} alt="" loading="lazy" />{/if}
+        </a>
+        <div class="what">
+          <div class="line">
+            <span>{t.project_name}{t.variant ? ` / ${t.variant}` : ''}</span>
+            <a class="small" href={projectHref(t.project_id)}>{t.project_code}</a>
+            <span class="dim small">{colourText[t.colors] ?? t.colors}</span>
+          </div>
+          <div class="bar"><div style:width={`${n ? Math.min(100, (100 * g) / n) : 0}%`}></div></div>
+          <div class="line small">
+            <span><b>{g}</b> good of</span>
+            <input type="number" min="1" max="10000" value={n} aria-label="Products needed" title="Products needed: can be changed at any time" onchange={(e) => setNeed(t, e)} />
+            {#if printing(t)}<span class="run">{printing(t)} printing</span>{/if}
+            {#if g > n}<span class="dim">{g - n} extra</span>{/if}
+            {#if t.problem}<span class="bad">{t.problem}</span>{/if}
+          </div>
+        </div>
+        {#if t.status === 'done'}<span class="okt small">done</span>
+        {:else}<a class="btn small" href={queueTaskHref(t.id)}>Open in queue</a>{/if}
+      </div>
+    {/each}
+  </div>
+{/snippet}
+
+{#each running as s (s.id)}{@render card(s)}{/each}
+{#if finished.length}
+  {#if running.length}
+    <button class="link" onclick={() => (showDone = !showDone)}>{showDone ? 'Hide' : 'Show'} finished series ({finished.length})</button>
+  {/if}
+  {#if showDone || !running.length}{#each finished as s (s.id)}{@render card(s)}{/each}{/if}
+{/if}
+
+<style>
+  .head,
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .add {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 760px;
+    margin: 10px 0;
+  }
+  .add label {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .add select {
+    max-width: 100%;
+  }
+  .add input[type='number'] {
+    width: 6em;
+  }
+  .wide {
+    flex: 1;
+    min-width: 200px;
+  }
+  fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    min-width: 0;
+  }
+  .series {
+    margin: 10px 0;
+  }
+  .srow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .pic {
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  .pic img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .what {
+    flex: 1;
+    min-width: 0;
+  }
+  .what input {
+    width: 5em;
+    padding: 1px 4px;
+  }
+  .bar {
+    height: 6px;
+    margin: 5px 0;
+    border-radius: 3px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  .bar div {
+    height: 100%;
+    background: var(--ok);
+  }
+  .badge {
+    font-size: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0 8px;
+    color: var(--text-dim);
+  }
+  .badge.warn {
+    border-color: var(--warn);
+    color: var(--warn);
+  }
+  .badge.ok {
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+  .run {
+    color: var(--st-printing);
+  }
+  .okt {
+    color: var(--ok);
+  }
+  .warnt {
+    color: var(--warn);
+  }
+  .bad {
+    color: var(--danger);
+  }
+  .dim {
+    color: var(--text-dim);
+  }
+  .small {
+    font-size: 13px;
+  }
+  .btn {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 10px;
+    white-space: nowrap;
+  }
+  button.link {
+    background: none;
+    border: none;
+    padding: 0;
+    margin-top: 8px;
+  }
+</style>

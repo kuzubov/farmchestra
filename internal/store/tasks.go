@@ -59,7 +59,14 @@ type Task struct {
 	// Pieces makes the task a serial one: this many good pieces are asked
 	// for. Copies and Done of its plates then count pieces, not prints, and
 	// each print adds the good pieces it gave (0 = an ordinary task).
-	Pieces    int         `json:"pieces,omitempty"`
+	Pieces int `json:"pieces,omitempty"`
+	// SeriesID is the series the task is a row of (0 = none); Series its name.
+	SeriesID int64  `json:"series_id,omitempty"`
+	Series   string `json:"series,omitempty"`
+	// OnlyPrinters are the printers (ids) the task may go to; empty = every
+	// printer the product may go to.
+	OnlyPrinters []string `json:"only_printers,omitempty"`
+
 	CreatedAt time.Time   `json:"created_at"`
 	DoneAt    time.Time   `json:"done_at,omitzero"`
 	Plates    []TaskPlate `json:"plates"`
@@ -127,6 +134,13 @@ func (s *Store) CreateTask(ctx context.Context, t *Task) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := insertTask(ctx, tx, t); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertTask(ctx context.Context, tx *sql.Tx, t *Task) error {
 	if t.CreatedAt.IsZero() {
 		t.CreatedAt = time.Now()
 	}
@@ -136,8 +150,9 @@ func (s *Store) CreateTask(ctx context.Context, t *Task) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) + 1 FROM tasks`).Scan(&t.Position); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, night, pieces, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, t.Night, t.Pieces, ts(t.CreatedAt))
+	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, night, pieces, series_id, only_printers, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, t.Night, t.Pieces,
+		t.SeriesID, printersText(t.OnlyPrinters), ts(t.CreatedAt))
 	if err != nil {
 		return err
 	}
@@ -150,18 +165,31 @@ func (s *Store) CreateTask(ctx context.Context, t *Task) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
-const taskCols = `id, project_id, variant, name, sets, colors, status, position, notes, created_at, done_at, color_set, night, pieces`
+func printersText(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(ids)
+	return string(b)
+}
+
+const taskCols = `id, project_id, variant, name, sets, colors, status, position, notes, created_at, done_at, color_set, night, pieces,
+	series_id, COALESCE((SELECT s.name FROM series s WHERE s.id = series_id), ''), only_printers`
 
 func scanTask(r scanner) (Task, error) {
 	var t Task
-	var created, done, set string
-	err := r.Scan(&t.ID, &t.ProjectID, &t.Variant, &t.Name, &t.Sets, &t.Colors, &t.Status, &t.Position, &t.Notes, &created, &done, &set, &t.Night, &t.Pieces)
+	var created, done, set, only string
+	err := r.Scan(&t.ID, &t.ProjectID, &t.Variant, &t.Name, &t.Sets, &t.Colors, &t.Status, &t.Position, &t.Notes, &created, &done, &set, &t.Night, &t.Pieces,
+		&t.SeriesID, &t.Series, &only)
 	t.CreatedAt, t.DoneAt = parseTS(created), parseTS(done)
 	if set != "" {
 		_ = json.Unmarshal([]byte(set), &t.ColorSet)
+	}
+	if only != "" {
+		_ = json.Unmarshal([]byte(only), &t.OnlyPrinters)
 	}
 	t.Plates = []TaskPlate{}
 	return t, err

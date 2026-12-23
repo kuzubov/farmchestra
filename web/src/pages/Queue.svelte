@@ -5,6 +5,7 @@
   // still to start; under the colour rule "manual" the person also picks the slot
   // for each colour of the file. The plate is sliced at start. A finished print
   // counts the plate as done; failed or stopped prints go back to "left".
+  import { tick } from 'svelte';
   import {
     callOperator,
     projectThumbURL,
@@ -12,7 +13,6 @@
     deleteTask,
     getProject,
     getQueue,
-    lastPerPlate,
     listProjects,
     orderTasks,
     setTaskPlate,
@@ -27,7 +27,6 @@
     CheckResult,
     TaskPrinter,
     ColorRule,
-    PerPlate,
     PlateCheck,
     ProjectSummary,
     QueueOverview,
@@ -53,7 +52,7 @@
   import { printerHref, projectHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
 
-  let { project = undefined, variant = undefined }: { project?: number; variant?: string } = $props();
+  let { project = undefined, variant = undefined, task = undefined }: { project?: number; variant?: string; task?: number } = $props();
 
   let q = $state<QueueOverview | null>(null);
   const nightText = $derived(q?.night ? ` (${q.night.from}-${q.night.to})` : '');
@@ -290,14 +289,13 @@
   // ---- New task ----
   let adding = $state(false);
   let products = $state<ProjectSummary[]>([]);
-  let draft = $state({ project: 0, variant: '', sets: 1, colors: 'file' as ColorRule, name: '', notes: '', night: false, serial: false, pieces: 10 });
-  let perPlate = $state<PerPlate>({}); // serial: plate -> model of the slicer project -> pieces
+  let draft = $state({ project: 0, variant: '', sets: 1, colors: 'file' as ColorRule, name: '', notes: '', night: false });
   let variants = $state<Variant[]>([]);
   let saving = $state(false);
 
   async function openAdd(pid = 0, v = '') {
     adding = true;
-    draft = { project: pid, variant: v, sets: 1, colors: 'file', name: '', notes: '', night: false, serial: false, pieces: 10 };
+    draft = { project: pid, variant: v, sets: 1, colors: 'file', name: '', notes: '', night: false };
     try {
       products = (await listProjects()).filter((p) => !p.archived && p.models.length > 0);
     } catch (err) {
@@ -313,43 +311,13 @@
       const d = await getProject(draft.project);
       variants = d.variants.filter((x) => x.models.length > 0);
       draft.variant = variants.some((x) => x.name === keep) ? keep : (variants[0]?.name ?? '');
-      await loadPer();
     } catch (err) {
       toast('error', (err as Error).message);
     }
   }
 
-  // Pieces on each plate: as in the last serial task of the variant, else the
-  // objects on the plate (an object may be a part of a piece: the user corrects it).
-  async function loadPer() {
-    const pid = draft.project,
-      v = draft.variant;
-    const last = await lastPerPlate(pid, v).catch((): PerPlate => ({}));
-    if (draft.project !== pid || draft.variant !== v) return;
-    const out: PerPlate = {};
-    for (const m of variants.find((x) => x.name === v)?.models ?? [])
-      if (!m.from) // a switched project keeps the layout of its own model
-        for (const p of m.plates) (out[p.index] ??= {})[m.model] = last[p.index]?.[m.model] ?? (p.pieces || 1);
-    perPlate = out;
-  }
-  function objectsOn(model: string, plate: number): number {
-    return chosen?.models.find((m) => m.model === model)?.plates.find((p) => p.index === plate)?.pieces ?? 0;
-  }
   const productsText = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
   const validPieces = (n: number | null | undefined) => Number.isInteger(n) && n! >= 1 && n! <= 10000;
-  const draftOk = $derived(
-    draft.serial
-      ? validPieces(draft.pieces) && Object.values(perPlate).every((m) => Object.values(m).every(validPieces))
-      : draft.sets >= 1,
-  );
-  // What the pieces asked for come to, printed on one model only.
-  function serialText(n: number): string {
-    if (!validPieces(n) || !validPieces(draft.pieces)) return '';
-    const k = Math.ceil(draft.pieces / n),
-      extra = k * n - draft.pieces;
-    return `${k} plate${k === 1 ? '' : 's'}${extra ? `, ${extra} extra` : ''}`;
-  }
-
   // Opened from a product page: #/queue?project=5&variant=50mm
   $effect(() => {
     if (project) openAdd(project, variant ?? '');
@@ -365,11 +333,11 @@
       await createTask({
         project_id: draft.project,
         variant: draft.variant,
-        ...(draft.serial ? { pieces: draft.pieces, per_plate: $state.snapshot(perPlate) } : { sets: draft.sets }),
+        sets: draft.sets,
         colors: draft.colors,
         name: draft.name,
         notes: draft.notes,
-        night: draft.night && !draft.serial,
+        night: draft.night,
       });
       adding = false;
       if (project) location.hash = '#/queue';
@@ -536,6 +504,14 @@
   // Task blocks fold: by default only the first task and the ones printing
   // now are open; a person's choice for a task is kept (in this browser).
   let folds = $state<Record<number, boolean>>(JSON.parse(localStorage.getItem('queue.folds') || '{}'));
+  // Opened from a series: #/queue?task=69 unfolds the task and goes to it.
+  let gone = 0;
+  $effect(() => {
+    if (!task || gone === task || !open.some((t) => t.id === task)) return;
+    gone = task;
+    folds[task] = true;
+    void tick().then(() => document.getElementById(`task-${task}`)?.scrollIntoView({ block: 'start' }));
+  });
   function isOpen(t: QueueTask, i: number): boolean {
     if (editing === t.id) return true;
     const own = folds[t.id];
@@ -747,7 +723,7 @@
     {#if draft.project}
       <label
         >Variant
-        <select bind:value={draft.variant} onchange={() => loadPer()}>
+        <select bind:value={draft.variant}>
           {#each variants as v (v.name)}<option value={v.name}>{v.name || 'Main'}</option>{/each}
         </select>
       </label>
@@ -767,38 +743,9 @@
     {/if}
     <fieldset>
       <legend>How many</legend>
-      <label class="radio"
-        ><input type="radio" bind:group={draft.serial} value={false} /> Sets
-        <span class="dim small">every plate is printed this many times</span></label
-      >
-      <label class="radio"
-        ><input type="radio" bind:group={draft.serial} value={true} /> Finished products (serial printing)
-        <span class="dim small">prints until this many good products are made; whoever clears the bed says how many came out good</span></label
-      >
-      {#if draft.serial}
-        <label>Finished products needed <input type="number" min="1" max="10000" bind:value={draft.pieces} /></label>
-        {#each Object.entries(perPlate) as [plate, byModel] (plate)}
-          {#each Object.keys(byModel) as model (model)}
-            <label
-              >{Object.keys(perPlate).length > 1 ? `Finished products from plate ${plate}` : 'Finished products from one plate'}{Object.keys(byModel).length > 1
-                ? ` (${model})`
-                : ''}
-              <input type="number" min="1" max="10000" bind:value={perPlate[Number(plate)][model]} />
-              <span class="dim small">{serialText(byModel[model])}</span></label
-            >
-            {#if objectsOn(model, Number(plate)) > 1}
-              <span class="dim small"
-                >{objectsOn(model, Number(plate))} objects on the plate: if together they make one product, enter 1</span
-              >
-            {/if}
-          {/each}
-        {/each}
-        {#if Object.keys(perPlate).length > 1}
-          <span class="dim small">The project has several plates: each of them is printed until it gives enough for this many products.</span>
-        {/if}
-      {:else}
-        <label>Sets <input type="number" min="1" max="10000" bind:value={draft.sets} /></label>
-      {/if}
+      <label>Sets <input type="number" min="1" max="10000" bind:value={draft.sets} /></label>
+      <span class="dim small">Every plate is printed this many times. To make a product in numbers and count the good ones, use
+        <a href="#/production">Production</a>.</span>
     </fieldset>
     <fieldset>
       <legend>Filament</legend>
@@ -821,7 +768,6 @@
         <span class="dim small">the design prints in one colour from one spool of the material (any colour, picked at the first start; every other plate must then be printed in that colour)</span></label
       >
     </fieldset>
-    {#if !draft.serial}
     <label class="radio"
       ><input type="checkbox" bind:checked={draft.night} /> Long plates at night
       <span class="dim small"
@@ -829,11 +775,10 @@
         queue)</span
       ></label
     >
-    {/if}
     <label>Name <input bind:value={draft.name} placeholder="optional, e.g. order 1234" maxlength="120" /></label>
     <label>Notes <input bind:value={draft.notes} maxlength="500" /></label>
     <div class="row">
-      <button class="primary" type="submit" disabled={!chosen || saving || !draftOk}>Add to queue</button>
+      <button class="primary" type="submit" disabled={!chosen || saving || !(draft.sets >= 1)}>Add to queue</button>
       <button
         type="button"
         onclick={() => {
@@ -879,7 +824,7 @@
   {@const ts = taskState(t)}
   {@const bars = t.prints.filter((p) => (p.state === 'printing' || p.state === 'paused') && live.printers[p.printer_id])}
   {@const unfolded = isOpen(t, i)}
-  <div class="task panel st-{ts || 'none'}" class:paused={t.status === 'paused'} class:folded={!unfolded}>
+  <div id="task-{t.id}" class="task panel st-{ts || 'none'}" class:paused={t.status === 'paused'} class:folded={!unfolded}>
     <div class="tmain">
     <a class="tpic" href={projectHref(t.project_id)} title={`${t.project_code} ${t.project_name}`}>
       {#if t.cover}
@@ -906,7 +851,7 @@
       <span class="badge" title="Filament rule">{ruleText[t.colors] ?? t.colors}</span>
       {#if t.night}<span class="badge" title={`Long plates are proposed to start in the night window${nightText}`}>night</span>{/if}
       {#if t.status === 'paused'}<span class="badge warn">paused</span>{/if}
-      {#if t.pieces}<span class="badge" title="Serial task: prints until enough good products are made">serial</span>{/if}
+      {#if t.pieces}<a class="badge" href="#/production" title="A row of this series (Production page): prints until enough good products are made">series{t.series ? `: ${t.series}` : ''}</a>{/if}
       <span class="dim small">{sum.done} / {sum.copies} {t.pieces ? 'good products' : 'plates done'}{sum.printing ? `, ${sum.printing} printing` : ''}</span>
       <span class="spacer"></span>
       <button title="Earlier" disabled={i === 0} onclick={() => move(t, -1)}>&uarr;</button>
@@ -1409,6 +1354,7 @@
   }
   .task {
     margin: 10px 0;
+    scroll-margin-top: 70px;
   }
   .tmain {
     display: flex;
