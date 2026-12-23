@@ -9,6 +9,7 @@ import (
 
 	"github.com/kuzubov/farmchestra/internal/printer"
 	"github.com/kuzubov/farmchestra/internal/projects"
+	"github.com/kuzubov/farmchestra/internal/store"
 )
 
 // Serial tasks can be laid out by the farm (store.Task.AutoCopies): the
@@ -37,6 +38,7 @@ func (mf *modelFile) layOut(l projects.Layout, want int) {
 	if mf.copies < 2 {
 		return
 	}
+	mf.layout = l
 	mf.plates = slices.Clone(mf.plates)
 	for i := range mf.plates {
 		p := &mf.plates[i]
@@ -50,6 +52,17 @@ func (mf *modelFile) layOut(l projects.Layout, want int) {
 			p.Grams[j].UsedG *= more
 		}
 	}
+}
+
+// copiesFor is how many copies the next print of a plate gets when left
+// pieces are still to be started: a full plate, or only what is missing.
+// (0 = the project's own layout.)
+func (mf modelFile) copiesFor(tp store.TaskPlate, left int) int {
+	if mf.copies < 2 {
+		return mf.copies
+	}
+	one := piecesOfOne(mf, tp)
+	return max(1, min(mf.copies, (left+one-1)/one))
 }
 
 // ForecastInput is a row of a series before it is made.
@@ -96,11 +109,10 @@ type ForecastOption struct {
 	Printers []ForecastPart `json:"printers"`
 }
 
-// ForecastPart is what one printer makes: Prints plates of Pieces each.
+// ForecastPart is what one printer makes: the pieces of each of its prints.
 type ForecastPart struct {
 	Label  string `json:"label"`
-	Prints int    `json:"prints"`
-	Pieces int    `json:"pieces"`
+	Prints []int  `json:"prints"`
 }
 
 // Forecast compares the layouts of a row on the printers it may go to, as if
@@ -200,12 +212,14 @@ func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, erro
 			if len(pp.Plates) == 0 {
 				continue
 			}
+			part := ForecastPart{Label: pp.Label}
 			o.Prints += len(pp.Plates)
 			for _, pl := range pp.Plates {
 				o.Pieces += pl.Pieces
+				part.Prints = append(part.Prints, pl.Pieces)
 				o.LongestS = max(o.LongestS, int(math.Round(pl.EndAt.Sub(pl.StartAt).Seconds()))-sendS)
 			}
-			o.Printers = append(o.Printers, ForecastPart{Label: pp.Label, Prints: len(pp.Plates), Pieces: pp.Plates[0].Pieces})
+			o.Printers = append(o.Printers, part)
 		}
 		sort.Slice(o.Printers, func(i, j int) bool { return lessLabel(o.Printers[i].Label, o.Printers[j].Label) })
 		out.Options = append(out.Options, o)

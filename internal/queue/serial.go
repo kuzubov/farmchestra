@@ -190,7 +190,42 @@ func serialPlan(ps []planPrinter, left map[int]int, now time.Time) *Plan {
 		}
 		plan.Printers = append(plan.Printers, pp)
 	}
+	if len(plates) == 1 {
+		plan.trim(ps, left[plates[0]])
+	}
 	return plan
+}
+
+// trim takes the copies nobody needs off the print that starts last: every
+// start puts a full plate on, or only what is still missing.
+func (plan *Plan) trim(ps []planPrinter, need int) {
+	var last *PlanPlate
+	var on planPrinter
+	pieces := 0
+	for k := range plan.Printers {
+		for i := range plan.Printers[k].Plates {
+			pl := &plan.Printers[k].Plates[i]
+			pieces += pl.Pieces
+			if last == nil || pl.StartAt.After(last.StartAt) || (pl.StartAt.Equal(last.StartAt) && pl.EndAt.After(last.EndAt)) {
+				last, on = pl, ps[k]
+			}
+		}
+	}
+	if last == nil || on.one == 0 {
+		return
+	}
+	off := min((pieces-need)/on.one, last.Pieces/on.one-1)
+	if off <= 0 {
+		return
+	}
+	last.Pieces -= off * on.one
+	last.EndAt = last.StartAt.Add(time.Duration(sendS+float64(on.layout.Time(last.Pieces/on.one))*on.factor) * time.Second)
+	plan.DoneAt = time.Time{}
+	for _, pp := range plan.Printers {
+		if n := len(pp.Plates); n > 0 && pp.Plates[n-1].EndAt.After(plan.DoneAt) {
+			plan.DoneAt = pp.Plates[n-1].EndAt
+		}
+	}
 }
 
 // splitPieces is how many prints of a plate each printer makes so that need

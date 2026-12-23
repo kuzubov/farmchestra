@@ -243,7 +243,8 @@
     let unknown = 0,
       timeS = 0;
     for (const p of t.plates) {
-      const n = Math.ceil((left ? p.left : p.copies) / (p.per || 1)); // prints (serial tasks count pieces)
+      const plates = (left ? p.left : p.copies) / (p.per || 1);
+      const n = t.auto_copies ? plates : Math.ceil(plates); // prints (serial tasks count pieces; the farm makes the last one smaller)
       if (n <= 0) continue;
       timeS += (p.time_s ?? 0) * n;
       if (!p.grams?.length) {
@@ -1008,12 +1009,15 @@
             <td>{p.plate}</td>
             {#if t.pieces}
               <td>
-                {#each perModels(t, p) as m (m.model)}
+                {#if t.auto_copies}
+                  {@const most = [...new Set(Object.values(p.per_model ?? {}))].sort((a, b) => a - b)}
+                  <span title="Laid out by the farm; the last plate takes only what is missing">up to {most.length > 1 ? `${most[0]}-${most.at(-1)}` : (most[0] ?? '?')}</span>
+                {:else}{#each perModels(t, p) as m (m.model)}
                   <label class="per" title={`Finished products one print gives (${p.pieces || '?'} objects on the plate); prints already sent keep their number`}
                     ><input type="number" min="1" max="10000" value={m.n} onchange={(e) => perChange(t, p, m.model, e)} />
                     {#if perModels(t, p).length > 1}<span class="dim small">{m.model}</span>{/if}</label
                   >
-                {/each}
+                {/each}{/if}
               </td>
             {:else}
               <td>{p.pieces || '?'}</td>

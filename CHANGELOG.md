@@ -12,7 +12,7 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 - Automatic layout in a series: the slicer project holds one product, and the farm finds how many of them fit on the
   plate of each printer model and lays them out itself when a print starts. Before that a table compares the choices (1, 2, ...
   a full plate): when all would be ready, how many plates to start, the longest print. For projects with one plate,
-  printed layer by layer; on the H2D only the part of the bed both nozzles reach is used.
+  printed layer by layer; the last plate takes only as many as are still missing; on the H2D only the part of the bed both nozzles reach is used.
 - Series: a spare in percent for products expected to come out bad; that many more are printed at once.
 
 ## [1.1.0] - 2026-12-23

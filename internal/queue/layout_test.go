@@ -3,6 +3,7 @@ package queue
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/kuzubov/farmchestra/internal/projects"
 	"github.com/kuzubov/farmchestra/internal/store"
@@ -40,6 +41,43 @@ func TestLayOut(t *testing.T) {
 	mf = fresh() // cannot be laid out: its own layout, one copy
 	if mf.layOut(projects.Layout{State: "cannot"}, 3); mf.problem != "" || mf.copies > 1 || piecesOf(mf, one) != 1 {
 		t.Fatalf("%+v", mf)
+	}
+}
+
+// The last plate takes only what is missing, the plan and the start alike.
+func TestSmallerLastPlate(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	l := projects.Layout{State: "done", Max: 5, TimeS1: 1000, TimeSMax: 5000}
+	printerOf := func(id string, most, one int) planPrinter {
+		return planPrinter{id: id, factor: 1, times: map[int]float64{1: float64(l.Time(most))}, per: map[int]int{1: most * one}, one: one, layout: l}
+	}
+	for _, c := range []struct {
+		ps     []planPrinter
+		need   int
+		pieces int
+		secs   int
+	}{
+		{[]planPrinter{printerOf("a", 4, 1)}, 7, 7, 2*sendS + 4000 + 3000},
+		{[]planPrinter{printerOf("a", 4, 1)}, 8, 8, 2*sendS + 8000},
+		{[]planPrinter{printerOf("a", 5, 1)}, 1, 1, sendS + 1000},
+		{[]planPrinter{printerOf("a", 4, 1), printerOf("b", 4, 1)}, 5, 5, sendS + 4000},
+		{[]planPrinter{printerOf("a", 3, 2)}, 7, 8, 2*sendS + 3000 + 1000}, // two pieces in a copy
+	} {
+		p := serialPlan(c.ps, map[int]int{1: c.need}, now)
+		if n, _ := planned(p); n != c.pieces || p.DoneAt.Sub(now) != time.Duration(c.secs)*time.Second {
+			t.Errorf("%d needed: %d pieces in %v, plan %+v", c.need, n, p.DoneAt.Sub(now), p.Printers)
+		}
+	}
+	mf := modelFile{copies: 4, plates: []projects.PlateInfo{{Index: 1, Pieces: 2}}} // two pieces in a copy
+	tp := store.TaskPlate{Plate: 1}
+	for left, want := range map[int]int{1: 1, 2: 1, 3: 2, 7: 4, 8: 4, 100: 4} {
+		if got := mf.copiesFor(tp, left); got != want {
+			t.Errorf("%d left: %d copies, want %d", left, got, want)
+		}
+	}
+	mf.copies = 0
+	if mf.copiesFor(tp, 1) != 0 {
+		t.Error("a fixed plate was changed")
 	}
 }
 

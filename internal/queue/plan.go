@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kuzubov/farmchestra/internal/printer"
+	"github.com/kuzubov/farmchestra/internal/projects"
 	"github.com/kuzubov/farmchestra/internal/store"
 )
 
@@ -59,6 +60,10 @@ type planPrinter struct {
 	factor    float64
 	times     map[int]float64 // plate -> slicer seconds on its model
 	per       map[int]int     // plate -> pieces one print gives (serial tasks)
+	// A plate laid out by the farm can hold fewer copies: one is the pieces of
+	// a copy (0 = the plate is fixed), layout tells the time.
+	one    int
+	layout projects.Layout
 }
 
 // plateSeconds is the slicer's time of every plate on a model (0 = unknown).
@@ -100,7 +105,11 @@ func planInput(s *taskState, cands []Candidate, printers []printer.Status, paces
 		if s.view.Pieces > 0 {
 			p.per = map[int]int{}
 			for _, pl := range mf.plates {
-				p.per[pl.Index] = piecesOf(mf, taskPlate(s.view.Task, pl.Index))
+				tp := taskPlate(s.view.Task, pl.Index)
+				p.per[pl.Index] = piecesOf(mf, tp)
+				if mf.copies > 1 {
+					p.one, p.layout = piecesOfOne(mf, tp), mf.layout
+				}
 			}
 		}
 		switch {
@@ -422,7 +431,11 @@ func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[stri
 			continue
 		}
 		for j := range c.Plates {
-			c.Plates[j].EndAt = endIfStarted(p.times, c.Plates[j].Plate, p.factor, now)
+			times := p.times
+			if p.one > 0 { // maybe not a full plate
+				times = map[int]float64{c.Plates[j].Plate: float64(c.Plates[j].Check.TimeS)}
+			}
+			c.Plates[j].EndAt = endIfStarted(times, c.Plates[j].Plate, p.factor, now)
 		}
 	}
 	if s.view.Status != store.TaskActive {

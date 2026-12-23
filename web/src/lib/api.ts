@@ -1155,7 +1155,7 @@ export interface ForecastOption {
   prints: number;
   pieces: number;
   longest_s: number;
-  printers: { label: string; prints: number; pieces: number }[];
+  printers: { label: string; prints: number[] }[]; // products of each print
 }
 
 export function seriesForecast(input: {

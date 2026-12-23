@@ -152,7 +152,8 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   arranged file gets the project's own settings back (only the wipe tower moves) and is sliced as usual. The most
   copies per printer model is searched once in the background and kept in `.farm/cache/<file>-layout-<model>.json`
   with the times of one copy and of the full plate; the times between are interpolated (a print is a fixed part plus about
-  the same for each copy). The arranger ignores what each nozzle of an H2D reaches (the slicer then refuses the
+  the same for each copy). A print gets as many copies as are still missing, at most the full plate (copiesFor; Plan.trim
+  in the plan). The arranger ignores what each nozzle of an H2D reaches (the slicer then refuses the
   plate), so it is given a bed as large as the common part and the layout is moved there.
   Serial tasks (`tasks.pieces` > 0, always rows of a series): the counts of their plates are good pieces. A print carries the
   pieces on its plate (`print_jobs.pieces`: `task_plates.per_plate` of the slicer project's model, else

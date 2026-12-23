@@ -374,7 +374,7 @@
             <span class="dim small">Working out how many fit on a plate, this takes up to a few minutes...</span>
           {:else}
             <table class="choices">
-              <thead><tr><th>On a plate</th><th>Ready in</th><th>Plates to start</th><th>Longest print</th><th>Printers</th></tr></thead>
+              <thead><tr><th>On a plate</th><th>Ready in</th><th>Plates to start</th><th>Longest print</th><th>Products from each printer</th></tr></thead>
               <tbody>
                 {#each r.fc.options as o (o.copies)}
                   <tr class:on={chosen(r) === o} onclick={() => (r.copies = o.copies)}>
@@ -387,7 +387,7 @@
                     <td title={new Date(o.done_at).toLocaleString()}>{time(o.time_s)}</td>
                     <td>{o.prints}</td>
                     <td>{time(o.longest_s)}</td>
-                    <td class="small">{o.printers.map((p) => `#${p.label}: ${p.prints} x ${p.pieces}`).join(', ')}</td>
+                    <td class="small">{o.printers.map((p) => `#${p.label}: ${p.prints.join(' + ')}`).join(', ')}</td>
                   </tr>
                 {/each}
               </tbody>

@@ -153,6 +153,7 @@ type modelFile struct {
 	// copies of the project the farm lays out on the plate (0 or 1 = its own
 	// layout); the times and weights of plates are then of all of them.
 	copies int
+	layout projects.Layout // with copies > 1
 }
 
 // variantModels lists, for every printer model of the variant's projects and
@@ -922,16 +923,18 @@ func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[str
 				if s.left[pl.Index] <= 0 {
 					continue
 				}
-				r, err := q.sender.Check(mf.file.ProjectFile, st.ID, pl.Index, launch.Options{Colors: s.view.Colors, Fixed: s.view.ColorSet, Copies: mf.copies})
+				tp := taskPlate(s.view.Task, pl.Index)
+				copies := mf.copiesFor(tp, s.left[pl.Index])
+				r, err := q.sender.Check(mf.file.ProjectFile, st.ID, pl.Index, launch.Options{Colors: s.view.Colors, Fixed: s.view.ColorSet, Copies: copies})
 				if err != nil {
 					continue
 				}
 				if mf.copies > 1 { // the layout knows better than n times one copy
-					r.TimeS, r.WeightG = pl.TimeS, pl.WeightG
+					r.TimeS, r.WeightG = mf.layout.Time(copies), mf.layout.Weight(copies)
 				}
 				pc := PlateCheck{Plate: pl.Index, Check: r}
 				if s.view.Pieces > 0 {
-					pc.Pieces = piecesOf(mf, taskPlate(s.view.Task, pl.Index))
+					pc.Pieces = piecesOfOne(mf, tp) * max(1, copies)
 				}
 				c.Plates = append(c.Plates, pc)
 				c.Ready = c.Ready || r.OK
@@ -1022,9 +1025,9 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 		return nil, launch.Result{}, launch.ErrHeld
 	}
 	opt := launch.Options{Timelapse: timelapse, Colors: t.Colors, Slots: slots, TaskID: taskID, Fixed: t.ColorSet,
-		Copies: mf.copies}
+		Copies: mf.copiesFor(taskPlate(*t, plate), left)}
 	if t.Pieces > 0 {
-		opt.Pieces = piecesOf(mf, taskPlate(*t, plate))
+		opt.Pieces = piecesOfOne(mf, taskPlate(*t, plate)) * max(1, opt.Copies)
 	}
 	// Under the rules "same" and "one" the colours of this print are fixed for
 	// the task now, before the long send: a plate started on another printer
