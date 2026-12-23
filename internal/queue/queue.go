@@ -52,6 +52,7 @@ type pending struct {
 	printerID string
 	task      int64
 	plate     int
+	pieces    int // pieces on the plate of a serial task (0 = ordinary)
 	at        time.Time
 	waiting   string // id of the prepared print waiting for confirmation: kept until then
 }
@@ -249,6 +250,11 @@ type TaskInput struct {
 	ResetColors bool `json:"reset_colors,omitempty"`
 	// Night keeps the long plates for the night window; nil keeps it (Update).
 	Night *bool `json:"night,omitempty"`
+	// Pieces makes a new task a serial one: this many good pieces of every
+	// plate (Sets is then not used). PerPlate is how many pieces one print
+	// gives: plate -> printer model of the slicer project -> pieces.
+	Pieces   int                    `json:"pieces,omitempty"`
+	PerPlate map[int]map[string]int `json:"per_plate,omitempty"`
 }
 
 // validColors is the colour rule of a task: "manual", "same", "one" or else "file".
@@ -262,6 +268,15 @@ func validColors(c string) string {
 // Create adds a task: every plate of the variant (all printer models share
 // the plate numbers) printed in.Sets times.
 func (q *Queue) Create(ctx context.Context, in TaskInput) (*store.Task, error) {
+	if in.Pieces < 0 || in.Pieces > maxPieces {
+		return nil, fmt.Errorf("%w: pieces must be 1 to %d", ErrInput, maxPieces)
+	}
+	if err := checkPerPlate(in.PerPlate); err != nil {
+		return nil, err
+	}
+	if in.Pieces > 0 {
+		in.Sets, in.Night = 1, nil // one print kind: nothing to keep for the night
+	}
 	if in.Sets < 1 || in.Sets > 10000 {
 		return nil, fmt.Errorf("%w: sets must be 1 to 10000", ErrInput)
 	}
@@ -287,15 +302,19 @@ func (q *Queue) Create(ctx context.Context, in TaskInput) (*store.Task, error) {
 		}
 	}
 	t := &store.Task{ProjectID: p.ID, Variant: in.Variant, Name: strings.TrimSpace(in.Name), Sets: in.Sets,
-		Colors: validColors(in.Colors), Notes: strings.TrimSpace(in.Notes), Night: in.Night != nil && *in.Night}
+		Colors: validColors(in.Colors), Notes: strings.TrimSpace(in.Notes), Night: in.Night != nil && *in.Night, Pieces: in.Pieces}
 	for i := range plates {
-		t.Plates = append(t.Plates, store.TaskPlate{Plate: i, Copies: in.Sets})
+		tp := store.TaskPlate{Plate: i, Copies: in.Sets}
+		if in.Pieces > 0 {
+			tp.Copies, tp.PerPlate = in.Pieces, in.PerPlate[i]
+		}
+		t.Plates = append(t.Plates, tp)
 	}
 	sort.Slice(t.Plates, func(i, j int) bool { return t.Plates[i].Plate < t.Plates[j].Plate })
 	if err := q.store.CreateTask(ctx, t); err != nil {
 		return nil, err
 	}
-	q.log.Info("task added", "task", t.ID, "project", p.Code, "variant", t.Variant, "plates", len(t.Plates), "sets", t.Sets)
+	q.log.Info("task added", "task", t.ID, "project", p.Code, "variant", t.Variant, "plates", len(t.Plates), "sets", t.Sets, "pieces", t.Pieces)
 	return t, nil
 }
 
@@ -339,6 +358,17 @@ func (q *Queue) Update(ctx context.Context, id int64, in TaskInput) error {
 			return err
 		}
 		q.log.Info("task colours reset", "task", id)
+	}
+	if t.Pieces > 0 && in.PerPlate != nil {
+		if err := checkPerPlate(in.PerPlate); err != nil {
+			return err
+		}
+		for plate, per := range in.PerPlate {
+			if err := q.store.SetTaskPerPlate(ctx, id, plate, per); err != nil {
+				return err
+			}
+		}
+		q.log.Info("task pieces per plate", "task", id, "per_plate", in.PerPlate)
 	}
 	return q.store.UpdateTask(ctx, t)
 }
@@ -397,7 +427,9 @@ func (q *Queue) printing(ctx context.Context) (map[int64]map[int]int, error) {
 		if p.waiting == "" && time.Since(p.at) > pendingFor {
 			continue
 		}
-		if j, err := q.store.OpenJob(ctx, p.printerID); err == nil && j != nil && j.StartedAt.After(p.at.Add(-time.Second)) {
+		// The newest job, also when it has ended already: a print stopped right
+		// after its start may never be seen open here.
+		if j, err := q.store.LastJob(ctx, p.printerID); err == nil && j != nil && j.StartedAt.After(p.at.Add(-time.Second)) {
 			if task, _, err := q.store.JobTask(ctx, j.ID); err == nil && task == p.task {
 				continue // the printer started it: the job counts now
 			}
@@ -406,7 +438,7 @@ func (q *Queue) printing(ctx context.Context) (map[int64]map[int]int, error) {
 		if out[p.task] == nil {
 			out[p.task] = map[int]int{}
 		}
-		out[p.task][p.plate]++
+		out[p.task][p.plate] += max(1, p.pieces)
 	}
 	q.pending = keep
 	return out, nil
@@ -426,6 +458,13 @@ type PlateView struct {
 	Grams []projects.FilamentGrams `json:"grams,omitempty"`
 	// Models are the printer models that have a slicer project with this plate.
 	Models []string `json:"models"`
+	// A serial task (Copies, Done, Printing and Left count pieces): Per is
+	// how many pieces one print gives on the first of Models (the one TimeS
+	// and Grams are of), PerModel on each, and Extra how many more pieces
+	// than asked come out with the prints running and planned.
+	Per      int            `json:"per,omitempty"`
+	PerModel map[string]int `json:"per_model,omitempty"`
+	Extra    int            `json:"extra,omitempty"`
 }
 
 // PlateCheck is one plate of a task checked on one printer now.
@@ -434,6 +473,8 @@ type PlateCheck struct {
 	Check launch.Result `json:"check"`
 	// EndAt is when the plate would end if started now (zero = unknown).
 	EndAt time.Time `json:"end_at,omitzero"`
+	// Pieces is how many pieces the print gives (serial tasks).
+	Pieces int `json:"pieces,omitempty"`
 }
 
 // Candidate is a printer a task may go to (allowed, with a slicer project for
@@ -778,6 +819,13 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 					continue
 				}
 				pv.Models = append(pv.Models, mf.model)
+				if t.Pieces > 0 {
+					n := piecesOf(mf, tp)
+					if pv.PerModel == nil {
+						pv.Per, pv.PerModel = n, map[string]int{}
+					}
+					pv.PerModel[mf.model] = n
+				}
 				if pv.Name == "" {
 					pv.Name = pl.Name
 				}
@@ -839,7 +887,11 @@ func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[str
 				if err != nil {
 					continue
 				}
-				c.Plates = append(c.Plates, PlateCheck{Plate: pl.Index, Check: r})
+				pc := PlateCheck{Plate: pl.Index, Check: r}
+				if s.view.Pieces > 0 {
+					pc.Pieces = piecesOf(mf, taskPlate(s.view.Task, pl.Index))
+				}
+				c.Plates = append(c.Plates, pc)
 				c.Ready = c.Ready || r.OK
 			}
 		}
@@ -928,6 +980,9 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 		return nil, launch.Result{}, launch.ErrHeld
 	}
 	opt := launch.Options{Timelapse: timelapse, Colors: t.Colors, Slots: slots, TaskID: taskID, Fixed: t.ColorSet}
+	if t.Pieces > 0 {
+		opt.Pieces = piecesOf(mf, taskPlate(*t, plate))
+	}
 	// Under the rules "same" and "one" the colours of this print are fixed for
 	// the task now, before the long send: a plate started on another printer
 	// meanwhile must take them too. They are let go again when the send fails.
@@ -939,7 +994,7 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 	}
 	wasStarted := taskStarted(*t, printing[t.ID])
 	// Reserve the copy before the long send, so no one else gets it.
-	mine := pending{printerID: printerID, task: taskID, plate: plate, at: time.Now()}
+	mine := pending{printerID: printerID, task: taskID, plate: plate, pieces: opt.Pieces, at: time.Now()}
 	q.mu.Lock()
 	q.pending = append(q.pending, mine)
 	q.mu.Unlock()

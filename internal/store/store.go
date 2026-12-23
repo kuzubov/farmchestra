@@ -520,6 +520,12 @@ var migrations = []string{
 		order_id INTEGER NOT NULL DEFAULT 0
 	);
 	CREATE INDEX idx_service_done_job ON service_done(job_id);`,
+	// Serial tasks (see Task.Pieces): pieces asked for, pieces per print of a
+	// plate, and for each print the pieces on its plate and the good ones.
+	`ALTER TABLE tasks ADD COLUMN pieces INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE task_plates ADD COLUMN per_plate TEXT NOT NULL DEFAULT '';
+	ALTER TABLE print_jobs ADD COLUMN pieces INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE print_jobs ADD COLUMN good INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

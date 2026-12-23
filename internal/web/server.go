@@ -116,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/jobs/{id}/stop-reason", s.handleStopReason)
 	mux.HandleFunc("POST /api/jobs/{id}/bad", s.handleJobBad)
 	mux.HandleFunc("DELETE /api/jobs/{id}/bad", s.handleJobBad)
+	mux.HandleFunc("PUT /api/jobs/{id}/good", s.handleJobGood)
 	mux.HandleFunc("PUT /api/printers/{id}/recording", s.handleRecording)
 	mux.HandleFunc("GET /api/media", s.handleMediaList)
 	mux.HandleFunc("GET /media/{id}", s.handleMediaFile)
@@ -814,7 +815,8 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 
 // BedKeeper knows which printers still have a print on the bed (jobs.Tracker).
 type BedKeeper interface {
-	BedClear(ctx context.Context, printerID, reason string, rejected bool) error
+	BedClear(ctx context.Context, printerID, reason string, rejected bool, good *int) error
+	SetGood(ctx context.Context, jobID int64, good int) error
 	StopReason(ctx context.Context, jobID int64, reason string) error
 	MarkBad(ctx context.Context, jobID int64, reason string, reprint bool) error
 	UnmarkBad(ctx context.Context, jobID int64) error
@@ -833,17 +835,50 @@ func (s *Server) handleBedClear(w http.ResponseWriter, r *http.Request) {
 		// Rejected: the printer finished the print but it came out bad; the
 		// reason says what is wrong.
 		Rejected bool `json:"rejected"`
+		// Good: how many pieces of a serial print are good (left out = as counted).
+		Good *int `json:"good"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req) // the body is optional
-	if err := s.bed.BedClear(r.Context(), r.PathValue("id"), req.Reason, req.Rejected); err != nil {
+	if err := s.bed.BedClear(r.Context(), r.PathValue("id"), req.Reason, req.Rejected, req.Good); err != nil {
 		code := http.StatusNotFound
-		if errors.Is(err, jobs.ErrReasonNeeded) || errors.Is(err, jobs.ErrNotFinished) {
+		if errors.Is(err, jobs.ErrReasonNeeded) || errors.Is(err, jobs.ErrNotFinished) || goodRefused(err) {
 			code = http.StatusConflict
 		}
 		writeError(w, code, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func goodRefused(err error) bool {
+	return errors.Is(err, store.ErrNotSerial) || errors.Is(err, store.ErrGoodPieces) ||
+		errors.Is(err, store.ErrJobRunning) || errors.Is(err, store.ErrJobRejected)
+}
+
+// handleJobGood sets how many pieces of a serial print are good (PUT {"good"}).
+func (s *Server) handleJobGood(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var req struct {
+		Good *int `json:"good"`
+	}
+	if err != nil || json.NewDecoder(r.Body).Decode(&req) != nil || req.Good == nil {
+		writeError(w, http.StatusBadRequest, "need {good}")
+		return
+	}
+	if s.bed == nil {
+		writeError(w, http.StatusNotImplemented, "not available")
+		return
+	}
+	switch err := s.bed.SetGood(r.Context(), id, *req.Good); {
+	case errors.Is(err, sql.ErrNoRows):
+		writeError(w, http.StatusNotFound, "no such print")
+	case goodRefused(err):
+		writeError(w, http.StatusConflict, err.Error())
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
 }
 
 // handleJobBad marks a finished print found bad afterwards (POST

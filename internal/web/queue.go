@@ -25,6 +25,7 @@ func (s *Server) queueRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/queue/tasks/{id}/plates/{plate}", s.handleTaskPlate)
 	mux.HandleFunc("GET /api/queue/tasks/{id}/plate_edits", s.handleTaskPlateEdits)
 	mux.HandleFunc("GET /api/queue/tasks/{id}/plates/{plate}/prints", s.handlePlatePrints)
+	mux.HandleFunc("GET /api/queue/per-plate", s.handlePerPlate)
 	mux.HandleFunc("PUT /api/queue/order", s.handleQueueOrder)
 	mux.HandleFunc("POST /api/queue/tasks/{id}/issues-seen", s.handleTaskIssuesSeen)
 	mux.HandleFunc("POST /api/queue/start", s.handleQueueStart)
@@ -215,6 +216,22 @@ func (s *Server) handlePlatePrints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// handlePerPlate gives the pieces per plate the newest serial task of a
+// variant used (?project=&variant=): plate -> printer model -> pieces.
+func (s *Server) handlePerPlate(w http.ResponseWriter, r *http.Request) {
+	project, err := strconv.ParseInt(r.URL.Query().Get("project"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "need project")
+		return
+	}
+	per, err := s.store.LastPerPlate(r.Context(), project, r.URL.Query().Get("variant"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, per)
 }
 
 // handleTaskIssuesSeen marks the failed prints of a task so far as seen.

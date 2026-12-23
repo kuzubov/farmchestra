@@ -37,6 +37,8 @@ type Job struct {
 	// read back with JobTask).
 	TaskID    int64 `json:"-"`
 	TaskPlate int   `json:"-"`
+	// TaskPieces are the pieces on the plate of a serial task (0 = ordinary).
+	TaskPieces int `json:"-"`
 	// StopReason is why a person stopped the print (result canceled).
 	StopReason string `json:"stop_reason,omitempty"`
 	// PrinterReason is what the printer reported when it stopped the print itself.
@@ -75,6 +77,7 @@ type JobLink struct {
 	Run       int   // project run (0 for a queue print)
 	TaskID    int64 // queue task (0 when sent from the project page)
 	Plate     int
+	Pieces    int    // pieces on the plate of a serial task (0 = an ordinary print)
 	Path      string // file on the printer
 	Timelapse bool
 	// Plan is what the slicer expects of the print (nil when unknown).
@@ -115,9 +118,9 @@ func (s *Store) StartJob(ctx context.Context, j *Job) error {
 	if j.Snapshot != nil {
 		snap, _ = json.Marshal(j.Snapshot)
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO print_jobs (printer_id, name, file, started_at, snapshot, project_id, project_file_id, project_run, timelapse, task_id, task_plate, source, start_unseen, project_path)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT path FROM project_files WHERE id = ?), ''))`, j.PrinterID, j.Name, j.File, ts(j.StartedAt), nullable(snap), j.ProjectID, j.ProjectFileID, j.ProjectRun, j.Timelapse,
-		j.TaskID, j.TaskPlate, j.Source, j.StartUnseen, j.ProjectFileID)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO print_jobs (printer_id, name, file, started_at, snapshot, project_id, project_file_id, project_run, timelapse, task_id, task_plate, pieces, source, start_unseen, project_path)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT path FROM project_files WHERE id = ?), ''))`, j.PrinterID, j.Name, j.File, ts(j.StartedAt), nullable(snap), j.ProjectID, j.ProjectFileID, j.ProjectRun, j.Timelapse,
+		j.TaskID, j.TaskPlate, j.TaskPieces, j.Source, j.StartUnseen, j.ProjectFileID)
 	if err != nil {
 		return err
 	}
@@ -539,17 +542,16 @@ func (s *Store) CorrectEstimatedEnd(ctx context.Context, id int64, result string
 	defer tx.Rollback()
 	var old string
 	var task int64
-	var plate int
-	if err := tx.QueryRowContext(ctx, `SELECT result, task_id, task_plate FROM print_jobs WHERE id = ?`, id).
-		Scan(&old, &task, &plate); err != nil {
+	var plate, counted int
+	if err := tx.QueryRowContext(ctx, `SELECT result, task_id, task_plate, `+jobCounted+` FROM print_jobs WHERE id = ?`, id).
+		Scan(&old, &task, &plate, &counted); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE print_jobs SET result = ? WHERE id = ?`, result, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE print_jobs SET result = ?, good = CASE WHEN ? = 'finished' THEN good ELSE 0 END WHERE id = ?`, result, result, id); err != nil {
 		return err
 	}
 	if old == "finished" && result != "finished" && task > 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE task_plates SET done = done - 1 WHERE task_id = ? AND plate = ? AND done > 0`,
-			task, plate); err != nil {
+		if err := addDone(ctx, tx, task, plate, -counted); err != nil {
 			return err
 		}
 	}

@@ -23,8 +23,21 @@ export function sendCommand(id: string, action: Action): Promise<CommandResult> 
 }
 
 /** Confirms the bed is clear. rejected: the finished print came out bad (reason says why). */
-export function bedClear(id: string, reason = '', rejected = false): Promise<{ ok: boolean }> {
-  return call('POST', `/api/printers/${encodeURIComponent(id)}/bed-clear`, { reason, rejected });
+export function bedClear(id: string, reason = '', rejected = false, good?: number): Promise<{ ok: boolean }> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/bed-clear`, { reason, rejected, good });
+}
+
+/** Sets how many pieces of a serial print are good; the queue prints what is missing. */
+export function setJobGood(job: number, good: number): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/jobs/${job}/good`, { good });
+}
+
+/** Pieces per plate: plate -> printer model of the slicer project -> pieces. */
+export type PerPlate = Record<number, Record<string, number>>;
+
+/** The pieces per plate the newest serial task of a variant used (empty: none yet). */
+export function lastPerPlate(project: number, variant: string): Promise<PerPlate> {
+  return call('GET', `/api/queue/per-plate?project=${project}&variant=${encodeURIComponent(variant)}`);
 }
 
 export interface NozzleInput {
@@ -977,6 +990,11 @@ export interface TaskPlate {
   weight_g?: number;
   grams?: { slot: number; used_g: number }[]; // per filament of the file, one copy (0 until sliced)
   models: string[];
+  // Serial task: copies, done, printing and left count pieces.
+  per_plate?: Record<string, number>; // set by a person, by the model of the slicer project
+  per?: number; // pieces one print gives on the first of models
+  per_model?: Record<string, number>; // on each of models
+  extra?: number; // pieces more than asked, with the prints running and planned
 }
 
 export interface QueueTask {
@@ -988,6 +1006,7 @@ export interface QueueTask {
   variant: string;
   name: string;
   sets: number;
+  pieces?: number; // serial task: this many good pieces are asked for
   colors: ColorRule;
   night: boolean; // long plates in the night window
   color_set?: Record<string, TaskColor>; // fixed colours by filament number (rules "same", "one")
@@ -1036,6 +1055,7 @@ export interface PlateCheck {
   plate: number;
   check: CheckResult;
   end_at?: string; // when the plate would end if started now
+  pieces?: number; // pieces the print gives (serial task)
 }
 
 /** A printer a task may go to; a free one comes with the check of every plate still to start. */
@@ -1065,7 +1085,7 @@ export interface TaskPlan {
     label: string;
     free_at: string;
     factor: number;
-    plates: { plate: number; start_at: string; end_at: string }[];
+    plates: { plate: number; start_at: string; end_at: string; pieces?: number }[];
   }[];
   unknown?: number[]; // plates with no time yet (not sliced)
 }
@@ -1094,6 +1114,8 @@ export interface TaskInput {
   project_id?: number;
   variant?: string;
   sets?: number;
+  pieces?: number; // makes the task a serial one: good pieces asked for
+  per_plate?: PerPlate;
   colors: ColorRule;
   name: string;
   notes: string;
@@ -1137,6 +1159,8 @@ export interface PlatePrint {
   reprint?: boolean;
   photo_id?: number;
   sliced_id?: number;
+  pieces?: number; // serial print: pieces on the plate
+  good?: number; // and how many of them are good
 }
 
 export function platePrints(task: number, plate: number): Promise<PlatePrint[]> {

@@ -282,6 +282,10 @@ type BedJob struct {
 	Since  time.Time `json:"since"`
 	// PrinterReason is what the printer said when it stopped the print itself.
 	PrinterReason string `json:"printer_reason,omitempty"`
+	// Pieces are the pieces on the plate of a serial task and Good how many
+	// count as good so far (0, 0 for an ordinary print).
+	Pieces int `json:"pieces,omitempty"`
+	Good   int `json:"good,omitempty"`
 }
 
 // JobPlate is the plate of a slicer project a print is.

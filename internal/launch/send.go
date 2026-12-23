@@ -464,6 +464,8 @@ type Options struct {
 	Fixed map[int]store.TaskColor `json:"fixed,omitempty"`
 	// TaskID is the queue task the print is for (0: sent from the project page).
 	TaskID int64 `json:"task_id"`
+	// Pieces are the pieces on the plate of a serial task (0 = ordinary).
+	Pieces int `json:"pieces,omitempty"`
 }
 
 // Send checks the slicer project, slices it again, checks the fresh print file,
@@ -697,7 +699,7 @@ func (s *Sender) Commit(ctx context.Context, id string) (Result, error) {
 		link.Plan.PlateName = projects.PlateName(out.Meta, r.Plate)
 	}
 	if opt.TaskID > 0 {
-		link.Run, link.TaskID, link.Plate = 0, opt.TaskID, r.Plate
+		link.Run, link.TaskID, link.Plate, link.Pieces = 0, opt.TaskID, r.Plate, opt.Pieces
 	}
 	s.jobs.Expect(printerID, link)
 	err = l.StartPrint(ctx, printer.StartRequest{Path: remotePath,

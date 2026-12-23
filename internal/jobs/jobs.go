@@ -5,6 +5,7 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -150,8 +151,9 @@ func (t *Tracker) Run(ctx context.Context) {
 	t.retryCleanups(ctx)
 	if beds, err := t.store.BedJobs(ctx); err == nil {
 		for _, b := range beds {
+			pieces, good := t.pieces(ctx, b.JobID)
 			t.hub.SetBedJob(b.PrinterID, &printer.BedJob{JobID: b.JobID, Name: b.Name, Result: b.Result, Since: b.Since,
-				PrinterReason: b.PrinterReason})
+				PrinterReason: b.PrinterReason, Pieces: pieces, Good: good})
 		}
 	}
 	for {
@@ -320,7 +322,7 @@ func (t *Tracker) started(ctx context.Context, id string, unseen bool) {
 		link = e.JobLink
 		j.Source = store.SourceFarm
 		j.ProjectID, j.ProjectFileID, j.ProjectRun, j.Timelapse = e.ProjectID, e.FileID, e.Run, e.Timelapse
-		j.TaskID, j.TaskPlate = e.TaskID, e.Plate
+		j.TaskID, j.TaskPlate, j.TaskPieces = e.TaskID, e.Plate, e.Pieces
 		if j.File == "" || strings.HasPrefix(j.File, "/data/") { // H2D reports the plate inside the 3mf
 			j.File = e.Path
 		}
@@ -412,7 +414,7 @@ func (t *Tracker) endedAt(ctx context.Context, id, result string, at time.Time) 
 	}
 	// A queue print that finished counts as done; a failed one is printed again.
 	if task, plate, err := t.store.JobTask(ctx, j.ID); err == nil && task > 0 && result == "finished" {
-		if err := t.store.TaskPlatePrinted(ctx, task, plate); err != nil {
+		if err := t.store.CountTaskJob(ctx, j.ID); err != nil {
 			t.log.Error("task plate printed", "task", task, "plate", plate, "err", err)
 		}
 	}
@@ -790,12 +792,22 @@ func attention(errs []printer.HMSError) string {
 	return "needs attention: " + strings.Join(items, "; ")
 }
 
+// pieces are the pieces and the good ones of a serial print (0, 0 otherwise).
+func (t *Tracker) pieces(ctx context.Context, jobID int64) (int, int) {
+	pieces, good, err := t.store.JobPieces(ctx, jobID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		t.log.Error("pieces of the print", "job", jobID, "err", err)
+	}
+	return pieces, good
+}
+
 // setBed records (b != nil) or clears the print on the bed of a printer.
 func (t *Tracker) setBed(ctx context.Context, printerID string, b *printer.BedJob) {
 	var err error
 	if b == nil {
 		err = t.store.ClearBedJob(ctx, printerID)
 	} else {
+		b.Pieces, b.Good = t.pieces(ctx, b.JobID)
 		err = t.store.SetBedJob(ctx, store.BedJob{PrinterID: printerID, JobID: b.JobID, Name: b.Name, Result: b.Result,
 			Since: b.Since, PrinterReason: b.PrinterReason})
 	}
@@ -816,8 +828,9 @@ var ErrNotFinished = errors.New("only a finished print can be marked bad")
 // A stopped print needs the reason (unless it was given before); for a print
 // the printer stopped itself the user confirms or completes what it reported.
 // rejected: the print finished but came out bad (reason says why); a queue
-// plate is then printed again.
-func (t *Tracker) BedClear(ctx context.Context, printerID, reason string, rejected bool) error {
+// plate is then printed again. good: how many pieces of a serial print are
+// good (nil = as counted: all of a finished print, none of a stopped one).
+func (t *Tracker) BedClear(ctx context.Context, printerID, reason string, rejected bool, good *int) error {
 	st, ok := t.hub.Get(printerID)
 	if !ok {
 		return fmt.Errorf("printer %s not found", printerID)
@@ -847,8 +860,23 @@ func (t *Tracker) BedClear(ctx context.Context, printerID, reason string, reject
 			return err
 		}
 	}
+	if b := st.BedJob; b != nil && good != nil && !rejected {
+		if err := t.SetGood(ctx, b.JobID, *good); err != nil {
+			return err
+		}
+	}
 	t.setBed(ctx, printerID, nil)
 	t.hub.Emit(printer.Event{PrinterID: printerID, Time: time.Now(), Kind: "bed_clear", Message: "bed cleared, ready for the next print"})
+	return nil
+}
+
+// SetGood sets how many pieces of a serial print are good; the queue prints
+// what is missing.
+func (t *Tracker) SetGood(ctx context.Context, jobID int64, good int) error {
+	if err := t.store.SetJobGood(ctx, jobID, good); err != nil {
+		return err
+	}
+	t.log.Info("good pieces", "job", jobID, "good", good)
 	return nil
 }
 

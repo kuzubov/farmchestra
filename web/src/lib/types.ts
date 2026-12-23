@@ -18,6 +18,8 @@ export interface BedJob {
   result: 'finished' | 'failed' | 'canceled' | string;
   since: string;
   printer_reason?: string;
+  pieces?: number; // serial print: pieces on the plate
+  good?: number; // good ones counted so far
 }
 
 export interface Tray {

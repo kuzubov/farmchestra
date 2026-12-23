@@ -5,7 +5,7 @@
   // good print less, no printer is charged). With a single print (job), only what is wrong is asked.
   // "Print it again" takes the print back from its task plate, so the queue prints the plate once more.
   import { onMount } from 'svelte';
-  import { markJobBad, platePrints, setTaskPlate, unmarkJobBad } from '../lib/api';
+  import { markJobBad, platePrints, setJobGood, setTaskPlate, unmarkJobBad } from '../lib/api';
   import type { PlatePrint } from '../lib/api';
   import { defects } from '../lib/defects';
   import { toast } from '../lib/toasts.svelte';
@@ -35,6 +35,11 @@
   let reprint = $state(true);
   let busy = $state(false);
   let changed = false;
+  // A print of a serial task: only some of its pieces may be bad.
+  let badPieces = $state(1);
+  const picked = $derived(prints.find((p) => p.job_id === pick));
+  const serial = $derived(!!picked?.pieces);
+  const badOk = $derived(!serial || (Number.isInteger(badPieces) && badPieces >= 1 && badPieces <= (picked?.good ?? 0)));
   const why = $derived(defect === '__other' ? ownDefect.trim() : defect);
   const plateRef = $derived(plates.find((p) => p.plate === chosenPlate));
 
@@ -64,16 +69,18 @@
   const canUnknown = $derived(!!plateRef && plateRef.done > 0);
 
   async function save() {
-    if (!why || pick === null) return;
+    if ((!why && !serial) || pick === null || !badOk) return;
     busy = true;
     try {
       if (pick === 'unknown') {
         const p = plateRef!;
         await setTaskPlate(task!, p.plate, p.copies, p.done - 1, `came out bad, printer not known: ${why}`);
+      } else if (serial) {
+        await setJobGood(pick, (picked!.good ?? 0) - badPieces);
       } else {
         await markJobBad(pick, why, reprint);
       }
-      toast('ok', reprint || pick === 'unknown' ? 'Marked bad; the plate will be printed again' : 'Marked bad', 5000);
+      toast('ok', serial ? 'Counted; the missing pieces will be printed' : reprint || pick === 'unknown' ? 'Marked bad; the plate will be printed again' : 'Marked bad', 5000);
       onclose(true);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -150,6 +157,7 @@
                   <div class="pinfo">
                     <b>#{p.label || '?'}</b> {p.printer_name}
                     <div class="dim small">{when(p.ended_at)}</div>
+                    {#if p.pieces}<div class="small">good: {p.good ?? 0} of {p.pieces}</div>{/if}
                     {#if !p.photo_id && p.sliced_id}<div class="dim small">sliced picture</div>{/if}
                   </div>
                 </label>
@@ -162,7 +170,7 @@
               <div class="pinfo">
                 <b>Don't know which printer</b>
                 <div class="dim small">
-                  {canUnknown ? 'The plate counts one good print less; no printer is charged.' : 'No good print of this plate is counted.'}
+                  {canUnknown ? 'The plate counts one good print (serial task: one piece) less; no printer is charged.' : 'No good print of this plate is counted.'}
                 </div>
               </div>
             </label>
@@ -171,6 +179,13 @@
       {/if}
     {/if}
 
+    {#if serial}
+      <label class="check">
+        Bad pieces of this print
+        <input type="number" min="1" max={picked?.good ?? 0} bind:value={badPieces} />
+        of {picked?.good ?? 0} counted good; the queue prints them again
+      </label>
+    {:else}
     <div class="why">
       <select bind:value={defect}>
         <option value="" disabled>What is wrong?</option>
@@ -182,7 +197,8 @@
         <input placeholder="What is wrong" maxlength="200" bind:value={ownDefect} autofocus />
       {/if}
     </div>
-    {#if pick !== 'unknown'}
+    {/if}
+    {#if pick !== 'unknown' && !serial}
       <label class="check">
         <input type="checkbox" bind:checked={reprint} />
         Print it again {job && !task ? '(when it came from the queue)' : '(the task gets the plate back)'}
@@ -190,7 +206,7 @@
     {/if}
 
     <div class="buttons">
-      <button class="danger" disabled={busy || !why || pick === null} onclick={save}>Mark bad</button>
+      <button class="danger" disabled={busy || (!why && !serial) || pick === null || !badOk} onclick={save}>Mark bad</button>
       <button onclick={() => onclose(changed)}>Cancel</button>
     </div>
   </div>

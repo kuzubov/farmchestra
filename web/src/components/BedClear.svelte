@@ -45,12 +45,26 @@
     }
   });
 
+  // A serial print: how many of its pieces are good (all of a finished print,
+  // none of a stopped one, until the user says otherwise).
+  let good = $state<number | null>(0);
+  let goodFor: number | undefined;
+  $effect.pre(() => {
+    const b = p.bed_job;
+    if (b?.job_id !== goodFor) {
+      goodFor = b?.job_id;
+      good = b?.good ?? 0;
+    }
+  });
+  const pieces = $derived(p.bed_job?.pieces ?? 0);
+  const goodOk = $derived(!pieces || (good !== null && Number.isInteger(good) && good >= 0 && good <= pieces));
+
   async function clear(e: Event, rejected = false) {
     e.preventDefault();
     e.stopPropagation();
     busy = true;
     try {
-      await bedClear(p.id, rejected ? rejectWhy : stopped ? reason : '', rejected);
+      await bedClear(p.id, rejected ? rejectWhy : stopped ? reason : '', rejected, pieces && !rejected ? (good ?? 0) : undefined);
       toast('ok', rejected ? `#${p.label}: marked bad, the plate is back in the queue` : `#${p.label}: ready for the next print`);
     } catch (err) {
       toast('error', `#${p.label}: ${(err as Error).message}`, 7000);
@@ -94,9 +108,23 @@
         <button onclick={(e) => (e.stopPropagation(), (rejecting = false))}>Cancel</button>
       </span>
     {:else}
+      {#if pieces}
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+        <label class="good" onclick={(e) => e.stopPropagation()}>
+          Good pieces
+          <button class="step" disabled={(good ?? 0) <= 0} aria-label="One less" onclick={(e) => (e.preventDefault(), (good = (good ?? 0) - 1))}
+            >&minus;</button
+          >
+          <input type="number" min="0" max={pieces} step="1" bind:value={good} />
+          <button class="step" disabled={(good ?? 0) >= pieces} aria-label="One more" onclick={(e) => (e.preventDefault(), (good = (good ?? 0) + 1))}
+            >+</button
+          >
+          of {pieces}
+        </label>
+      {/if}
       <button
         class="primary"
-        disabled={busy || (stopped && !reason)}
+        disabled={busy || (stopped && !reason) || !goodOk}
         title={stopped && !reason ? 'Say first why the print was stopped' : ''}
         onclick={(e) => clear(e)}>{busy ? '...' : 'Bed is clear'}</button
       >
@@ -104,7 +132,7 @@
         <button
           class="danger"
           title="The print finished but came out bad: keep it as bad and print the plate again"
-          onclick={(e) => (e.stopPropagation(), (rejecting = true))}>Print is bad</button
+          onclick={(e) => (e.stopPropagation(), (rejecting = true))}>{pieces ? 'All bad' : 'Print is bad'}</button
         >
       {/if}
     {/if}
@@ -117,6 +145,18 @@
     flex-wrap: wrap;
     gap: 6px;
     align-items: center;
+  }
+  .good {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .good input {
+    width: 64px;
+    text-align: center;
+  }
+  .good .step {
+    min-width: 34px;
   }
   .who {
     flex-basis: 100%;

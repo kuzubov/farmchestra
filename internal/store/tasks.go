@@ -55,7 +55,11 @@ type Task struct {
 	Notes    string            `json:"notes"`
 	// Night: the queue proposes the long plates in the night window (queue
 	// setting) and the short ones in the day.
-	Night     bool        `json:"night"`
+	Night bool `json:"night"`
+	// Pieces makes the task a serial one: this many good pieces are asked
+	// for. Copies and Done of its plates then count pieces, not prints, and
+	// each print adds the good pieces it gave (0 = an ordinary task).
+	Pieces    int         `json:"pieces,omitempty"`
 	CreatedAt time.Time   `json:"created_at"`
 	DoneAt    time.Time   `json:"done_at,omitzero"`
 	Plates    []TaskPlate `json:"plates"`
@@ -70,6 +74,26 @@ type TaskPlate struct {
 	// ManualDone is how much of Done a person set by hand (see
 	// TaskPlateEdit), not counted from prints; negative when taken off.
 	ManualDone int `json:"manual_done,omitempty"`
+	// PerPlate is how many pieces one print of the plate gives, by the
+	// printer model of the slicer project (serial tasks; a model not named
+	// counts the objects on the plate).
+	PerPlate map[string]int `json:"per_plate,omitempty"`
+}
+
+func perPlateText(m map[string]int) string {
+	if len(m) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+func parsePerPlate(s string) map[string]int {
+	var m map[string]int
+	if s != "" {
+		_ = json.Unmarshal([]byte(s), &m)
+	}
+	return m
 }
 
 // TaskPlateEdit is one change a person made by hand to the counts of a task
@@ -88,7 +112,7 @@ type TaskPlateEdit struct {
 
 // plateCols reads a task plate with the part of its done count set by hand.
 const plateCols = `tp.task_id, tp.plate, tp.copies, tp.done,
-	(SELECT COALESCE(SUM(e.done_to - e.done_from), 0) FROM task_plate_edits e WHERE e.task_id = tp.task_id AND e.plate = tp.plate)`
+	(SELECT COALESCE(SUM(e.done_to - e.done_from), 0) FROM task_plate_edits e WHERE e.task_id = tp.task_id AND e.plate = tp.plate), tp.per_plate`
 
 // Errors for unknown tasks and plates.
 var (
@@ -112,8 +136,8 @@ func (s *Store) CreateTask(ctx context.Context, t *Task) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) + 1 FROM tasks`).Scan(&t.Position); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, night, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, t.Night, ts(t.CreatedAt))
+	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, night, pieces, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, t.Night, t.Pieces, ts(t.CreatedAt))
 	if err != nil {
 		return err
 	}
@@ -121,20 +145,20 @@ func (s *Store) CreateTask(ctx context.Context, t *Task) error {
 		return err
 	}
 	for _, p := range t.Plates {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO task_plates (task_id, plate, copies, done) VALUES (?, ?, ?, ?)`,
-			t.ID, p.Plate, p.Copies, p.Done); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO task_plates (task_id, plate, copies, done, per_plate) VALUES (?, ?, ?, ?, ?)`,
+			t.ID, p.Plate, p.Copies, p.Done, perPlateText(p.PerPlate)); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-const taskCols = `id, project_id, variant, name, sets, colors, status, position, notes, created_at, done_at, color_set, night`
+const taskCols = `id, project_id, variant, name, sets, colors, status, position, notes, created_at, done_at, color_set, night, pieces`
 
 func scanTask(r scanner) (Task, error) {
 	var t Task
 	var created, done, set string
-	err := r.Scan(&t.ID, &t.ProjectID, &t.Variant, &t.Name, &t.Sets, &t.Colors, &t.Status, &t.Position, &t.Notes, &created, &done, &set, &t.Night)
+	err := r.Scan(&t.ID, &t.ProjectID, &t.Variant, &t.Name, &t.Sets, &t.Colors, &t.Status, &t.Position, &t.Notes, &created, &done, &set, &t.Night, &t.Pieces)
 	t.CreatedAt, t.DoneAt = parseTS(created), parseTS(done)
 	if set != "" {
 		_ = json.Unmarshal([]byte(set), &t.ColorSet)
@@ -176,9 +200,11 @@ func (s *Store) ListTasks(ctx context.Context, doneLimit int) ([]Task, error) {
 	for prow.Next() {
 		var id int64
 		var p TaskPlate
-		if err := prow.Scan(&id, &p.Plate, &p.Copies, &p.Done, &p.ManualDone); err != nil {
+		var per string
+		if err := prow.Scan(&id, &p.Plate, &p.Copies, &p.Done, &p.ManualDone, &per); err != nil {
 			return nil, err
 		}
+		p.PerPlate = parsePerPlate(per)
 		if i, ok := index[id]; ok {
 			out[i].Plates = append(out[i].Plates, p)
 		}
@@ -203,9 +229,11 @@ func (s *Store) GetTask(ctx context.Context, id int64) (*Task, error) {
 	for rows.Next() {
 		var p TaskPlate
 		var task int64
-		if err := rows.Scan(&task, &p.Plate, &p.Copies, &p.Done, &p.ManualDone); err != nil {
+		var per string
+		if err := rows.Scan(&task, &p.Plate, &p.Copies, &p.Done, &p.ManualDone, &per); err != nil {
 			return nil, err
 		}
+		p.PerPlate = parsePerPlate(per)
 		t.Plates = append(t.Plates, p)
 	}
 	return &t, rows.Err()
@@ -424,9 +452,9 @@ func (s *Store) MarkJobBad(ctx context.Context, id int64, reason string, at time
 	defer tx.Rollback()
 	var result, rejected string
 	var task int64
-	var plate int
-	if err := tx.QueryRowContext(ctx, `SELECT result, rejected_at, task_id, task_plate FROM print_jobs WHERE id = ?`, id).
-		Scan(&result, &rejected, &task, &plate); err != nil {
+	var plate, counted int
+	if err := tx.QueryRowContext(ctx, `SELECT result, rejected_at, task_id, task_plate, `+jobCounted+` FROM print_jobs WHERE id = ?`, id).
+		Scan(&result, &rejected, &task, &plate, &counted); err != nil {
 		return err
 	}
 	if result != "finished" {
@@ -443,8 +471,7 @@ func (s *Store) MarkJobBad(ctx context.Context, id int64, reason string, at time
 		return err
 	}
 	if reprint {
-		if _, err := tx.ExecContext(ctx, `UPDATE task_plates SET done = done - 1 WHERE task_id = ? AND plate = ? AND done > 0`,
-			task, plate); err != nil {
+		if err := addDone(ctx, tx, task, plate, -counted); err != nil {
 			return err
 		}
 	}
@@ -467,10 +494,10 @@ func (s *Store) UnrejectJob(ctx context.Context, id int64) error {
 	defer tx.Rollback()
 	var rejected string
 	var task int64
-	var plate int
+	var plate, counted int
 	var reprint bool
-	if err := tx.QueryRowContext(ctx, `SELECT rejected_at, task_id, task_plate, reject_reprint FROM print_jobs WHERE id = ?`, id).
-		Scan(&rejected, &task, &plate, &reprint); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT rejected_at, task_id, task_plate, reject_reprint, `+jobCounted+` FROM print_jobs WHERE id = ?`, id).
+		Scan(&rejected, &task, &plate, &reprint, &counted); err != nil {
 		return err
 	}
 	if rejected == "" {
@@ -480,7 +507,7 @@ func (s *Store) UnrejectJob(ctx context.Context, id int64) error {
 		return err
 	}
 	if reprint && task > 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE task_plates SET done = done + 1 WHERE task_id = ? AND plate = ?`, task, plate); err != nil {
+		if err := addDone(ctx, tx, task, plate, counted); err != nil {
 			return err
 		}
 	}
@@ -509,6 +536,10 @@ type PlatePrint struct {
 	Reprint      bool      `json:"reprint,omitempty"`   // the reject took the print back from the plate
 	PhotoID      int64     `json:"photo_id,omitempty"`  // photo at the last layer or the end
 	SlicedID     int64     `json:"sliced_id,omitempty"` // picture of what was sliced
+	// Pieces are the pieces on the plate of a serial print and Good how many
+	// of them came out good (0, 0 for an ordinary print).
+	Pieces int `json:"pieces,omitempty"`
+	Good   int `json:"good,omitempty"`
 }
 
 // PlatePrints lists the finished prints of a task plate, newest first.
@@ -516,7 +547,7 @@ func (s *Store) PlatePrints(ctx context.Context, taskID int64, plate int) ([]Pla
 	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.printer_id, COALESCE(p.label, ''), COALESCE(p.name, ''), j.model, j.name,
 		j.started_at, j.ended_at, j.rejected_at, j.reject_reason, j.reject_reprint,
 		COALESCE((SELECT MAX(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0),
-		COALESCE((SELECT MAX(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'sliced'), 0)
+		COALESCE((SELECT MAX(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'sliced'), 0), j.pieces, j.good
 		FROM print_jobs j LEFT JOIN printers p ON p.id = j.printer_id
 		WHERE j.task_id = ? AND j.task_plate = ? AND j.result = 'finished' ORDER BY j.ended_at DESC, j.id DESC`, taskID, plate)
 	if err != nil {
@@ -528,7 +559,7 @@ func (s *Store) PlatePrints(ctx context.Context, taskID int64, plate int) ([]Pla
 		var p PlatePrint
 		var a, b, rej string
 		if err := rows.Scan(&p.JobID, &p.PrinterID, &p.Label, &p.PrinterName, &p.Model, &p.Name, &a, &b, &rej, &p.RejectReason,
-			&p.Reprint, &p.PhotoID, &p.SlicedID); err != nil {
+			&p.Reprint, &p.PhotoID, &p.SlicedID, &p.Pieces, &p.Good); err != nil {
 			return nil, err
 		}
 		p.StartedAt, p.EndedAt, p.RejectedAt = parseTS(a), parseTS(b), parseTS(rej)
@@ -562,10 +593,10 @@ func (s *Store) settleTask(ctx context.Context, id int64) error {
 	return err
 }
 
-// TaskPrinting counts the prints of each task plate that are running now:
-// task id -> plate -> prints.
+// TaskPrinting counts the prints of each task plate that are running now
+// (serial tasks: the pieces on them): task id -> plate -> prints.
 func (s *Store) TaskPrinting(ctx context.Context) (map[int64]map[int]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT task_id, task_plate, COUNT(*) FROM print_jobs
+	rows, err := s.db.QueryContext(ctx, `SELECT task_id, task_plate, SUM(MAX(1, pieces)) FROM print_jobs
 		WHERE task_id > 0 AND ended_at = '' GROUP BY task_id, task_plate`)
 	if err != nil {
 		return nil, err

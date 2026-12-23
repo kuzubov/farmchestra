@@ -122,7 +122,7 @@ func (t *Tracker) closeEstimated(ctx context.Context, j *store.Job, at time.Time
 	}
 	t.recordUsage(ctx, j.ID, "finished", st)
 	if task, plate, err := t.store.JobTask(ctx, j.ID); err == nil && task > 0 {
-		if err := t.store.TaskPlatePrinted(ctx, task, plate); err != nil {
+		if err := t.store.CountTaskJob(ctx, j.ID); err != nil {
 			t.log.Error("task plate printed", "task", task, "plate", plate, "err", err)
 		}
 	}

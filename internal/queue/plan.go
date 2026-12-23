@@ -49,6 +49,7 @@ type PlanPlate struct {
 	Plate   int       `json:"plate"`
 	StartAt time.Time `json:"start_at"`
 	EndAt   time.Time `json:"end_at"`
+	Pieces  int       `json:"pieces,omitempty"` // pieces the print gives (serial tasks)
 }
 
 // planPrinter is a printer as the plan sees it.
@@ -57,6 +58,7 @@ type planPrinter struct {
 	free      float64 // seconds from now
 	factor    float64
 	times     map[int]float64 // plate -> slicer seconds on its model
+	per       map[int]int     // plate -> pieces one print gives (serial tasks)
 }
 
 // plateSeconds is the slicer's time of every plate on a model (0 = unknown).
@@ -95,6 +97,12 @@ func planInput(s *taskState, cands []Candidate, printers []printer.Status, paces
 			pace.Factor = 1
 		}
 		p := planPrinter{id: st.ID, label: st.Label, factor: pace.Factor, times: plateSeconds(mf)}
+		if s.view.Pieces > 0 {
+			p.per = map[int]int{}
+			for _, pl := range mf.plates {
+				p.per[pl.Index] = piecesOf(mf, taskPlate(s.view.Task, pl.Index))
+			}
+		}
 		switch {
 		case pending[st.ID] > 0:
 			p.free = sendS + p.times[pending[st.ID]]*p.factor
@@ -424,7 +432,13 @@ func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[stri
 	if s.view.Night {
 		night = nw.In
 	}
-	plan := makePlan(ps, s.left, now, night)
+	var plan *Plan
+	if s.view.Pieces > 0 {
+		plan = serialPlan(ps, s.left, now)
+		s.extra(plan)
+	} else {
+		plan = makePlan(ps, s.left, now, night)
+	}
 	if plan == nil {
 		return
 	}

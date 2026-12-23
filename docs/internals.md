@@ -144,6 +144,12 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   to print and for the whole task, with the print time; under "one spool" the colours add up to one
   spool of the material, under "same colours" the fixed colours count. Plates not sliced yet are
   counted apart.
+  Serial tasks (`tasks.pieces` > 0): the counts of their plates are good pieces. A print carries the
+  pieces on its plate (`print_jobs.pieces`: `task_plates.per_plate` of the slicer project's model, else
+  the objects on the plate) and the good ones (`print_jobs.good`: all when it finishes, corrected at
+  "Bed is clear" or later), and every change of `good` moves the plate's done count by the difference.
+  Their plan (internal/queue/serial.go) finds the earliest time by which the printers together give
+  enough pieces, then drops the prints not needed.
   Plan: for every active task the queue proposes which of its plates left each printer should print
   so that the whole task ends earliest (printers differ in speed, plates in length). Time of a plate
   on a printer = the slicer's estimate for its model x the printer's pace (median real time / estimate

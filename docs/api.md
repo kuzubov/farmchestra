@@ -54,7 +54,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `DELETE /api/projects/{id}/files/{fid}` | delete one file |
 | `POST /api/projects/{id}/open` | `{"file_id"}`: open the folder, or a 3MF/model file with its program, on the server computer |
 | `POST /api/projects/{id}/files/{fid}/slice` | slice a slicer project again for the estimate |
-| `POST /api/printers/{id}/bed-clear` | `{"reason"}`: the print was taken off the bed (a stopped print needs the reason) |
+| `POST /api/printers/{id}/bed-clear` | `{"reason", "rejected", "good"}`: the print was taken off the bed (a stopped print needs the reason; `rejected`: it finished but came out bad; `good`: how many pieces of a serial print are good, left out = all of a finished one, none of a stopped one) |
 | `GET /api/plates` | build plate types (id, name, slicer name, Bambu key, marker codes) |
 | `PUT /api/printers/{id}/plate` | `{"plate"}`: the plate type on the printer, set by hand (`""` = unknown); or `{"unit", "side"}`: which of the farm's plates and its side (`unit` -1 = the type stays, which plate not known) |
 | `GET /api/plate-units` | the farm's plates with what each printed (`use`: total and per side), where each is now, and `life`: averages of thrown away plates per type |
@@ -78,6 +78,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/service/items/{id}/done` | tick one thing of an open service done; `DELETE` unticks it |
 | `POST /api/printers/{id}/plate/check` | the printer reads its plate marker (Bambu H2; homes first when needed), camera as backup |
 | `PUT /api/jobs/{id}/stop-reason` | `{"reason"}`: why the print was stopped |
+| `PUT /api/jobs/{id}/good` | `{"good"}`: how many pieces of an ended serial print are good (0 to the pieces on its plate); the task is corrected by the difference |
 | `POST /api/jobs/{id}/bad` | `{"reason", "reprint"}`: a finished print found bad afterwards (also long after); `reprint` takes a queue print back from its task plate, so the plate is printed again. `DELETE` takes the mark back (a mistake) |
 | `GET /api/groups` | printer groups: `all`, `model:<model>` (automatic), then user groups `grp-...` |
 | `POST /api/groups` | `{"name", "printer_ids"}`: create a user group |
@@ -95,8 +96,9 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `GET /api/printers/{id}/camera/snapshot` | one JPEG from the printer's camera |
 | `GET /api/printers/{id}/camera/live` | live camera view as MJPEG (`multipart/x-mixed-replace`) until the client closes it |
 | `GET /api/queue` | tasks in queue order (plates: needed, done, printing, left) with the printers each may go to, free ones checked per plate |
-| `POST /api/queue/tasks` | `{"project_id", "variant", "sets", "colors": "file"\|"manual"\|"same"\|"one", "name", "notes", "night"}`: new task (`night` true: the long plates are proposed to start in the night window, the short ones in the day; a task carries `color_set`: the colours fixed under "same" or "one", by filament number) |
-| `PUT /api/queue/tasks/{id}` | `{"name", "notes", "colors", "status": "active"\|"paused", "reset_colors", "night"}` (reset_colors: forget the colours fixed under "same"; night left out keeps it) |
+| `POST /api/queue/tasks` | `{"project_id", "variant", "sets", "colors": "file"\|"manual"\|"same"\|"one", "name", "notes", "night"}`: new task (`night` true: the long plates are proposed to start in the night window, the short ones in the day; a task carries `color_set`: the colours fixed under "same" or "one", by filament number). A serial task: `"pieces"` (good pieces asked for) instead of `sets`, and `"per_plate": {"<plate>": {"<printer model of the slicer project>": n}}`, the pieces one print gives (left out = the objects on the plate); `copies`, `done`, `printing`, `left` of its plates count pieces |
+| `GET /api/queue/per-plate?project=&variant=` | the `per_plate` of the newest serial task of the variant |
+| `PUT /api/queue/tasks/{id}` | `{"name", "notes", "colors", "status": "active"\|"paused", "reset_colors", "night", "per_plate"}` (reset_colors: forget the colours fixed under "same"; night left out keeps it) |
 | `GET /api/queue/night`, `PUT /api/queue/night` | `{"from": "18:00", "to": "07:00"}`: the night window (local time, may run over midnight) for tasks marked `night`; also in `GET /api/queue` as `night` |
 | `DELETE /api/queue/tasks/{id}` | remove a task (409 while its plates are printing) |
 | `PUT /api/queue/tasks/{id}/plates/{plate}` | `{"copies", "done", "reason"}`: correct the counts of a plate by hand (recorded; `manual_done` of the plate = done set by hand) |
