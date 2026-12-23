@@ -32,6 +32,9 @@ var plateGcode = regexp.MustCompile(`^Metadata/plate_(\d+)\.gcode$`)
 // Into3MF writes a copy of the Bambu .gcode.3mf src to dst with the plate
 // pictures (plate_N.png, plate_N_small.png) drawn from the plate's G-code in
 // the given colours. plate is the plate number; 0 takes the only plate.
+// Pictures of the model that a downloaded project carries (Auxiliaries/) are
+// left out and the file's cover is the plate picture, as in the files Bambu
+// Studio sends: with a cover in Auxiliaries an H2S showed no picture.
 func Into3MF(dst, src string, plate int, colors []color.RGBA) error {
 	zr, err := zip.OpenReader(src)
 	if err != nil {
@@ -80,6 +83,15 @@ func Into3MF(dst, src string, plate int, colors []color.RGBA) error {
 	}
 	zw := zip.NewWriter(out)
 	for _, f := range zr.File {
+		if strings.HasPrefix(f.Name, "Auxiliaries/") {
+			continue
+		}
+		if f.Name == "_rels/.rels" {
+			if err = copyRels(zw, f, fmt.Sprintf("/Metadata/plate_%d.png", n)); err != nil {
+				break
+			}
+			continue
+		}
 		data, ok := replace[f.Name]
 		if !ok {
 			if err = zw.Copy(f); err != nil {
@@ -108,6 +120,31 @@ func Into3MF(dst, src string, plate int, colors []color.RGBA) error {
 	if err != nil {
 		os.Remove(dst)
 	}
+	return err
+}
+
+var auxTarget = regexp.MustCompile(`Target="/?Auxiliaries/[^"]*"`)
+
+// copyRels copies the package relations with those to a picture in
+// Auxiliaries pointed at cover.
+func copyRels(zw *zip.Writer, f *zip.File, cover string) error {
+	rc, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		return err
+	}
+	if !auxTarget.Match(data) {
+		return zw.Copy(f)
+	}
+	w, err := zw.CreateHeader(&zip.FileHeader{Name: f.Name, Method: zip.Deflate, Modified: f.Modified})
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(auxTarget.ReplaceAll(data, []byte(`Target="`+cover+`"`)))
 	return err
 }
 

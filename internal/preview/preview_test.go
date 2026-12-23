@@ -134,7 +134,9 @@ func TestInto3MF(t *testing.T) {
 	var b bytes.Buffer
 	zw := zip.NewWriter(&b)
 	for name, data := range map[string]string{"Metadata/plate_2.gcode": cubeGcode(true), "Metadata/plate_2.png": "old",
-		"Metadata/plate_2_small.png": "old", "Metadata/pick_2.png": "pick", "3D/3dmodel.model": "<model/>"} {
+		"Metadata/plate_2_small.png": "old", "Metadata/pick_2.png": "pick", "3D/3dmodel.model": "<model/>",
+		"Auxiliaries/.thumbnails/thumbnail_3mf.png": "photo", "Auxiliaries/Model Pictures/a.webp": "photo",
+		"_rels/.rels": `<R Target="/3D/3dmodel.model"/><R Target="/Auxiliaries/.thumbnails/thumbnail_3mf.png" Id="rel-2"/>`} {
 		w, _ := zw.Create(name)
 		w.Write([]byte(data))
 	}
@@ -159,7 +161,11 @@ func TestInto3MF(t *testing.T) {
 			t.Fatalf("picture written with method %d flags %x", f.Method, f.Flags)
 		}
 	}
-	if len(got) != 5 || string(got["Metadata/pick_2.png"]) != "pick" || string(got["Metadata/plate_2.gcode"]) != cubeGcode(true) {
+	if r := string(got["_rels/.rels"]); r != `<R Target="/3D/3dmodel.model"/><R Target="/Metadata/plate_2.png" Id="rel-2"/>` {
+		t.Fatalf("cover: %s", r)
+	}
+	// All but the two photos of the model.
+	if len(got) != 6 || string(got["Metadata/pick_2.png"]) != "pick" || string(got["Metadata/plate_2.gcode"]) != cubeGcode(true) {
 		t.Fatalf("other entries changed: %d", len(got))
 	}
 	for _, n := range []string{"Metadata/plate_2.png", "Metadata/plate_2_small.png"} {
