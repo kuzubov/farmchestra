@@ -64,6 +64,7 @@ type Sender struct {
 	plates   PlateChecker                                          // may be nil
 	settings func(ctx context.Context, key string) (string, error) // may be nil
 	held     func(ctx context.Context, printerID string) bool      // may be nil
+	chips    func(ctx context.Context, printerID string)           // may be nil
 
 	mu       sync.Mutex
 	busy     map[string]bool      // printers receiving a file now (or holding a prepared print)
@@ -79,6 +80,17 @@ func NewSender(log *slog.Logger, h *hub.Hub, fl *fleet.Fleet, pm *projects.Manag
 
 // UsePlates lets the sender check the build plate before a print.
 func (s *Sender) UsePlates(p PlateChecker) { s.plates = p }
+
+// UseChips lets the sender wait for the spool chip a printer is reading
+// before a print is prepared.
+func (s *Sender) UseChips(settle func(ctx context.Context, printerID string)) { s.chips = settle }
+
+// Sending reports whether a print is being prepared for or sent to a printer.
+func (s *Sender) Sending(printerID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.busy[printerID]
+}
 
 // UseHold lets the sender ask whether a printer is held for service (may be
 // nil: never held).
@@ -546,6 +558,10 @@ func (s *Sender) Prepare(ctx context.Context, p *store.Project, f store.ProjectF
 			s.free(printerID)
 		}
 	}()
+
+	if s.chips != nil {
+		s.chips(ctx, printerID) // the AMS turns a spool: up to half a minute
+	}
 
 	// The plate on the printer decides the plate the file is sliced for.
 	if err := s.checkPlate(ctx, printerID); err != nil {

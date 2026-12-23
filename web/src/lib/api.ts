@@ -1,4 +1,4 @@
-import type { Action, Candidate, CodeAttempt, FarmEvent, FileEntry, HMSRule, Job, Level, Media, Nozzle, OperatorOverview, PlateState, PlateType, PlateTypeLife, PlateUnit, PlateUnitView, SpoolAnswer, SpoolAsk, Status, StorageUsage, SystemFilament } from './types';
+import type { Action, Candidate, CodeAttempt, FarmEvent, FileEntry, HMSRule, Job, Level, Media, Nozzle, OperatorOverview, PlateState, PlateType, PlateTypeLife, PlateUnit, PlateUnitView, SpoolAnswer, SpoolAsk, Status, StorageUsage, SystemFilament, Tray } from './types';
 
 export interface CommandResult {
   ok: boolean;
@@ -1903,6 +1903,20 @@ export function setSlot(
   s: { unit: number; slot: number; profile_id: string; color: string; type?: string; label?: string },
 ): Promise<{ ok: boolean; confirmed?: boolean; pending?: boolean; message?: string }> {
   return call('POST', `/api/printers/${encodeURIComponent(printerID)}/slots`, s);
+}
+
+/** Has the AMS read the chip of the spool in a slot; answers after up to half a minute what the slot holds. */
+export function readChip(printerID: string, unit: number, slot: number): Promise<{ tray: Tray }> {
+  return call('POST', `/api/printers/${encodeURIComponent(printerID)}/slots/read`, { unit, slot });
+}
+
+/** Whether the farm asks for the chips by itself (after power-on, after a print with a new spool). */
+export function getChipAuto(): Promise<{ on: boolean }> {
+  return call('GET', '/api/chips/auto');
+}
+
+export function setChipAuto(on: boolean): Promise<{ ok: boolean }> {
+  return call('PUT', '/api/chips/auto', { on });
 }
 
 /** Forgets a slot setting kept for after the print. */

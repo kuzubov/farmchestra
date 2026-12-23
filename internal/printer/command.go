@@ -76,3 +76,12 @@ type SlotSetting struct {
 type SlotSetter interface {
 	SetSlot(ctx context.Context, s SlotSetting) error
 }
+
+// ChipReader is implemented by drivers that can have an AMS read the chip
+// (RFID tag) of the spool in a slot. The answer comes in the printer's reports.
+type ChipReader interface {
+	ReadChip(ctx context.Context, unit, slot int) error
+	// ReadsAtStart tells whether the unit reads its spools by itself when the
+	// printer is switched on.
+	ReadsAtStart(unit int) bool
+}

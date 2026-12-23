@@ -114,6 +114,8 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/manage/purchases`, `PUT /api/manage/purchases/{id}`, `DELETE ...` | add, replace, remove an order (on replace, items sent with their `id` keep it, so plates and nozzles stay linked; a line taken out is unlinked) |
 | `GET /api/manage/stock` | filament left by material and colour (last shelf count or first purchase, plus purchases, minus prints since), filament printed that is in no line, the counts made |
 | `DELETE /api/printers/{id}/slots/pending?unit=&slot=` | forget a slot setting kept for after the print |
+| `POST /api/printers/{id}/slots/read` | `{"unit", "slot"}`: have a Bambu AMS read the chip of the spool; answers after up to half a minute with the slot as it is then (`tray`, `rfid` = a chip was found); 409 = busy, empty, or filament loaded in the head |
+| `GET`, `PUT /api/chips/auto` | `{"on"}`: whether the farm asks for the chips by itself after power-on and after a print with a new spool |
 | `POST /api/manage/stock/cover` | `{"needs": [{"key", "material", "color", "g"}]}`: the stock lines the needs go to (matched as prints are counted) with the grams they take; `color` "" = any colour |
 | `POST /api/manage/stock/counts` | `{"material", "color", "color_name", "grams", "note"}`: filament of this material and colour on the shelf now; `DELETE /api/manage/stock/counts/{id}` |
 | `GET /api/manage/report?month=YYYY-MM` | a month: tasks done, prints by outcome, print hours, utilization (hours printed of the month so far), filament, money spent; per printer; the last 12 months |

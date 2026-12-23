@@ -121,6 +121,7 @@ func (s *Service) PendingSlots() []PendingSlot {
 // applyPending tells an idle printer the slot settings kept for it. A slot
 // emptied or holding a tagged spool meanwhile is skipped.
 func (s *Service) applyPending(ctx context.Context, st printer.Status, list []*PendingSlot) {
+	st = s.afterChips(ctx, st)
 	for _, p := range list {
 		tr, ok := tray(st, slotRef{p.Unit, p.Slot, 0})
 		if !ok || tr.Empty || tr.RFID {

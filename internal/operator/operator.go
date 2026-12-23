@@ -72,6 +72,25 @@ type Service struct {
 	// codes: Creality material codes by material, learned from the slots.
 	codes   map[string]string
 	setSlot func(context.Context, string, printer.SlotSetting) error // test hook
+	// chips waits until the chips of a printer are read (may be nil): what the
+	// tag says goes before what a person said.
+	chips func(ctx context.Context, printerID string)
+}
+
+// UseChips lets the service wait for the spool chips of a printer before it
+// tells the printer what its slots hold.
+func (s *Service) UseChips(wait func(ctx context.Context, printerID string)) { s.chips = wait }
+
+// afterChips waits for the chips and returns the printer as it is then.
+func (s *Service) afterChips(ctx context.Context, st printer.Status) printer.Status {
+	if s.chips == nil {
+		return st
+	}
+	s.chips(ctx, st.ID)
+	if now, ok := s.hub.Get(st.ID); ok {
+		return now
+	}
+	return st
 }
 
 // New creates the service. filaments may be nil.
@@ -246,6 +265,7 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 	}
 	for _, a := range name {
 		go func() {
+			s.afterChips(ctx, st)
 			if !s.nameOnPrinter(ctx, a, true) {
 				s.mu.Lock()
 				s.toName[a.ID] = a

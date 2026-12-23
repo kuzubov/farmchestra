@@ -17,6 +17,9 @@ import (
 
 const ackTimeout = 8 * time.Second
 
+// amsLite is the unit id of the AMS Lite of an A2L.
+const amsLite = 16
+
 type ack struct {
 	result, reason string
 }
@@ -184,3 +187,25 @@ func (d *Driver) SetSlot(ctx context.Context, s printer.SlotSetting) error {
 	}}
 	return d.sendAndWait(ctx, serial, cali)
 }
+
+// ReadChip implements printer.ChipReader: the command Bambu Studio sends for
+// "refresh" of a slot. An AMS 2 Pro answers at once, turns the spool, has the
+// tag after about 20 s and the rest of the spool some 15 s later.
+func (d *Driver) ReadChip(ctx context.Context, unit, slot int) error {
+	d.mu.Lock()
+	c, online, serial := d.client, d.online, d.serial
+	d.mu.Unlock()
+	if c == nil || !online || serial == "" {
+		return printer.ErrOffline
+	}
+	if unit < 0 {
+		return printer.ErrUnsupported
+	}
+	return d.sendAndWait(ctx, serial, map[string]any{"print": map[string]any{
+		"command": "ams_get_rfid", "ams_id": unit, "slot_id": slot, "mode": 0,
+	}})
+}
+
+// ReadsAtStart: the AMS Lite of an A2L (unit 16) knows a spool swapped while
+// the printer was off; an AMS 2 Pro does not.
+func (d *Driver) ReadsAtStart(unit int) bool { return unit == amsLite }

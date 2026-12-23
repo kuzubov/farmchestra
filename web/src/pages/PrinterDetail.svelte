@@ -1,6 +1,6 @@
 <script lang="ts">
   import { live } from '../lib/live.svelte';
-  import { printerEvents, setSlot, updatePrinter } from '../lib/api';
+  import { printerEvents, readChip, setSlot, updatePrinter } from '../lib/api';
   import { displayName, eta, eventLevel, fmtMinutes, isActive, jobTitle, temp } from '../lib/format';
   import { toast } from '../lib/toasts.svelte';
   import type { FarmEvent, Tray } from '../lib/types';
@@ -73,6 +73,27 @@
       slotSel = null;
     } catch (err) {
       toast('error', (err as Error).message, 9000);
+    }
+  }
+
+  // Having the AMS read the chip of a spool (up to half a minute).
+  let chipBusy = $state(false);
+  async function doReadChip() {
+    if (!p || !slotTray || chipBusy) return;
+    const where = slotName(p, slotTray);
+    chipBusy = true;
+    try {
+      const { tray: t } = await readChip(p.id, slotTray.unit, slotTray.slot);
+      if (t.rfid) {
+        toast('ok', `${where}: ${t.brand || t.type} #${t.color}, read from the chip`);
+        slotSel = null;
+      } else {
+        toast('ok', `${where}: no chip found on this spool`, 6000);
+      }
+    } catch (err) {
+      toast('error', (err as Error).message, 9000);
+    } finally {
+      chipBusy = false;
     }
   }
 
@@ -269,6 +290,14 @@
             {slotTray.unverified ? '(not confirmed)' : ''}
           </div>
         {/if}
+        {#if p.brand === 'bambu' && slotTray.unit >= 0 && !slotTray.empty && !isActive(p)}
+          <div class="chip">
+            <button onclick={doReadChip} disabled={chipBusy || slotTray.reading}>
+              {chipBusy || slotTray.reading ? 'Reading the chip...' : 'Read chip'}
+            </button>
+            <span class="dim">For a spool with a Bambu chip: the AMS turns it for about half a minute.</span>
+          </div>
+        {/if}
         {#if slotTray.unit < 0}
           <span class="note">The external spool is set on the printer screen; the farm can set AMS / CFS slots only.</span>
           <button onclick={() => (slotSel = null)}>Close</button>
@@ -296,6 +325,14 @@
   }
   .back:hover {
     color: var(--text);
+  }
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .chip button {
+    flex: none;
   }
   .head {
     display: flex;

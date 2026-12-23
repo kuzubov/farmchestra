@@ -212,3 +212,31 @@ func (d *Driver) SetSlot(_ context.Context, s printer.SlotSetting) error {
 	d.publish()
 	return nil
 }
+
+// ReadChip implements printer.ChipReader: the slot is "reading" for a few
+// seconds and holds the same spool after it.
+func (d *Driver) ReadChip(_ context.Context, unit, slot int) error {
+	if !d.setReading(unit, slot, true) {
+		return &printer.RejectedError{Reason: "no such slot"}
+	}
+	time.AfterFunc(4*time.Second, func() { d.setReading(unit, slot, false) })
+	return nil
+}
+
+// ReadsAtStart implements printer.ChipReader.
+func (d *Driver) ReadsAtStart(int) bool { return false }
+
+func (d *Driver) setReading(unit, slot int, on bool) bool {
+	d.mu.Lock()
+	found := false
+	for i := range d.st.Trays {
+		if t := &d.st.Trays[i]; t.Unit == unit && t.Slot == slot {
+			t.Reading, found = on, true
+		}
+	}
+	d.mu.Unlock()
+	if found {
+		d.publish()
+	}
+	return found
+}

@@ -60,6 +60,16 @@ type Manager struct {
 	// AutoDelay is how long a printer that has just come online is left to
 	// settle before its plate is checked; 0 turns the check off.
 	AutoDelay time.Duration
+	// BeforeAuto, when set, waits for other work a printer does after it was
+	// switched on (the AMS reading chips) before its plate is checked.
+	BeforeAuto func(ctx context.Context, id string)
+}
+
+// Reading reports whether the plate of a printer is being checked now.
+func (m *Manager) Reading(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.reading[id] != nil
 }
 
 // readCall is a plate check in progress; other callers wait for its result.
@@ -189,6 +199,9 @@ func (m *Manager) autoRead(ctx context.Context, id string) {
 	case <-ctx.Done():
 		return
 	case <-time.After(m.AutoDelay):
+	}
+	if m.BeforeAuto != nil {
+		m.BeforeAuto(ctx, id)
 	}
 	st, ok := m.hub.Get(id)
 	switch {

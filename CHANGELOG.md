@@ -14,6 +14,11 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   a full plate): when all would be ready, how many plates to start, the longest print. For projects with one plate,
   printed layer by layer; the last plate takes only as many as are still missing; on the H2D only the part of the bed both nozzles reach is used.
 - Series: a spare in percent for products expected to come out bad; that many more are printed at once.
+- Printing a project downloaded with photos of the model inside: the photos are no longer sent to the Bambu printer, and the plate
+  picture is the file's cover again (an H2S showed its placeholder instead of the picture).
+- Spools with a Bambu chip: "Read chip" in a slot (printer page) has the AMS read the chip. The farm also asks for it by itself
+  after a printer was switched on and after a print during which a spool was put in, as the AMS does not notice a swapped spool
+  then (Settings > Slicers and presets turns that off).
 
 ## [1.1.0] - 2026-12-23
 

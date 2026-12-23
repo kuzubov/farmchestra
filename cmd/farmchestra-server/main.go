@@ -23,6 +23,7 @@ import (
 
 	"github.com/kuzubov/farmchestra/internal/backup"
 	"github.com/kuzubov/farmchestra/internal/camera"
+	"github.com/kuzubov/farmchestra/internal/chips"
 	"github.com/kuzubov/farmchestra/internal/config"
 	"github.com/kuzubov/farmchestra/internal/datadir"
 	"github.com/kuzubov/farmchestra/internal/discovery"
@@ -457,6 +458,17 @@ func run(cfgPath string, log *slog.Logger, out *logWriter) (string, power.Action
 	}
 	go plateMgr.Run(ctx)
 	sender.UsePlates(plateMgr)
+	// Chips of the spools: read after a printer was switched on and after a
+	// print during which a spool was put in.
+	chipMgr := chips.New(log, h, st, fl)
+	chipMgr.Busy = func(id string) bool { return sender.Sending(id) || plateMgr.Reading(id) }
+	chipMgr.Load(ctx)
+	wait := func(ctx context.Context, id string) { chipMgr.Wait(ctx, id, 5*time.Minute) }
+	plateMgr.BeforeAuto = wait
+	ops.UseChips(wait)
+	sender.UseChips(chipMgr.Settle)
+	go chipMgr.Run(ctx)
+	api.UseChips(chipMgr)
 	sender.UseSettings(st.Setting)
 	go sender.Run(ctx)
 	api.UsePlates(plateMgr)
