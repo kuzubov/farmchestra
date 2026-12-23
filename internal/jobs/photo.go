@@ -41,13 +41,23 @@ func (t *Tracker) endPhoto(ctx context.Context, j store.Job, label string, ended
 // lastLayerPhoto: the photo of a print that ends well is taken when its last
 // layer starts, not after the end: a person called by the finish chime may
 // already be taking the print off the plate by then. The head may be in the
-// picture; the print is all there.
+// picture; the print is all there. For the first seconds of a print the
+// printer may still report the last layer of the print before, so the photo
+// waits until an earlier layer of this print was seen.
 func (t *Tracker) lastLayerPhoto(ctx context.Context, st printer.Status) {
-	if st.State != printer.StatePrinting || st.TotalLayers < 2 || st.Layer < st.TotalLayers {
+	if st.State != printer.StatePrinting || st.TotalLayers < 2 {
 		return
 	}
 	t.mu.Lock()
-	if t.snap == nil || t.opts.MediaDir == "" || t.lastShot[st.ID] {
+	if st.Layer < st.TotalLayers {
+		if t.earlier == nil {
+			t.earlier = map[string]bool{}
+		}
+		t.earlier[st.ID] = true
+		t.mu.Unlock()
+		return
+	}
+	if t.snap == nil || t.opts.MediaDir == "" || t.lastShot[st.ID] || !t.earlier[st.ID] {
 		t.mu.Unlock()
 		return
 	}

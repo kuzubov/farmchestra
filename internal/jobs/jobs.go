@@ -56,6 +56,8 @@ type Tracker struct {
 	plateRefused map[string]bool
 	// lastShot: printers whose current print was photographed on its last layer.
 	lastShot map[string]bool
+	// earlier: printers whose current print was seen on a layer before its last one.
+	earlier map[string]bool
 	// runStart is when Run began; offChecked: open jobs already checked for an
 	// end while the server was off (Run goroutine only).
 	runStart   time.Time
@@ -316,6 +318,7 @@ func (t *Tracker) started(ctx context.Context, id string, unseen bool) {
 	var link store.JobLink
 	t.mu.Lock()
 	delete(t.sending, id)
+	delete(t.earlier, id)
 	delete(t.lastShot, id)
 	t.mu.Unlock()
 	if e, ok := t.takeExpected(id); ok {
@@ -406,6 +409,7 @@ func (t *Tracker) endedAt(ctx context.Context, id, result string, at time.Time) 
 	}
 	t.log.Info("job ended", "printer", id, "job", j.ID, "result", result)
 	t.mu.Lock()
+	delete(t.earlier, id)
 	shot := t.lastShot[id]
 	delete(t.lastShot, id)
 	t.mu.Unlock()

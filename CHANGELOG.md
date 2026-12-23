@@ -4,10 +4,16 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
-- Serial printing: a queue task can ask for good pieces instead of sets ("10 pieces, 4 on a plate"). The queue plans
-  as many prints as needed over the printers (each may take a different number of pieces) and tells how many come out
-  extra. Whoever clears the bed says how many pieces are good (all by default); missing ones are printed again. A bad
-  piece found later is taken off its print with "bad one?".
+## [1.1.0] - 2026-12-23
+
+- Serial printing: a queue task can ask for finished products instead of sets ("10 products, 4 from one plate"). The queue plans
+  as many prints as needed over the printers (each may take a different number) and tells how many come out
+  extra. Whoever clears the bed says how many products are good (all by default); missing ones are printed again. A bad
+  one found later is taken off its print with "bad one?".
+- Camera: closing the live view now ends its stream. Before, Firefox went on loading it unseen until the page took
+  gigabytes of memory and stopped answering.
+- The photo on the last layer is no longer taken at the start of a print when the printer still reports the last layer
+  of the print before (the same plate printed again).
 - Queue: a print that ended within moments of its start could stay listed as "sending" for five minutes next to its
   finished plate, and the Queue page then showed no tasks.
 - Wall monitor: the lines at the top (stopped prints, finished plates) show the printer's number and name at once.
@@ -98,4 +104,5 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.1.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.1.0
 [1.0.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.0.0

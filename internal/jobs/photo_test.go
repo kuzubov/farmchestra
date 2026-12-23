@@ -95,7 +95,13 @@ func TestLastLayerPhoto(t *testing.T) {
 	if err := st.StartJob(ctx, j); err != nil {
 		t.Fatal(err)
 	}
-	s := printer.Status{ID: "p1", Label: "2", State: printer.StatePrinting, Layer: 99, TotalLayers: 100}
+	// The first reports of a print may still carry the last layer of the print before.
+	s := printer.Status{ID: "p1", Label: "2", State: printer.StatePrinting, Layer: 100, TotalLayers: 100}
+	tr.lastLayerPhoto(ctx, s)
+	if tr.lastShot["p1"] {
+		t.Fatal("photo taken on the layer of the print before")
+	}
+	s.Layer = 99
 	tr.lastLayerPhoto(ctx, s)
 	s.Layer = 100
 	tr.lastLayerPhoto(ctx, s)

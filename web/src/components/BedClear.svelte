@@ -111,7 +111,7 @@
       {#if pieces}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <label class="good" onclick={(e) => e.stopPropagation()}>
-          Good pieces
+          Good products
           <button class="step" disabled={(good ?? 0) <= 0} aria-label="One less" onclick={(e) => (e.preventDefault(), (good = (good ?? 0) - 1))}
             >&minus;</button
           >

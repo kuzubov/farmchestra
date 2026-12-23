@@ -332,6 +332,10 @@
         for (const p of m.plates) (out[p.index] ??= {})[m.model] = last[p.index]?.[m.model] ?? (p.pieces || 1);
     perPlate = out;
   }
+  function objectsOn(model: string, plate: number): number {
+    return chosen?.models.find((m) => m.model === model)?.plates.find((p) => p.index === plate)?.pieces ?? 0;
+  }
+  const productsText = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
   const validPieces = (n: number | null | undefined) => Number.isInteger(n) && n! >= 1 && n! <= 10000;
   const draftOk = $derived(
     draft.serial
@@ -768,24 +772,29 @@
         <span class="dim small">every plate is printed this many times</span></label
       >
       <label class="radio"
-        ><input type="radio" bind:group={draft.serial} value={true} /> Pieces (serial printing)
-        <span class="dim small">prints until this many good pieces are made; whoever clears the bed says how many came out good</span></label
+        ><input type="radio" bind:group={draft.serial} value={true} /> Finished products (serial printing)
+        <span class="dim small">prints until this many good products are made; whoever clears the bed says how many came out good</span></label
       >
       {#if draft.serial}
-        <label>Good pieces needed <input type="number" min="1" max="10000" bind:value={draft.pieces} /></label>
+        <label>Finished products needed <input type="number" min="1" max="10000" bind:value={draft.pieces} /></label>
         {#each Object.entries(perPlate) as [plate, byModel] (plate)}
           {#each Object.keys(byModel) as model (model)}
             <label
-              >{Object.keys(perPlate).length > 1 ? `Pieces on plate ${plate}` : 'Pieces on one plate'}{Object.keys(byModel).length > 1
+              >{Object.keys(perPlate).length > 1 ? `Finished products from plate ${plate}` : 'Finished products from one plate'}{Object.keys(byModel).length > 1
                 ? ` (${model})`
                 : ''}
               <input type="number" min="1" max="10000" bind:value={perPlate[Number(plate)][model]} />
               <span class="dim small">{serialText(byModel[model])}</span></label
             >
+            {#if objectsOn(model, Number(plate)) > 1}
+              <span class="dim small"
+                >{objectsOn(model, Number(plate))} objects on the plate: if together they make one product, enter 1</span
+              >
+            {/if}
           {/each}
         {/each}
         {#if Object.keys(perPlate).length > 1}
-          <span class="dim small">The project has several plates: each of them is printed until it gives this many pieces.</span>
+          <span class="dim small">The project has several plates: each of them is printed until it gives enough for this many products.</span>
         {/if}
       {:else}
         <label>Sets <input type="number" min="1" max="10000" bind:value={draft.sets} /></label>
@@ -897,8 +906,8 @@
       <span class="badge" title="Filament rule">{ruleText[t.colors] ?? t.colors}</span>
       {#if t.night}<span class="badge" title={`Long plates are proposed to start in the night window${nightText}`}>night</span>{/if}
       {#if t.status === 'paused'}<span class="badge warn">paused</span>{/if}
-      {#if t.pieces}<span class="badge" title="Serial task: prints until enough good pieces are made">serial</span>{/if}
-      <span class="dim small">{sum.done} / {sum.copies} {t.pieces ? 'good pieces' : 'plates done'}{sum.printing ? `, ${sum.printing} printing` : ''}</span>
+      {#if t.pieces}<span class="badge" title="Serial task: prints until enough good products are made">serial</span>{/if}
+      <span class="dim small">{sum.done} / {sum.copies} {t.pieces ? 'good products' : 'plates done'}{sum.printing ? `, ${sum.printing} printing` : ''}</span>
       <span class="spacer"></span>
       <button title="Earlier" disabled={i === 0} onclick={() => move(t, -1)}>&uarr;</button>
       <button title="Later" disabled={i === open.length - 1} onclick={() => move(t, 1)}>&darr;</button>
@@ -1046,7 +1055,7 @@
     {#if unfolded}
     <table class="plates small">
       <thead>
-        <tr><th>Plate</th><th title={t.pieces ? 'Pieces one print gives' : undefined}>{t.pieces ? 'Per plate' : 'Pieces'}</th><th>Time</th><th>Filament</th><th>{t.pieces ? 'Pieces needed' : 'Needed'}</th><th>{t.pieces ? 'Good' : 'Done'}</th><th>Left</th><th>Description</th><th>Printing</th></tr>
+        <tr><th>Plate</th><th title={t.pieces ? 'Finished products one print gives' : undefined}>{t.pieces ? 'Products per plate' : 'Pieces'}</th><th>Time</th><th>Filament</th><th>{t.pieces ? 'Products needed' : 'Needed'}</th><th>{t.pieces ? 'Good' : 'Done'}</th><th>Left</th><th>Description</th><th>Printing</th></tr>
       </thead>
       <tbody>
         {#each t.plates as p (p.plate)}
@@ -1055,7 +1064,7 @@
             {#if t.pieces}
               <td>
                 {#each perModels(t, p) as m (m.model)}
-                  <label class="per" title="Pieces one print gives; prints already sent keep their number"
+                  <label class="per" title={`Finished products one print gives (${p.pieces || '?'} objects on the plate); prints already sent keep their number`}
                     ><input type="number" min="1" max="10000" value={m.n} onchange={(e) => perChange(t, p, m.model, e)} />
                     {#if perModels(t, p).length > 1}<span class="dim small">{m.model}</span>{/if}</label
                   >
@@ -1119,7 +1128,7 @@
                   {#each pp.plates as x, i (i)}<span title={`${endText(x.start_at)} - ${endText(x.end_at)}`}
                       >{i ? (t.pieces ? ' + ' : ' > ') : ''}{t.pieces ? (t.plates.length > 1 ? `plate ${x.plate}: ${x.pieces}` : x.pieces) : x.plate}</span
                     >{/each}
-                  {#if t.pieces}pcs{/if}
+                  {#if t.pieces}{pp.plates.length === 1 && pp.plates[0].pieces === 1 ? 'product' : 'products'}{/if}
                   <span class="dim">- done {endText(pp.plates[pp.plates.length - 1].end_at)}</span>
                 {:else}
                   <span class="dim">nothing of this task</span>
@@ -1169,7 +1178,7 @@
                 {:else}
                   <span class="small">{pc ? plateText(t, pc.plate) : ''}</span>
                 {/if}
-                {#if pc?.pieces}<span class="small">{pc.pieces} pcs</span>{/if}
+                {#if pc?.pieces}<span class="small">{productsText(pc.pieces)}</span>{/if}
                 {#if pc?.check.time_s}<span class="dim small">{time(pc.check.time_s)}</span>{/if}
                 {#if pc?.end_at}<span
                     class="small ends"
@@ -1325,15 +1334,15 @@
           {/if}
           <b>{t.name}</b>
           <a class="small" href={projectHref(t.project_id)}>{t.project_code}{t.variant ? ' / ' + t.variant : ''}</a>
-          <span class="good small">done {sum.done} / {sum.copies} {t.pieces ? 'pieces' : 'plates'}</span>
+          <span class="good small">done {sum.done} / {sum.copies} {t.pieces ? 'products' : 'plates'}</span>
           <span class="dim small">{t.done_at ? new Date(t.done_at).toLocaleString() : ''}</span>
           <span class="spacer"></span>
           <button title="A copy turned out bad after it left the bed" onclick={() => (badFor = { t })}>Found a bad one</button>
           <button
-            title={t.pieces ? 'Print until one more piece is made' : 'Print one more set'}
+            title={t.pieces ? 'Print until one more product is made' : 'Print one more set'}
             onclick={() => act(() => Promise.all(t.plates.map((p) => setTaskPlate(t.id, p.plate, p.copies + 1, p.done))))}
             
-            >{t.pieces ? 'One more piece' : 'One more set'}</button
+            >{t.pieces ? 'One more product' : 'One more set'}</button
           >
           <button class="danger" onclick={() => act(() => deleteTask(t.id), 'Task removed')}>Remove</button>
         </div>

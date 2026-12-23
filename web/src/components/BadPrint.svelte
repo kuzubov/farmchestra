@@ -80,7 +80,7 @@
       } else {
         await markJobBad(pick, why, reprint);
       }
-      toast('ok', serial ? 'Counted; the missing pieces will be printed' : reprint || pick === 'unknown' ? 'Marked bad; the plate will be printed again' : 'Marked bad', 5000);
+      toast('ok', serial ? 'Counted; the missing products will be printed' : reprint || pick === 'unknown' ? 'Marked bad; the plate will be printed again' : 'Marked bad', 5000);
       onclose(true);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -170,7 +170,7 @@
               <div class="pinfo">
                 <b>Don't know which printer</b>
                 <div class="dim small">
-                  {canUnknown ? 'The plate counts one good print (serial task: one piece) less; no printer is charged.' : 'No good print of this plate is counted.'}
+                  {canUnknown ? 'The plate counts one good print (serial task: one product) less; no printer is charged.' : 'No good print of this plate is counted.'}
                 </div>
               </div>
             </label>
@@ -181,7 +181,7 @@
 
     {#if serial}
       <label class="check">
-        Bad pieces of this print
+        Bad products of this print
         <input type="number" min="1" max={picked?.good ?? 0} bind:value={badPieces} />
         of {picked?.good ?? 0} counted good; the queue prints them again
       </label>

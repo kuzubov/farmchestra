@@ -44,6 +44,12 @@
     closeCamera();
   }
 
+  // Taking the picture off the page does not end its stream: the browser goes on
+  // loading a live view (and fills its memory) until the address is taken away.
+  function endStream(img: HTMLImageElement) {
+    return { destroy: () => img.removeAttribute('src') };
+  }
+
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape' && p) close();
   }
@@ -68,7 +74,7 @@
         {/if}
         <button onclick={close}>Close</button>
       </div>
-      {#if src}<img {src} alt="camera" onload={loaded} onerror={failed} />{/if}
+      {#if src}<img {src} use:endStream alt="camera" onload={loaded} onerror={failed} />{/if}
     </div>
   </div>
 {/if}
