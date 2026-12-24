@@ -34,6 +34,17 @@ type Plan struct {
 	// Unknown are plates with no time on any printer yet (not sliced): left
 	// out of the plan.
 	Unknown []int `json:"unknown,omitempty"`
+	// Note is what the plan could not keep to.
+	Note string `json:"note,omitempty"`
+}
+
+// PlanDue is how many finished products of a task are ready by its due time,
+// of how many. First is how many would be if the task were the first of the
+// queue (only when that is more).
+type PlanDue struct {
+	Ready int `json:"ready"`
+	Of    int `json:"of"`
+	First int `json:"first,omitempty"`
 }
 
 // PlanPrinter is one printer in a plan.
@@ -51,12 +62,16 @@ type PlanPlate struct {
 	StartAt time.Time `json:"start_at"`
 	EndAt   time.Time `json:"end_at"`
 	Pieces  int       `json:"pieces,omitempty"` // pieces the print gives (serial tasks)
+	// Copies is how many copies (mixed task: sets) the farm lays out for the
+	// print; only in a plan by the hours of the farm.
+	Copies int `json:"copies,omitempty"`
 }
 
 // planPrinter is a printer as the plan sees it.
 type planPrinter struct {
 	id, label string
 	free      float64 // seconds from now
+	ends      float64 // when the print on it now ends, without the plans of other tasks
 	factor    float64
 	times     map[int]float64 // plate -> slicer seconds on its model
 	per       map[int]int     // plate -> pieces one print gives (serial tasks)
@@ -122,6 +137,7 @@ func planInput(s *taskState, cands []Candidate, printers []printer.Status, paces
 				p.free = math.Max(0, pace.OpenStarted.Add(time.Duration(float64(pace.OpenEstS)*pace.Factor)*time.Second).Sub(now).Seconds())
 			}
 		}
+		p.ends = p.free
 		if t, ok := after[st.ID]; ok {
 			p.free = math.Max(p.free, t.Sub(now).Seconds())
 		}
@@ -405,25 +421,55 @@ func endIfStarted(times map[int]float64, plate int, factor float64, now time.Tim
 	return now.Add(time.Duration(sendS+t*factor) * time.Second)
 }
 
-// planTask makes the plan of a task and marks on its free printers the plate
-// planned next and when each plate would end if started now. Tasks are
-// planned in queue order: after holds when the plans of the tasks before
-// keep each printer busy, and this task's plan is added to it.
+// planTask makes the plan of a task, checks its free printers for the prints
+// planned and marks the plate planned next and when each plate would end if
+// started now. Tasks are planned in queue order: after holds when the plans of
+// the tasks before keep each printer busy, and this task's plan is added to it.
 func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[string]store.PrinterPace,
-	after map[string]time.Time, now time.Time, nw NightWindow) {
-	pending := map[string]int{}
+	after map[string]time.Time, now time.Time, nw NightWindow, hours FarmHours, running []store.RunningPrint) {
+	sentTo := map[string]int{}
+	var mine []runningPrint
 	q.mu.Lock()
 	for _, p := range q.pending {
 		if p.task == s.view.ID {
-			pending[p.printerID] = p.plate
+			sentTo[p.printerID] = p.plate
 		}
 	}
+	sent := append([]pending(nil), q.pending...)
 	q.mu.Unlock()
-	ps := planInput(s, s.view.Printers, printers, paces, pending, after, now)
+	ps := planInput(s, s.view.Printers, printers, paces, sentTo, after, now)
 	byID := map[string]planPrinter{}
 	for _, p := range ps {
 		byID[p.id] = p
 	}
+	active := s.view.Status == store.TaskActive
+	serial := s.view.Pieces > 0
+	cal := hours.calendar(serial && s.view.Quiet)
+	var due time.Time
+	if serial && s.view.DueAt.After(now) {
+		due = s.view.DueAt
+	}
+
+	var plan *Plan
+	switch {
+	case !active:
+	case serial:
+		plan = planSerial(ps, s.left, now, cal, due)
+		s.mixPlan(plan, cal, now)
+		s.extra(plan)
+		s.sizes = startSizes(ps, plan, s.left, cal, now)
+	default:
+		var night func(time.Time) bool
+		if s.view.Night {
+			night = nw.In
+		}
+		if plan = makePlan(ps, s.left, now, night); plan != nil && cal.set() {
+			plan.settle(cal, now)
+			plan.InOrderAt = time.Time{}
+		}
+	}
+	q.checkPlates(s)
+
 	for i := range s.view.Printers {
 		c := &s.view.Printers[i]
 		p, ok := byID[c.PrinterID]
@@ -438,20 +484,33 @@ func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[stri
 			c.Plates[j].EndAt = endIfStarted(times, c.Plates[j].Plate, p.factor, now)
 		}
 	}
-	if s.view.Status != store.TaskActive {
-		return
-	}
-	var night func(time.Time) bool
-	if s.view.Night {
-		night = nw.In
-	}
-	var plan *Plan
-	if s.view.Pieces > 0 {
-		plan = serialPlan(ps, s.left, now)
-		s.mixPlan(plan)
-		s.extra(plan)
-	} else {
-		plan = makePlan(ps, s.left, now, night)
+	if active && !due.IsZero() {
+		for _, r := range running {
+			if p, ok := byID[r.PrinterID]; ok && r.TaskID == s.view.ID {
+				mine = append(mine, runningPrint{r.Plate, r.Pieces, now.Add(secs(p.ends))})
+			}
+		}
+		for _, r := range sent {
+			if p, ok := byID[r.printerID]; ok && r.task == s.view.ID {
+				mine = append(mine, runningPrint{r.plate, r.pieces, now.Add(secs(p.ends))})
+			}
+		}
+		d := &PlanDue{Ready: s.readyBy(plan, mine, due), Of: math.MaxInt}
+		for _, tp := range s.view.Task.Plates {
+			d.Of = min(d.Of, tp.Copies)
+		}
+		if d.Ready < d.Of && len(after) > 0 {
+			first := append([]planPrinter(nil), ps...)
+			for k := range first {
+				first[k].free = first[k].ends
+			}
+			alone := planSerial(first, s.left, now, cal, due)
+			s.mixPlan(alone, cal, now)
+			if n := s.readyBy(alone, mine, due); n > d.Ready {
+				d.First = n
+			}
+		}
+		s.view.Due = d
 	}
 	if plan == nil {
 		return
@@ -475,4 +534,38 @@ func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[stri
 			}
 		}
 	}
+}
+
+// startSizes are the copies to put on a plate that is started now, by printer
+// and plate: what the plan gives the printer, else the most that end before
+// the quiet hours (0 = none does). A plate left out may be full.
+func startSizes(ps []planPrinter, plan *Plan, left map[int]int, cal calendar, now time.Time) map[string]map[int]int {
+	out := map[string]map[int]int{}
+	if plan == nil {
+		return out
+	}
+	for k, p := range ps {
+		sizes := map[int]int{}
+		out[p.id] = sizes
+		for plate, n := range left {
+			if n <= 0 {
+				continue
+			}
+			if opts := p.options(plate); cal.quiet != nil && len(opts) > 0 {
+				sizes[plate] = 0
+				for _, o := range opts {
+					if at, ok := cal.start(now, secs(o.dur), true); ok && !at.After(now) {
+						sizes[plate] = max(1, o.copies)
+						break
+					}
+				}
+			}
+		}
+		if k < len(plan.Printers) && len(plan.Printers[k].Plates) > 0 {
+			if pl := plan.Printers[k].Plates[0]; pl.Copies > 0 && !pl.StartAt.After(now) {
+				sizes[pl.Plate] = pl.Copies
+			}
+		}
+	}
+	return out
 }

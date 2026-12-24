@@ -46,7 +46,7 @@
   import Icon from '../components/Icon.svelte';
   import ProgressBar from '../components/ProgressBar.svelte';
   import type { Tray } from '../lib/types';
-  import { fmtMinutes, slotName } from '../lib/format';
+  import { dayTime, fmtMinutes, slotName } from '../lib/format';
   import { failTone, sentTone, soundOn, unlockSound } from '../lib/chime';
   import { live } from '../lib/live.svelte';
   import { printerHref, projectHref } from '../lib/router.svelte';
@@ -437,18 +437,13 @@
     act(() => orderTasks(ids));
   }
 
-  // plateText names a plate of a task: its number and, when the slicer project
-  // gives one, its name.
-  // endText: a clock time, with the day when it is not today ("tomorrow 01:40").
-  function endText(at?: string): string {
-    if (!at) return '';
-    const d = new Date(at);
-    const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-    const days = Math.round((day(d) - day(new Date())) / 86400000);
-    if (days === 0) return hm;
-    if (days === 1) return `tomorrow ${hm}`;
-    return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${hm}`;
+  const endText = dayTime;
+  const planShown = 8; // plates of a printer written out in the plan
+  // waits: the print does not start as soon as the printer is free (nobody
+  // is there, or the quiet hours).
+  function waits(pp: NonNullable<QueueTask['plan']>['printers'][number], i: number): boolean {
+    const from = i ? pp.plates[i - 1].end_at : pp.free_at;
+    return new Date(pp.plates[i].start_at).getTime() > new Date(from).getTime() + 60000;
   }
   const lateHour = (at?: string) => {
     if (!at) return false;
@@ -456,6 +451,8 @@
     return h >= 23 || h < 7;
   };
 
+  // plateText names a plate of a task: its number and, when the slicer project
+  // gives one, its name.
   function plateText(t: QueueTask, plate: number, name?: string): string {
     const n = name || t.plates.find((p) => p.plate === plate)?.name;
     return n ? `plate ${plate} (${n})` : `plate ${plate}`;
@@ -648,7 +645,7 @@
     starting = ck(t, c);
     phase = 'slicing';
     const slots = picksSlots(t) ? chosenSlots(t, c, pc) : {};
-    const res = await prepareQueued(c.printer_id, t.id, pc.plate, !!timelapse[ck(t, c)], slots);
+    const res = await prepareQueued(c.printer_id, t.id, pc.plate, !!timelapse[ck(t, c)], slots, t.pieces ? pc.copies : 0);
     if (!res.ok || !res.id || !res.result) {
       starting = null;
       if (soundOn()) failTone();
@@ -852,6 +849,8 @@
       <span class="badge" title="Filament rule">{ruleText[t.colors] ?? t.colors}</span>
       {#if t.night}<span class="badge" title={`Long plates are proposed to start in the night window${nightText}`}>night</span>{/if}
       {#if t.status === 'paused'}<span class="badge warn">paused</span>{/if}
+      {#if t.due_at && t.status !== 'done'}<span class="badge" class:warn={t.due && t.due.ready < t.due.of} title="When the series should be ready">by {endText(t.due_at)}</span>{/if}
+      {#if t.quiet}<span class="badge" title="No printing in the quiet hours{q ? ` (${q.hours.quiet.from}-${q.hours.quiet.to})` : ''}">quiet</span>{/if}
       {#if t.pieces}<a class="badge" href="#/production" title="A row of this series (Production page): prints until enough good products are made">series{t.series ? `: ${t.series}` : ''}</a>{/if}
       <span class="dim small">{sum.done} / {sum.copies} {t.pieces ? 'good products' : 'plates done'}{sum.printing ? `, ${sum.printing} printing` : ''}</span>
       <span class="spacer"></span>
@@ -1086,6 +1085,10 @@
             <div>
               <b>Plan:</b> the task ends about <b class:late={lateHour(pl.done_at)}>{endText(pl.done_at)}</b>
               {#if pl.in_order_at}<span class="dim">(plates in number order: {endText(pl.in_order_at)})</span>{/if}
+              {#if t.due && t.due_at}<span class:warn={t.due.ready < t.due.of}
+                  >- {t.due.ready} of {t.due.of} ready by {endText(t.due_at)}{t.due.first ? ` (${t.due.first} if it were first in the queue)` : ''}</span
+                >{/if}
+              {#if pl.note}<span class="warn">- {pl.note}</span>{/if}
               {#if !pl.exact}<span class="dim">- a good split, maybe not the best</span>{/if}
               {#if pl.unknown?.length}<span class="warn">- not sliced yet, left out: {pl.unknown.map((n) => `plate ${n}`).join(', ')}</span>{/if}
             </div>
@@ -1094,9 +1097,10 @@
                 <span class="label-chip">{pp.label}</span>
                 <span class="dim">{new Date(pp.free_at).getTime() <= Date.now() + 60000 ? 'free now' : `free ${endText(pp.free_at)}`}:</span>
                 {#if pp.plates.length}
-                  {#each pp.plates as x, i (i)}<span title={`${endText(x.start_at)} - ${endText(x.end_at)}`}
-                      >{i ? (t.pieces ? ' + ' : ' > ') : ''}{t.pieces ? (t.plates.length > 1 ? `plate ${x.plate}: ${x.pieces}` : x.pieces) : x.plate}</span
+                  {#each pp.plates.slice(0, planShown) as x, i (i)}<span title={`${endText(x.start_at)} - ${endText(x.end_at)}`}
+                      >{i ? (t.pieces ? ' + ' : ' > ') : ''}{waits(pp, i) ? `from ${endText(x.start_at)}: ` : ''}{t.pieces ? (t.plates.length > 1 ? `plate ${x.plate}: ${x.pieces}` : x.pieces) : x.plate}</span
                     >{/each}
+                  {#if pp.plates.length > planShown}<span class="dim">and {pp.plates.length - planShown} more plates{t.pieces ? `, ${pp.plates.reduce((n, x) => n + (x.pieces ?? 0), 0)} in all` : ''}</span>{/if}
                   {#if t.pieces}{pp.plates.length === 1 && pp.plates[0].pieces === 1 ? 'product' : 'products'}{/if}
                   <span class="dim">- done {endText(pp.plates[pp.plates.length - 1].end_at)}</span>
                 {:else}

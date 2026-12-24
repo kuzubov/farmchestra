@@ -170,6 +170,13 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   "Bed is clear" or later), and every change of `good` moves the plate's done count by the difference.
   Their plan (internal/queue/serial.go) finds the earliest time by which the printers together give
   enough pieces, then drops the prints not needed.
+  With working hours set, a due time or the quiet hours rule (internal/queue/hours.go, calendar.go), a series of one plate is planned on a
+  5-minute grid instead: dynamic programming over the time of one printer finds the most pieces it can give by a
+  moment, a plate being started only while somebody is there (15 minutes kept free before they leave and before the quiet
+  hours) and sized from 1 to the full plate; then the earliest moment by which all printers together
+  give enough. With a due time the most pieces by then come first, the rest after it. A printer that is free now may
+  start at once whatever the hours. Everything else keeps its split and only has its starts moved to allowed
+  times. The plan is a proposal: a person starts each plate, the size it proposes (`copies`) goes with the start.
   Plan: for every active task the queue proposes which of its plates left each printer should print
   so that the whole task ends earliest (printers differ in speed, plates in length). Time of a plate
   on a printer = the slicer's estimate for its model x the printer's pace (median real time / estimate

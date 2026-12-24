@@ -66,6 +66,10 @@ type Task struct {
 	// OnlyPrinters are the printers (ids) the task may go to; empty = every
 	// printer the product may go to.
 	OnlyPrinters []string `json:"only_printers,omitempty"`
+	// DueAt is when a serial task should be ready (zero = no due time); Quiet
+	// keeps its prints out of the quiet hours of the farm (queue package).
+	DueAt time.Time `json:"due_at,omitzero"`
+	Quiet bool      `json:"quiet,omitempty"`
 	// AutoCopies lets the farm lay out a serial task: at most this many copies
 	// of the project on a plate, fewer on a printer where fewer fit (0 = the
 	// project's own layout).
@@ -162,8 +166,8 @@ func insertTask(ctx context.Context, tx *sql.Tx, t *Task) error {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO tasks (project_id, variant, name, sets, colors, status, position, notes, night, pieces, series_id, only_printers,
-		auto_copies, spare, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, t.Night, t.Pieces,
-		t.SeriesID, printersText(t.OnlyPrinters), t.AutoCopies, t.Spare, ts(t.CreatedAt))
+		auto_copies, spare, due_at, quiet, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ProjectID, t.Variant, t.Name, t.Sets, t.Colors, t.Status, t.Position, t.Notes, t.Night, t.Pieces,
+		t.SeriesID, printersText(t.OnlyPrinters), t.AutoCopies, t.Spare, dueText(t.DueAt), t.Quiet, ts(t.CreatedAt))
 	if err != nil {
 		return err
 	}
@@ -193,15 +197,53 @@ func printersText(ids []string) string {
 	return string(b)
 }
 
+func dueText(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return ts(t)
+}
+
+// SetTaskRules sets the due time (zero = none) and the quiet mark of a serial task.
+func (s *Store) SetTaskRules(ctx context.Context, id int64, due time.Time, quiet bool) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET due_at = ?, quiet = ? WHERE id = ?`, dueText(due), quiet, id)
+	return err
+}
+
+// RunningPrint is a print of a queue task not ended yet.
+type RunningPrint struct {
+	TaskID        int64
+	PrinterID     string
+	Plate, Pieces int
+}
+
+// RunningPrints lists the prints of queue tasks on the printers now.
+func (s *Store) RunningPrints(ctx context.Context) ([]RunningPrint, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT task_id, printer_id, task_plate, MAX(1, pieces) FROM print_jobs WHERE task_id > 0 AND ended_at = ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RunningPrint
+	for rows.Next() {
+		var r RunningPrint
+		if err := rows.Scan(&r.TaskID, &r.PrinterID, &r.Plate, &r.Pieces); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 const taskCols = `id, project_id, variant, name, sets, colors, status, position, notes, created_at, done_at, color_set, night, pieces,
-	series_id, COALESCE((SELECT s.name FROM series s WHERE s.id = series_id), ''), only_printers, auto_copies, spare`
+	series_id, COALESCE((SELECT s.name FROM series s WHERE s.id = series_id), ''), only_printers, auto_copies, spare, due_at, quiet`
 
 func scanTask(r scanner) (Task, error) {
 	var t Task
-	var created, done, set, only string
+	var created, done, set, only, due string
 	err := r.Scan(&t.ID, &t.ProjectID, &t.Variant, &t.Name, &t.Sets, &t.Colors, &t.Status, &t.Position, &t.Notes, &created, &done, &set, &t.Night, &t.Pieces,
-		&t.SeriesID, &t.Series, &only, &t.AutoCopies, &t.Spare)
-	t.CreatedAt, t.DoneAt = parseTS(created), parseTS(done)
+		&t.SeriesID, &t.Series, &only, &t.AutoCopies, &t.Spare, &due, &t.Quiet)
+	t.CreatedAt, t.DoneAt, t.DueAt = parseTS(created), parseTS(done), parseTS(due)
 	if set != "" {
 		_ = json.Unmarshal([]byte(set), &t.ColorSet)
 	}

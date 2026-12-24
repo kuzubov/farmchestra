@@ -5,6 +5,9 @@
   import { onMount, untrack } from 'svelte';
   import {
     createSeries,
+    getFarmHours,
+    getQueue,
+    orderTasks,
     deleteSeries,
     getProject,
     lastPerPlate,
@@ -16,8 +19,8 @@
     setTaskPlate,
     updateSeries,
   } from '../lib/api';
-  import type { ColorRule, PerPlate, ProjectSummary, QueueTask, Series, SeriesForecast, Variant } from '../lib/api';
-  import { displayName, fmtMinutes } from '../lib/format';
+  import type { ColorRule, FarmHours, PerPlate, ProjectSummary, QueueTask, Series, SeriesForecast, Variant } from '../lib/api';
+  import { dayTime, displayName, fmtMinutes } from '../lib/format';
   import { live } from '../lib/live.svelte';
   import { projectHref, queueTaskHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
@@ -28,9 +31,16 @@
   let loadError = $state('');
   let showDone = $state(false);
 
+  // The queue knows the plans: when each row is done, what is ready by its due time.
+  let queue = $state<Record<number, QueueTask>>({});
+  let hours = $state<FarmHours | null>(null);
+
   async function load() {
     try {
-      list = await listSeries();
+      const [l, q] = await Promise.all([listSeries(), getQueue()]);
+      list = l;
+      queue = Object.fromEntries(q.tasks.map((t) => [t.id, t]));
+      hours = q.hours;
       loadError = '';
     } catch (err) {
       loadError = (err as Error).message;
@@ -46,6 +56,15 @@
 
   const running = $derived((list ?? []).filter((s) => s.status !== 'done'));
   const finished = $derived((list ?? []).filter((s) => s.status === 'done'));
+
+  // A due time in a form field is local time without a zone ("2026-12-31T17:00").
+  const iso = (local: string) => (local ? new Date(local).toISOString() : '');
+  function local(at?: string): string {
+    if (!at) return '';
+    const d = new Date(at);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  }
+  const quietText = $derived(hours ? `${hours.quiet.from}-${hours.quiet.to}` : '');
 
   const productsText = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
   const valid = (n: number | null | undefined) => Number.isInteger(n) && n! >= 1 && n! <= 10000;
@@ -70,7 +89,7 @@
   let adding = $state(false);
   let saving = $state(false);
   let products = $state<ProjectSummary[]>([]);
-  let draft = $state({ name: '', notes: '', any: true, printers: [] as string[], mix: true, rows: [] as Row[] });
+  let draft = $state({ name: '', notes: '', due: '', quiet: false, any: true, printers: [] as string[], mix: true, rows: [] as Row[] });
   let nextKey = 1;
 
   function emptyRow(): Row {
@@ -78,10 +97,11 @@
   }
 
   async function openForm(from: Partial<Row>[] = [{}], head: Partial<typeof draft> = {}) {
-    draft = { name: '', notes: '', any: true, printers: [], mix: true, ...head, rows: from.map((r) => ({ ...emptyRow(), ...r })) };
+    draft = { name: '', notes: '', due: '', quiet: false, any: true, printers: [], mix: true, ...head, rows: from.map((r) => ({ ...emptyRow(), ...r })) };
     adding = true;
     window.scrollTo(0, 0);
     try {
+      hours ??= await getFarmHours();
       products = (await listProjects()).filter((p) => !p.archived && p.models.length > 0);
       await Promise.all(draft.rows.filter((r) => r.project).map((r) => loadVariants(r, r.variant)));
     } catch (err) {
@@ -129,6 +149,10 @@
       ?.models.find((m) => m.model === model)
       ?.plates.find((p) => p.index === plate);
 
+  // The products of a printer plate by plate, in short when there are many plates.
+  const partText = (prints: number[]) =>
+    prints.length > 6 ? `${prints.reduce((n, x) => n + x, 0)} in ${prints.length} plates` : prints.join(' + ');
+
   // What the row comes to when one printer model prints all of it.
   function forecast(r: Row, model: string, plate: number): string {
     const n = r.per[plate]?.[model];
@@ -164,6 +188,8 @@
     adding
       ? JSON.stringify([
           draft.any ? [] : draft.printers,
+          draft.due,
+          draft.quiet,
           ...draft.rows.map((r) => !mixed && r.auto && onePlate(r) && [r.key, r.project, r.variant, r.pieces, r.spare, r.per]),
         ])
       : '',
@@ -189,6 +215,8 @@
           per_plate: $state.snapshot(r.per),
           spare: r.spare,
           only_printers: only,
+          due_at: iso(draft.due) || undefined,
+          quiet: draft.quiet,
         });
         if (run !== forecastRun) return;
         r.fc = fc;
@@ -232,6 +260,8 @@
           spare: r.spare,
         })),
         mix: mixed,
+        due_at: iso(draft.due),
+        quiet: draft.quiet,
       });
       closeForm();
       toast('ok', 'Series added: its plates are started in the queue');
@@ -245,7 +275,9 @@
 
   // Opened from a product page: #/production?project=5&variant=50mm
   $effect(() => {
-    if (project) void openForm([{ project, variant: variant ?? '' }]);
+    if (!project) return;
+    const from = { project, variant: variant ?? '' };
+    untrack(() => void openForm([from])); // not again when the page reloads its data
   });
 
   // ---- Series ----
@@ -272,12 +304,36 @@
     const only = s.rows[0]?.only_printers ?? [];
     void openForm(
       s.rows.flatMap((t): Partial<Row>[] => t.kinds ? t.kinds.map((k) => ({ project: k.project_id, variant: k.variant, pieces: Math.max(1, k.pieces), colors: t.colors, spare: k.spare ?? 0 })) : [{ project: t.project_id, variant: t.variant, pieces: need(t), colors: t.colors, from: Object.fromEntries(t.plates.map((p) => [p.plate, p.per_plate ?? {}])), auto: !!t.auto_copies, copies: t.auto_copies ?? 0, spare: t.spare ?? 0 }]),
-      { name: s.name, notes: s.notes, mix: s.rows.some((t) => t.kinds), any: !only.length, printers: only.filter((id) => live.printers[id]) },
+      { name: s.name, notes: s.notes, mix: s.rows.some((t) => t.kinds), quiet: !!s.rows[0]?.quiet, any: !only.length, printers: only.filter((id) => live.printers[id]) },
     );
   }
 
   let confirmDelete = $state<number | null>(null);
-  let editing = $state<{ id: number; name: string; notes: string } | null>(null);
+  let editing = $state<{ id: number; name: string; notes: string; due: string; quiet: boolean } | null>(null);
+
+  // When the series is done by the plans of its rows, and its rows that miss the due time.
+  function outlook(s: Series) {
+    const rows = s.rows.filter((t) => t.status === 'active').map((t) => queue[t.id]).filter((t) => !!t);
+    const ends = rows.map((t) => t.plan?.done_at ?? '').filter((x) => x);
+    const due = s.rows.find((t) => t.status !== 'done')?.due_at;
+    const late = rows.filter((t) => t.due && t.due.ready < t.due.of);
+    return {
+      done: rows.length && ends.length === rows.length ? ends.reduce((a, b) => (new Date(a) > new Date(b) ? a : b)) : '',
+      due,
+      over: !!due && new Date(due).getTime() < Date.now(),
+      ready: late.reduce((n, t) => n + t.due!.ready, 0),
+      of: late.reduce((n, t) => n + t.due!.of, 0),
+      first: late.some((t) => t.due!.first) ? late.reduce((n, t) => n + (t.due!.first ?? t.due!.ready), 0) : 0,
+      note: rows.find((t) => t.plan?.note)?.plan?.note ?? '',
+    };
+  }
+  async function toTop(s: Series) {
+    const mine = new Set(s.rows.map((t) => t.id));
+    await act(async () => {
+      const ids = (await getQueue()).tasks.filter((t) => t.status !== 'done').map((t) => t.id);
+      await orderTasks([...ids.filter((id) => mine.has(id)), ...ids.filter((id) => !mine.has(id))]);
+    }, 'The series is first in the queue now');
+  }
 
   async function act(fn: () => Promise<unknown>, ok = '') {
     try {
@@ -387,7 +443,7 @@
             <span class="dim small">Working out how many fit on a plate, this takes up to a few minutes...</span>
           {:else}
             <table class="choices">
-              <thead><tr><th>On a plate</th><th>Ready in</th><th>Plates to start</th><th>Longest print</th><th>Products from each printer</th></tr></thead>
+              <thead><tr><th>On a plate</th><th>Ready</th>{#if draft.due}<th>By the due time</th>{/if}<th>Plates to start</th><th>Longest print</th><th>Products from each printer</th></tr></thead>
               <tbody>
                 {#each r.fc.options as o (o.copies)}
                   <tr class:on={chosen(r) === o} onclick={() => (r.copies = o.copies)}>
@@ -397,16 +453,17 @@
                         {o === r.fc.options.at(-1) ? `full plate (${o.copies})` : o.copies}</label
                       ></td
                     >
-                    <td title={new Date(o.done_at).toLocaleString()}>{time(o.time_s)}</td>
+                    <td title={new Date(o.done_at).toLocaleString()}>{hours?.work || draft.quiet || draft.due ? dayTime(o.done_at) : `in ${time(o.time_s)}`}</td>
+                    {#if draft.due}<td class:warnt={o.by_due !== undefined && o.by_due < r.pieces}>{o.by_due === undefined ? '' : `${o.by_due} of ${r.pieces}`}</td>{/if}
                     <td>{o.prints}</td>
                     <td>{time(o.longest_s)}</td>
-                    <td class="small">{o.printers.map((p) => `#${p.label}: ${p.prints.join(' + ')}`).join(', ')}</td>
+                    <td class="small">{o.printers.map((p) => `#${p.label}: ${partText(p.prints)}`).join(', ')}</td>
                   </tr>
                 {/each}
               </tbody>
             </table>
             <span class="dim small"
-              >If started now, with no pause between plates{r.fc.offline.length
+              >If started now{hours?.work ? ', next plates only in the working hours' : ', with no pause between plates'}, not counting what waits in the queue before it{r.fc.offline.length
                 ? `; not counted because not connected: ${r.fc.offline.map((l) => `#${l}`).join(', ')}`
                 : ''}. Most on one plate: {r.fc.models.map((m) => `${m.model} ${m.max ?? 1}`).join(', ')}.</span
             >
@@ -443,6 +500,22 @@
     {/if}
 
     <fieldset>
+      <legend>When</legend>
+      <div class="line">
+        <label>Ready by <input type="datetime-local" bind:value={draft.due} /></label>
+        {#if draft.due}<button type="button" onclick={() => (draft.due = '')}>No due time</button>{/if}
+        <span class="dim small">optional: when not all can be ready, the plan makes as many as it can by then</span>
+      </div>
+      <label class="radio"><input type="checkbox" bind:checked={draft.quiet} /> No printing in the quiet hours{quietText ? ` (${quietText})` : ''}</label>
+      <span class="dim small"
+        >{hours?.work
+          ? 'Plates are planned for the working hours of the farm; the size of each is chosen so that the printers also work at night.'
+          : 'The farm does not know when somebody is at the printers and plans plates around the clock.'}
+        <a href="#/settings/queue">Working and quiet hours</a></span
+      >
+    </fieldset>
+
+    <fieldset>
       <legend>Printers</legend>
       <label class="radio"><input type="radio" bind:group={draft.any} value={true} /> Any printer the product may go to</label>
       <label class="radio"><input type="radio" bind:group={draft.any} value={false} /> Only these</label>
@@ -477,13 +550,15 @@
       {#if editing?.id === s.id}
         <input class="wide" bind:value={editing.name} maxlength="120" />
         <input class="wide" bind:value={editing.notes} placeholder="notes" maxlength="500" />
+        <label class="small">Ready by <input type="datetime-local" bind:value={editing.due} /></label>
+        <label class="small"><input type="checkbox" bind:checked={editing.quiet} /> not in the quiet hours{quietText ? ` (${quietText})` : ''}</label>
         <button
           class="primary"
           disabled={!editing.name.trim()}
           onclick={() => {
             const e = editing!;
             editing = null;
-            void act(() => updateSeries(s.id, { name: e.name, notes: e.notes }));
+            void act(() => updateSeries(s.id, { name: e.name, notes: e.notes, due_at: iso(e.due), quiet: e.quiet }));
           }}>Save</button
         >
         <button onclick={() => (editing = null)}>Cancel</button>
@@ -502,7 +577,7 @@
         {:else if s.status === 'paused'}
           <button onclick={() => act(() => updateSeries(s.id, { name: s.name, notes: s.notes, status: 'active' }))}>Resume</button>
         {/if}
-        <button onclick={() => (editing = { id: s.id, name: s.name, notes: s.notes })}>Edit</button>
+        <button onclick={() => (editing = { id: s.id, name: s.name, notes: s.notes, due: local(s.rows[0]?.due_at), quiet: !!s.rows[0]?.quiet })}>Edit</button>
         {#if confirmDelete === s.id}
           <span class="warnt small">Remove the series and its queue tasks?</span>
           <button class="danger solid" onclick={() => ((confirmDelete = null), act(() => deleteSeries(s.id), 'Series removed'))}>Remove</button>
@@ -512,6 +587,22 @@
         {/if}
       {/if}
     </div>
+    {#if s.status === 'active' || s.status === 'paused'}
+      {@const o = outlook(s)}
+      {#if o.done || o.due || o.note || s.rows[0]?.quiet}
+        <div class="line small">
+          {#if o.due}<span class:warnt={o.over || o.of > 0}>{o.over ? 'was due' : 'due'} {dayTime(o.due)}</span>{/if}
+          {#if o.done}<span class="dim">all ready about {dayTime(o.done)}</span>{/if}
+          {#if o.of}<span class="warnt">only {o.ready} of {o.of} ready by the due time</span>{/if}
+          {#if o.first}
+            <span>{o.first} would be, if it were first in the queue</span>
+            <button onclick={() => toTop(s)}>Put it first</button>
+          {/if}
+          {#if s.rows[0]?.quiet}<span class="dim">no printing {quietText}</span>{/if}
+          {#if o.note}<span class="warnt">{o.note}</span>{/if}
+        </div>
+      {/if}
+    {/if}
     {#if s.notes && editing?.id !== s.id}<div class="dim small">{s.notes}</div>{/if}
     {#each s.rows as t (t.id)}
       {@const n = need(t)}
@@ -629,7 +720,7 @@
     font-weight: normal;
     color: var(--text-dim);
   }
-  .choices td:nth-child(-n + 4),
+  .choices td:not(:last-child),
   .choices label {
     white-space: nowrap;
     flex-wrap: nowrap;

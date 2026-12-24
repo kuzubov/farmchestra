@@ -80,6 +80,7 @@ var (
 	ErrNoPlate      = errors.New("the task has no such plate")
 	ErrPrinting     = errors.New("plates of the task are printing now")
 	ErrPrinterTaken = errors.New("a print was just sent to this printer")
+	ErrQuiet        = errors.New("the print would run into the quiet hours, and its series may not print in them")
 	ErrInput        = errors.New("bad task")
 	ErrCannotSwitch = errors.New("the variant cannot be printed on this printer model")
 )
@@ -555,6 +556,9 @@ type PlateCheck struct {
 	EndAt time.Time `json:"end_at,omitzero"`
 	// Pieces is how many pieces the print gives (serial tasks).
 	Pieces int `json:"pieces,omitempty"`
+	// Copies is what the farm lays out for it (mixed task: sets); pass it to
+	// Prepare to get this print.
+	Copies int `json:"copies,omitempty"`
 	// Counts are the pieces of every kind (mixed task).
 	Counts []int `json:"counts,omitempty"`
 }
@@ -610,6 +614,8 @@ type TaskView struct {
 	// Plan is the proposed split of the plates left over the printers (nil
 	// when nothing is left to start or no printer can take it).
 	Plan *Plan `json:"plan,omitempty"`
+	// Due is what is ready by the due time (nil without one still ahead).
+	Due *PlanDue `json:"due,omitempty"`
 	// Started: a plate was started; the colour rule is fixed from then on.
 	Started bool `json:"started"`
 }
@@ -639,6 +645,8 @@ type Overview struct {
 	Tasks []TaskView `json:"tasks"`
 	// Night is the window in which tasks marked "night" start their long plates.
 	Night NightWindow `json:"night"`
+	// Hours are when a person is at the printers, and the quiet hours.
+	Hours FarmHours `json:"hours"`
 }
 
 // taskState is a task while the overview is made.
@@ -649,6 +657,8 @@ type taskState struct {
 	allowed map[string]bool
 	left    map[int]int // plate -> prints (serial tasks: pieces, mixed: sets) to start
 	kinds   []int       // the pieces of every kind to start
+	// sizes are the copies to put on a plate started now (see startSizes).
+	sizes map[string]map[int]int
 }
 
 // TaskName is the name shown for a task: its own, or the product and variant.
@@ -685,8 +695,13 @@ func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
 	now := time.Now()
 	nw := q.Night(ctx)
 	held := q.held(ctx)
+	hours := q.Hours(ctx)
+	running, err := q.store.RunningPrints(ctx)
+	if err != nil {
+		return nil, err
+	}
 	planned := map[string]time.Time{} // printer -> busy with the plans of the tasks before
-	out := &Overview{Tasks: []TaskView{}, Night: nw}
+	out := &Overview{Tasks: []TaskView{}, Night: nw, Hours: hours}
 	for _, t := range tasks {
 		s, err := q.taskState(ctx, t, printing[t.ID])
 		if err != nil {
@@ -695,7 +710,7 @@ func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
 		}
 		if t.Status != store.TaskDone {
 			s.view.Printers = q.candidates(s, printers, held)
-			q.planTask(s, printers, paces, planned, now, nw)
+			q.planTask(s, printers, paces, planned, now, nw, hours, running)
 			s.view.Prints = append(s.view.Prints, prints[t.ID]...)
 			s.view.Issues = append(s.view.Issues, issues[t.ID]...)
 		}
@@ -957,8 +972,8 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 	return s, nil
 }
 
-// candidates lists the printers a task may go to: ready ones first, then the
-// other free ones, then the busy ones.
+// candidates lists the printers a task may go to; checkPlates checks its
+// plates on the free ones.
 func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[string]int64) []Candidate {
 	out := []Candidate{}
 	for _, st := range printers {
@@ -991,18 +1006,38 @@ func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[str
 			}
 		}
 		c.Free = c.Reason == ""
-		if c.Free && s.view.Status == store.TaskActive {
+		out = append(out, c)
+	}
+	return out
+}
+
+// checkPlates checks the plates still to start on the free printers of a task
+// and puts the ready printers first.
+func (q *Queue) checkPlates(s *taskState) {
+	out := s.view.Printers
+	for i := range out {
+		c := &out[i]
+		mf, ok := fileFor(s.models, c.Model)
+		if ok && c.Free && s.view.Status == store.TaskActive {
+			loud := false
 			for _, pl := range mf.plates {
 				if s.left[pl.Index] <= 0 {
 					continue
 				}
 				tp := taskPlate(s.view.Task, pl.Index)
 				copies := mf.copiesFor(tp, s.left[pl.Index])
+				if n, ok := s.sizes[c.PrinterID][pl.Index]; ok {
+					if n == 0 {
+						loud = true
+						continue
+					}
+					copies = min(copies, n)
+				}
 				opt := launch.Options{Colors: s.view.Colors, Fixed: s.view.ColorSet, Copies: copies}
 				if mf.mix != nil {
 					opt.Copies, opt.Counts = 0, mixCounts(mf.mix, s.kinds, copies)
 				}
-				r, err := q.sender.Check(mf.file.ProjectFile, st.ID, pl.Index, opt)
+				r, err := q.sender.Check(mf.file.ProjectFile, c.PrinterID, pl.Index, opt)
 				if err != nil {
 					continue
 				}
@@ -1012,7 +1047,7 @@ func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[str
 				} else if mf.copies > 1 { // the layout knows better than n times one copy
 					r.TimeS, r.WeightG = mf.layout.Time(copies), mf.layout.Weight(copies)
 				}
-				pc := PlateCheck{Plate: pl.Index, Check: r}
+				pc := PlateCheck{Plate: pl.Index, Check: r, Copies: copies}
 				if s.view.Pieces > 0 {
 					pc.Pieces = piecesOfOne(mf, tp) * max(1, copies)
 				}
@@ -1022,8 +1057,10 @@ func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[str
 				c.Plates = append(c.Plates, pc)
 				c.Ready = c.Ready || r.OK
 			}
+			if loud && len(c.Plates) == 0 {
+				c.Free, c.Reason = false, "a print started now would run into the quiet hours"
+			}
 		}
-		out = append(out, c)
 	}
 	rank := func(c Candidate) int {
 		switch {
@@ -1037,15 +1074,14 @@ func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[str
 		return 3
 	}
 	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
-	return out
 }
 
 // Start sends a plate of a task to a printer and starts it, without a
 // confirmation. slots are the slots a person chose for the filaments (colour
 // rule "manual").
-func (q *Queue) Start(ctx context.Context, printerID string, taskID int64, plate int, timelapse bool,
+func (q *Queue) Start(ctx context.Context, printerID string, taskID int64, plate, copies int, timelapse bool,
 	slots map[int]printer.TrayRef) (launch.Result, error) {
-	pr, r, err := q.Prepare(ctx, printerID, taskID, plate, timelapse, slots)
+	pr, r, err := q.Prepare(ctx, printerID, taskID, plate, copies, timelapse, slots)
 	if err != nil {
 		return r, err
 	}
@@ -1054,8 +1090,9 @@ func (q *Queue) Start(ctx context.Context, printerID string, taskID int64, plate
 
 // Prepare slices a plate of a task for a printer and draws it: the print waits
 // for a person to confirm it (Confirm) or not (Cancel). Meanwhile the copy
-// stays reserved for that printer.
-func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, plate int, timelapse bool,
+// stays reserved for that printer. copies limits what the farm lays out on
+// the plate (PlateCheck.Copies; 0 = a full plate or what is missing).
+func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, plate, copies int, timelapse bool,
 	slots map[int]printer.TrayRef) (*launch.Prepared, launch.Result, error) {
 	q.startMu.Lock()
 	reserved := false
@@ -1109,6 +1146,9 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 	}
 	opt := launch.Options{Timelapse: timelapse, Colors: t.Colors, Slots: slots, TaskID: taskID, Fixed: t.ColorSet,
 		Copies: mf.copiesFor(taskPlate(*t, plate), left)}
+	if copies > 0 {
+		opt.Copies = min(opt.Copies, copies)
+	}
 	if t.Pieces > 0 {
 		opt.Pieces = piecesOfOne(mf, taskPlate(*t, plate)) * max(1, opt.Copies)
 	}
@@ -1172,6 +1212,14 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 	}
 	q.waiting[pr.ID] = waitingPrint{task: taskID, wasStarted: wasStarted, undo: undo, mine: mine}
 	q.mu.Unlock()
+	// The page may be old, and only now the length of the print is known.
+	if t.Quiet {
+		cal, now := q.Hours(ctx).calendar(true), time.Now()
+		if cal.quietAt(now).Before(now.Add(time.Duration(r.TimeS) * time.Second)) {
+			q.sender.Discard(pr.ID)
+			return nil, launch.Result{}, ErrQuiet
+		}
+	}
 	return pr, r, nil
 }
 

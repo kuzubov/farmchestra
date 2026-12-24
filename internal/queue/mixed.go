@@ -82,7 +82,7 @@ func (s *taskState) setsLeft() int {
 // mixPlan turns the plan of a mixed task from sets into the pieces every
 // print will give: what is left when it starts. A print without some of the
 // kinds ends earlier.
-func (s *taskState) mixPlan(plan *Plan) {
+func (s *taskState) mixPlan(plan *Plan, cal calendar, now time.Time) {
 	if plan == nil || len(s.kinds) == 0 {
 		return
 	}
@@ -116,20 +116,7 @@ func (s *taskState) mixPlan(plan *Plan) {
 		pl.EndAt = pl.StartAt.Add(dur)
 		pl.Pieces = sum(counts)
 	}
-	plan.DoneAt = time.Time{}
-	for i := range plan.Printers {
-		pls := plan.Printers[i].Plates
-		for j := range pls {
-			if j > 0 { // right after the print before
-				dur := pls[j].EndAt.Sub(pls[j].StartAt)
-				pls[j].StartAt = pls[j-1].EndAt
-				pls[j].EndAt = pls[j].StartAt.Add(dur)
-			}
-			if pls[j].EndAt.After(plan.DoneAt) {
-				plan.DoneAt = pls[j].EndAt
-			}
-		}
-	}
+	plan.settle(cal, now)
 }
 
 // mixRow is a row of a mixed series while it is made.
@@ -261,6 +248,13 @@ func (q *Queue) createMixed(ctx context.Context, sr *store.Series, in SeriesInpu
 			sr.Name = name
 		}
 		tasks = append(tasks, t)
+	}
+	due, quiet, err := in.rules(time.Time{}, false)
+	if err != nil {
+		return fail(err)
+	}
+	for _, t := range tasks {
+		t.DueAt, t.Quiet = due, quiet
 	}
 	if err := q.store.CreateSeries(ctx, sr, tasks); err != nil {
 		return fail(err)

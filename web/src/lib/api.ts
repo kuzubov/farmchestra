@@ -1030,6 +1030,9 @@ export interface QueueTask {
   only_printers?: string[]; // printer ids the task may go to (none = any the product may go to)
   auto_copies?: number; // the farm lays out at most this many copies of the project on a plate
   spare?: number; // percent expected to come out bad: that many more are printed at once
+  due_at?: string; // when it should be ready
+  quiet?: boolean; // no printing in the quiet hours
+  due?: { ready: number; of: number; first?: number }; // ready by due_at by the plan; first: if it were first in the queue
   colors: ColorRule;
   night: boolean; // long plates in the night window
   color_set?: Record<string, TaskColor>; // fixed colours by filament number (rules "same", "one")
@@ -1080,6 +1083,7 @@ export interface PlateCheck {
   end_at?: string; // when the plate would end if started now
   pieces?: number; // pieces the print gives (serial task)
   counts?: number[]; // of each kind (task with kinds)
+  copies?: number; // laid out by the farm; given back at the start
 }
 
 /** A printer a task may go to; a free one comes with the check of every plate still to start. */
@@ -1112,11 +1116,27 @@ export interface TaskPlan {
     plates: { plate: number; start_at: string; end_at: string; pieces?: number }[];
   }[];
   unknown?: number[]; // plates with no time yet (not sliced)
+  note?: string; // what the plan could not keep to
 }
 
 export interface QueueOverview {
   tasks: QueueTask[];
   night: NightWindow;
+  hours: FarmHours;
+}
+
+/** When a person is at the printers (Monday first; null = always), and the hours without printing for series marked quiet. */
+export interface FarmHours {
+  work: { days: NightWindow[][] } | null;
+  quiet: NightWindow;
+}
+
+export function getFarmHours(): Promise<FarmHours> {
+  return call('GET', '/api/queue/hours');
+}
+
+export function setFarmHours(h: FarmHours): Promise<FarmHours> {
+  return call('PUT', '/api/queue/hours', h);
 }
 
 // When nobody is at the printers ("HH:MM" local time): tasks marked "night"
@@ -1174,6 +1194,7 @@ export interface ForecastOption {
   prints: number;
   pieces: number;
   longest_s: number;
+  by_due?: number; // ready by the due time
   printers: { label: string; prints: number[] }[]; // products of each print
 }
 
@@ -1184,6 +1205,8 @@ export function seriesForecast(input: {
   per_plate: PerPlate;
   spare: number;
   only_printers: string[];
+  due_at?: string;
+  quiet?: boolean;
 }): Promise<SeriesForecast> {
   return call('POST', '/api/series/forecast', input);
 }
@@ -1202,11 +1225,11 @@ export function listSeries(): Promise<Series[]> {
   return call('GET', '/api/series');
 }
 
-export function createSeries(input: { name: string; notes: string; only_printers: string[]; rows: SeriesRow[]; mix?: boolean }): Promise<{ id: number }> {
+export function createSeries(input: { name: string; notes: string; only_printers: string[]; rows: SeriesRow[]; mix?: boolean; due_at?: string; quiet?: boolean }): Promise<{ id: number }> {
   return call('POST', '/api/series', input);
 }
 
-export function updateSeries(id: number, input: { name: string; notes: string; status?: 'active' | 'paused' }): Promise<{ ok: boolean }> {
+export function updateSeries(id: number, input: { name: string; notes: string; status?: 'active' | 'paused'; due_at?: string; quiet?: boolean }): Promise<{ ok: boolean }> {
   return call('PUT', `/api/series/${id}`, input);
 }
 
@@ -1339,11 +1362,12 @@ export async function prepareQueued(
   plate: number,
   timelapse = false,
   slots: Record<number, SlotRef> = {},
+  copies = 0,
 ): Promise<PrepareResponse> {
   const r = await fetch('/api/queue/prepare', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ printer_id: printerID, task_id: taskID, plate, timelapse, slots }),
+    body: JSON.stringify({ printer_id: printerID, task_id: taskID, plate, copies, timelapse, slots }),
   });
   const data = (await r.json().catch(() => ({}))) as PrepareResponse;
   if (!r.ok && !data.error) data.error = `${r.status} ${r.statusText}`;

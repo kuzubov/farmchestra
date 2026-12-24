@@ -11,6 +11,14 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   layer height and nozzle; when they differ in a setting of the whole plate, the farm says in which. Products whose
   colours do not fit into the slots of one printer go on separate plates.
 
+- Planner for series. Settings > Print queue has the working hours of the farm by day of the week (with a break, days off): the
+  queue then plans no new plate for the time nobody is there, and picks how many products go on each plate so
+  that the printers work through the night and the weekend and are done when somebody comes back.
+- Series: "Ready by". The table of choices and the series show how many products will be ready by that time; when tasks earlier in the
+  queue are in the way, the farm says so and offers to put the series first. It never changes the order itself.
+- Series: "No printing in the quiet hours" (22:00-07:00, set in Settings > Print queue): only plates that end before
+  the quiet hours are offered.
+
 ## [1.1.1] - 2026-12-23
 
 - Production page: a series makes one or more products in numbers. It has a name, its products (a variant, how many good

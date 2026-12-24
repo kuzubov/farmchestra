@@ -558,6 +558,9 @@ var migrations = []string{
 		PRIMARY KEY (task_id, kind)
 	);
 	ALTER TABLE print_jobs ADD COLUMN kinds TEXT NOT NULL DEFAULT '';`,
+	// The due time of serial tasks, and no printing in the quiet hours.
+	`ALTER TABLE tasks ADD COLUMN due_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tasks ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

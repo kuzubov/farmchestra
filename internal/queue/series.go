@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/kuzubov/farmchestra/internal/store"
 )
@@ -25,6 +26,28 @@ type SeriesInput struct {
 	// printer together become separate tasks.
 	Mix    bool   `json:"mix,omitempty"`
 	Status string `json:"status,omitempty"` // Update: active or paused
+	// DueAt is when the series should be ready (RFC 3339, "" = no due time),
+	// Quiet keeps its prints out of the quiet hours; nil keeps them (Update).
+	DueAt *string `json:"due_at,omitempty"`
+	Quiet *bool   `json:"quiet,omitempty"`
+}
+
+// rules are the due time and the quiet mark; given ones replace those of old.
+func (in SeriesInput) rules(due time.Time, quiet bool) (time.Time, bool, error) {
+	if in.DueAt != nil {
+		due = time.Time{}
+		if *in.DueAt != "" {
+			t, err := time.Parse(time.RFC3339, *in.DueAt)
+			if err != nil {
+				return due, quiet, fmt.Errorf("%w: due_at is a time like 2026-12-31T17:00:00+01:00", ErrInput)
+			}
+			due = t
+		}
+	}
+	if in.Quiet != nil {
+		quiet = *in.Quiet
+	}
+	return due, quiet, nil
 }
 
 // SeriesView is a series with its rows.
@@ -48,6 +71,10 @@ func (q *Queue) CreateSeries(ctx context.Context, in SeriesInput) ([]*store.Task
 		}
 	}
 	sr := &store.Series{Name: strings.TrimSpace(in.Name), Notes: strings.TrimSpace(in.Notes)}
+	due, quiet, err := in.rules(time.Time{}, false)
+	if err != nil {
+		return nil, err
+	}
 	if in.Mix && len(in.Rows) > 1 {
 		return q.createMixed(ctx, sr, in)
 	}
@@ -61,7 +88,7 @@ func (q *Queue) CreateSeries(ctx context.Context, in SeriesInput) ([]*store.Task
 		if err != nil {
 			return nil, fmt.Errorf("row %d: %w", i+1, err)
 		}
-		t.OnlyPrinters = in.OnlyPrinters
+		t.OnlyPrinters, t.DueAt, t.Quiet = in.OnlyPrinters, due, quiet
 		if sr.Name == "" {
 			sr.Name = p.Name
 		}
@@ -137,6 +164,25 @@ func (q *Queue) UpdateSeries(ctx context.Context, id int64, in SeriesInput) erro
 	}
 	if err := q.store.UpdateSeries(ctx, store.Series{ID: id, Name: name, Notes: strings.TrimSpace(in.Notes)}); err != nil {
 		return err
+	}
+	if in.DueAt != nil || in.Quiet != nil {
+		ids, err := q.store.SeriesTaskIDs(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, tid := range ids {
+			t, err := q.store.GetTask(ctx, tid)
+			if err != nil {
+				return err
+			}
+			due, quiet, err := in.rules(t.DueAt, t.Quiet)
+			if err != nil {
+				return err
+			}
+			if err := q.store.SetTaskRules(ctx, tid, due, quiet); err != nil {
+				return err
+			}
+		}
 	}
 	if in.Status == "" {
 		return nil

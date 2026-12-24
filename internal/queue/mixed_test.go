@@ -37,7 +37,7 @@ func TestMixPlan(t *testing.T) {
 	now := time.Now()
 	ps := []planPrinter{{id: "a", factor: 1, times: plateSeconds(mf), per: map[int]int{1: 4}, one: 1, layout: l}}
 	plan := serialPlan(ps, map[int]int{1: s.setsLeft()}, now)
-	s.mixPlan(plan)
+	s.mixPlan(plan, calendar{}, now)
 	var got []int
 	for _, pl := range plan.Printers[0].Plates {
 		got = append(got, pl.Pieces)

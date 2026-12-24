@@ -200,3 +200,15 @@ export const stateOrder = [
   'offline',
   'unknown',
 ] as const;
+
+/** A clock time, with the day when it is not today ("tomorrow 01:40"). */
+export function dayTime(at?: string): string {
+  if (!at) return '';
+  const d = new Date(at);
+  const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(d) - day(new Date())) / 86400000);
+  if (days === 0) return hm;
+  if (days === 1) return `tomorrow ${hm}`;
+  return `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${hm}`;
+}

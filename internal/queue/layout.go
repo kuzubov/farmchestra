@@ -76,6 +76,9 @@ type ForecastInput struct {
 	PerPlate     map[int]map[string]int `json:"per_plate,omitempty"`
 	Spare        int                    `json:"spare,omitempty"`
 	OnlyPrinters []string               `json:"only_printers,omitempty"`
+	// DueAt and Quiet: see store.Task.
+	DueAt time.Time `json:"due_at,omitzero"`
+	Quiet bool      `json:"quiet,omitempty"`
 }
 
 // Forecast is what the farm can lay out and how long it takes.
@@ -108,7 +111,9 @@ type ForecastOption struct {
 	Prints int       `json:"prints"` // plates to start
 	Pieces int       `json:"pieces"` // they give, all good
 	// LongestS is the longest single print.
-	LongestS int            `json:"longest_s"`
+	LongestS int `json:"longest_s"`
+	// ByDue is how many pieces are ready by the due time (with one ahead).
+	ByDue    *int           `json:"by_due,omitempty"`
 	Printers []ForecastPart `json:"printers"`
 }
 
@@ -195,6 +200,11 @@ func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, erro
 		q.log.Warn("printer paces", "err", err)
 	}
 	now := time.Now()
+	cal := q.Hours(ctx).calendar(in.Quiet)
+	due := in.DueAt
+	if !due.After(now) {
+		due = time.Time{}
+	}
 	own := s.models
 	for _, n := range layoutChoices(most) {
 		s.models = slices.Clone(own)
@@ -206,11 +216,15 @@ func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, erro
 			}
 		}
 		ps := planInput(s, cands, printers, paces, nil, nil, now)
-		plan := serialPlan(ps, s.left, now)
-		if plan == nil || len(plan.Unknown) > 0 {
+		plan := planSerial(ps, s.left, now, cal, due)
+		if plan == nil || len(plan.Unknown) > 0 || plan.Note != "" {
 			continue
 		}
 		o := ForecastOption{Copies: n, DoneAt: plan.DoneAt, TimeS: int(plan.DoneAt.Sub(now).Seconds()), Printers: []ForecastPart{}}
+		if !due.IsZero() {
+			n := s.readyBy(plan, nil, due)
+			o.ByDue = &n
+		}
 		for _, pp := range plan.Printers {
 			if len(pp.Plates) == 0 {
 				continue
@@ -226,6 +240,9 @@ func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, erro
 		}
 		sort.Slice(o.Printers, func(i, j int) bool { return lessLabel(o.Printers[i].Label, o.Printers[j].Label) })
 		out.Options = append(out.Options, o)
+	}
+	if len(out.Options) == 0 && cal.quiet != nil {
+		out.State, out.Error = "cannot", tooLongQuiet
 	}
 	for _, c := range cands {
 		if !c.CannotPrint {
