@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -159,9 +160,12 @@ func (h *Hub) enrich(s *printer.Status) {
 	errs := make([]printer.HMSError, len(s.Errors))
 	for i, e := range s.Errors {
 		e.Level = string(h.level(e.Code))
+		if _, ruled := h.rules[e.Code]; !ruled && e.Own != "" {
+			e.Level = e.Own
+		}
 		e.URL = hms.WikiURL(e.Code)
 		e.Note = h.rules[e.Code].Note
-		if h.cat != nil {
+		if h.cat != nil && e.Own == "" { // Own: the driver gave text and level
 			e.Text = h.cat.HMSText(e.Code)
 		}
 		errs[i] = e
@@ -217,6 +221,9 @@ func (h *Hub) hmsEvents(s printer.Status) []printer.Event {
 			continue
 		}
 		msg := "cleared: HMS " + code
+		if strings.Count(code, "_") != 3 {
+			msg = "cleared: " + code // not a Bambu code
+		}
 		if h.cat != nil {
 			if t := h.cat.HMSText(code); t != "" {
 				msg = "cleared: " + t

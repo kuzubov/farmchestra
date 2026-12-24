@@ -831,6 +831,8 @@ function chime() {
 function alertWhat(t) {
   switch (t.kind) {
     case "stopped":
+      if (t.auto && t.auto.state === "resuming") return "resuming: heats and feeds the filament";
+      if (t.runout && t.slot && t.auto && t.auto.state !== "failed") return `filament ran out in ${t.slot.name} - put a spool in, the print goes on by itself`;
       if (t.runout && t.slot) return `filament ran out in ${t.slot.name} - put a spool in, press Resume`;
       return t.reason ? `paused: ${t.reason}` : "print paused";
     case "error": return t.reason || "error";

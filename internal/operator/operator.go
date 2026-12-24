@@ -71,6 +71,8 @@ type Service struct {
 	pendingSlots map[string]map[slotRef]*PendingSlot
 	// loads: the open calls to load spools, by printer (loads.go).
 	loads map[string]*LoadCall
+	// resumes: prints stopped for a runout that the farm resumes itself (autoresume.go).
+	resumes map[string]*autoResume
 	// codes: Creality material codes by material, learned from the slots.
 	codes   map[string]string
 	setSlot func(context.Context, string, printer.SlotSetting) error // test hook
@@ -100,7 +102,8 @@ func New(log *slog.Logger, h *hub.Hub, st *store.Store, d Drivers, filaments map
 	return &Service{log: log, hub: h, store: st, drivers: d, filaments: filaments,
 		since: map[string]since{}, lastActive: map[string]slotRef{}, known: map[string]map[slotRef]desc{},
 		open: map[int64]*store.SpoolAsk{}, asked: map[string]bool{}, toName: map[int64]*store.SpoolAsk{},
-		pendingSlots: map[string]map[slotRef]*PendingSlot{}, codes: map[string]string{}, loads: map[string]*LoadCall{}}
+		pendingSlots: map[string]map[slotRef]*PendingSlot{}, codes: map[string]string{}, loads: map[string]*LoadCall{},
+		resumes: map[string]*autoResume{}}
 }
 
 // Run follows the hub until ctx ends.
@@ -129,10 +132,14 @@ func (s *Service) Run(ctx context.Context) {
 	for _, st := range s.hub.Snapshot() {
 		s.onStatus(ctx, st)
 	}
+	tick := time.NewTicker(resumeTick)
+	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-tick.C:
+			s.autoResume(ctx, time.Now())
 		case m, ok := <-msgs:
 			if !ok {
 				return
@@ -159,6 +166,9 @@ func busy(st printer.State) bool {
 
 // Runout tells whether a paused printer stopped because filament ran out.
 func Runout(st printer.Status) bool {
+	if st.Runout != nil {
+		return st.Runout.Stopped
+	}
 	texts := []string{st.PrintErrorText}
 	for _, e := range st.Errors {
 		texts = append(texts, e.Text)
@@ -229,11 +239,22 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		delete(s.asked, st.ID)
 	}
 	ref, haveRef := s.lastActive[st.ID]
+	if st.Runout != nil {
+		ref, haveRef = slotRef{unit: st.Runout.Unit, slot: st.Runout.Slot}, true
+	}
 	needRunout := st.State == printer.StatePaused && Runout(st) && haveRef && !s.asked[st.ID] && !s.isPlanned(st.ID, ref)
 	if needRunout {
 		s.asked[st.ID] = true
+		for _, a := range s.open {
+			if a.PrinterID == st.ID && (slotRef{a.Unit, a.Slot, a.ExtID}) == ref {
+				needRunout = false // the spool is in already and asked about
+			}
+		}
 	}
 	prev := known[ref]
+	if prev.typ == "" && st.Runout != nil {
+		prev = desc{typ: st.Runout.Type, color: st.Runout.Color}
+	}
 	var name []*store.SpoolAsk
 	var later []*PendingSlot
 	if !busy(st.State) {

@@ -407,7 +407,7 @@
       <div class="top">
         <div class="head">
           <span class="tag {t.level}"
-            >{t.kind === 'bed' && t.level === 'critical' ? 'Printer stopped the print' : heading[t.kind]}{t.kind ===
+            >{t.kind === 'bed' && t.level === 'critical' ? 'Printer stopped the print' : t.kind === 'stopped' && (p?.resuming || t.auto?.state === 'resuming') ? 'Print goes on' : heading[t.kind]}{t.kind ===
               'stopped' || t.level === 'critical'
               ? ` - ${minutes(t.since)}`
               : ''}</span
@@ -415,7 +415,11 @@
           <h2>
             {name(p, t.printer_id)}:
             {#if t.kind === 'stopped'}
-              {t.runout && t.slot ? `filament ran out in ${t.slot.name}` : t.reason || 'paused'}
+              {p?.resuming || t.auto?.state === 'resuming'
+                ? 'resuming, nothing to do'
+                : t.runout && t.slot
+                  ? `filament ran out in ${t.slot.name}`
+                  : t.reason || 'paused'}
             {:else if t.kind === 'bed' && t.level === 'critical'}
               {t.reason || 'the print failed'} - check the printer, then clear the plate
             {:else if t.kind === 'bed'}
@@ -458,7 +462,9 @@
         {/if}
       </div>
 
-      {#if t.kind === 'stopped' && t.runout && p && t.slot}
+      {#if t.kind === 'stopped' && (p?.resuming || t.auto?.state === 'resuming')}
+        <span class="step">The printer heats the nozzle and feeds the filament. This takes about 2 minutes, then it prints on.</span>
+      {:else if t.kind === 'stopped' && t.runout && p && t.slot}
         {@const tr = slotNow(p, t)}
         {@const ss = slotState(tr, t.slot.name)}
         {@const a = t.ask}
@@ -474,7 +480,16 @@
           {#if a?.prev_color}<span class="dim">Colour #{a.prev_color} - the same spool as before (the slot ran empty)</span>{/if}
           <SlotMap {p} target={t.slot} want={{ name: prevName(a), color: a?.prev_color }} />
           {#if ss.text}<span class="slotstate {ss.cls}">{ss.text}</span>{/if}
-          {#if a && !answered(a)}
+          {#if t.auto?.state === 'wait'}
+            <div class="put small"><span class="num">2</span><span>That is all: the farm resumes the print itself when the spool is in.</span></div>
+          {:else if t.auto?.state === 'soon'}
+            <div class="put small"><span class="num">2</span><span>The spool is in. The farm resumes the print in a few seconds.</span></div>
+          {:else if t.auto?.state === 'failed'}
+            <span class="slotstate warn">The farm could not resume the print: {t.auto.note}. Look at the printer screen.</span>
+          {/if}
+          {#if a && !answered(a) && t.auto && t.auto.state !== 'failed'}
+            <SpoolQuestion ask={a} question="" hideSame onanswered={load} />
+          {:else if a && !answered(a)}
             <button class="confirm" disabled={confirming[a.id] || !a.prev_type} onclick={() => confirmSame(a)}>
               <span class="num">2</span>
               {confirming[a.id] ? 'Saving...' : `Confirm: ${prevName(a)} is in ${t.slot.name}`}
@@ -483,6 +498,7 @@
           {:else if a}
             <SpoolQuestion ask={a} question={`Confirmed for ${t.slot.name}:`} onanswered={load} />
           {/if}
+          {#if !t.auto || t.auto.state === 'failed'}
           <div class="put small">
             <span class="num">3</span>
             <span>Press Resume on the printer screen, or</span>
@@ -490,6 +506,7 @@
               >{resuming[p.id] ? 'Resuming...' : 'Resume print'}</button
             >
           </div>
+          {/if}
         </div>
       {:else if (t.kind === 'stopped' && t.runout) || t.kind === 'spool'}
         <div class="cols">

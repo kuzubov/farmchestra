@@ -155,6 +155,7 @@ export interface Status {
   recording?: '' | 'on' | 'off';
   recording_mode?: 'off' | 'once' | 'always';
   stage?: string;
+  resuming?: boolean; // still paused, but already heating and feeding for the print
   bed_job?: BedJob;
   plate?: PlateState;
   plate_code?: string;
@@ -395,6 +396,8 @@ export interface OperatorTask {
   reason?: string;
   code?: string; // the printer's code of the error (kind 'error'): it can be hidden
   runout?: boolean;
+  // The farm resumes this print itself once the spool is in.
+  auto?: { state: 'wait' | 'soon' | 'resuming' | 'failed'; note?: string };
   slot?: { unit: number; slot: number; ext_id?: number; name: string };
   ask?: SpoolAsk;
   bed?: BedJob;

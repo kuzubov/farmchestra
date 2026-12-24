@@ -133,6 +133,25 @@ type HMSError struct {
 	Level string `json:"level,omitempty"` // critical, warning, info, ignore
 	URL   string `json:"url,omitempty"`   // vendor wiki article
 	Note  string `json:"note,omitempty"`  // farm note from the rule for this code
+	// Own is the level given by the driver, for codes that are in no catalog.
+	Own string `json:"-"`
+}
+
+// Runout is a spool that ran out during the running print, as reported by a
+// printer that names the slot (Creality CFS).
+type Runout struct {
+	Unit  int       `json:"unit"`
+	Slot  int       `json:"slot"`
+	Type  string    `json:"type,omitempty"` // what the slot held
+	Color string    `json:"color,omitempty"`
+	At    time.Time `json:"at"`
+	// Stopped: the printer stopped the print for it. Before that the print goes
+	// on with the filament left in the tube.
+	Stopped bool `json:"stopped"`
+	// Backup: another slot holds the same filament, the printer goes on from it.
+	Backup bool `json:"backup,omitempty"`
+	// Faults counts the errors the printer sent since the spool ran out.
+	Faults int `json:"-"`
 }
 
 // Status is a full snapshot of one printer.
@@ -204,6 +223,11 @@ type Status struct {
 	// Stage is what the printer is doing right now when it says so
 	// ("Auto bed leveling", "Calibrating motor noise"); "" otherwise.
 	Stage string `json:"stage,omitempty"`
+	// Resuming: still paused by its own word, but already on its way back to
+	// printing (a Creality K2 heats, feeds and purges for about 2 minutes).
+	Resuming bool `json:"resuming,omitempty"`
+	// Runout is a spool that ran out during this print, nil when none.
+	Runout *Runout `json:"runout,omitempty"`
 	// BedJob, filled by the server, is the print still on the bed: set when a
 	// print ends, cleared when the user confirms the bed is clear. The printer
 	// takes no new print from the farm until then.

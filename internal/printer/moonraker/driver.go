@@ -59,6 +59,7 @@ type Driver struct {
 	lastSweep time.Time
 	moved     chan string // addresses found by a scan started from the UI
 	layers    layerIndex  // layer starts of the file being printed
+	watch     watch       // runouts, errors and a pause being ended (Creality)
 }
 
 // New creates a driver.
@@ -66,7 +67,7 @@ func New(cfg printer.Config, log *slog.Logger, opts Options) *Driver {
 	return &Driver{
 		cfg: cfg, log: log.With("printer", cfg.ID), opts: opts,
 		http: &http.Client{Timeout: httpTimeout},
-		host: cfg.Host, doc: map[string]any{}, moved: make(chan string, 1),
+		host: cfg.Host, doc: map[string]any{}, moved: make(chan string, 1), watch: newWatch(),
 	}
 }
 
@@ -258,6 +259,11 @@ func (d *Driver) session(ctx context.Context) error {
 					d.applyDelta(delta, false)
 				}
 			}
+		case m.Method == "notify_gcode_response":
+			var lines []string
+			if json.Unmarshal(m.Params, &lines) == nil {
+				d.gcodeResponse(lines)
+			}
 		case m.Method == "notify_klippy_ready":
 			// Klipper restarted: objects may have changed, subscribe again.
 			if subID, err = subscribe(); err != nil {
@@ -276,10 +282,28 @@ func (d *Driver) applyDelta(delta map[string]any, full bool) {
 		d.doc = map[string]any{}
 	}
 	merge(d.doc, delta)
+	d.watch.observe(d.doc, time.Now())
 	d.online = true
 	st := d.buildLocked()
 	d.mu.Unlock()
 	d.sink.UpdateStatus(st)
+}
+
+// gcodeResponse reads the printer's console for errors with a code.
+func (d *Driver) gcodeResponse(lines []string) {
+	d.mu.Lock()
+	found := false
+	for _, l := range lines {
+		if d.watch.message(l, d.doc, time.Now()) {
+			found = true
+			d.log.Warn("printer error", "msg", l)
+		}
+	}
+	st := d.buildLocked()
+	d.mu.Unlock()
+	if found {
+		d.sink.UpdateStatus(st)
+	}
 }
 
 // availableObjects returns the wanted objects this printer actually has.
@@ -311,9 +335,13 @@ func (d *Driver) Command(ctx context.Context, a printer.Action) error {
 	online := d.online
 	host := d.host
 	_, hasLED := d.doc["output_pin LED"]
+	resuming := d.watch.resuming
 	d.mu.Unlock()
 	if !online {
 		return printer.ErrOffline
+	}
+	if a == printer.ActionResume && resuming {
+		return &printer.RejectedError{Reason: "it is resuming already"}
 	}
 	var p string
 	switch a {
@@ -336,11 +364,37 @@ func (d *Driver) Command(ctx context.Context, a printer.Action) error {
 		return printer.ErrUnsupported
 	}
 
+	// Moonraker answers when the printer is done with it: a K2 takes 15 s to
+	// pause and 2 minutes to resume. A refusal comes at once, so only that is
+	// waited for; the request itself is not cut off.
+	done := make(chan error, 1)
+	go func() {
+		err := d.post(host, p)
+		if err != nil {
+			d.log.Warn("command failed", "path", p, "err", err)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(httpTimeout):
+	case <-ctx.Done():
+	}
+	return printer.ErrNoAck
+}
+
+// commandTimeout is how long a printer may take to carry out a command.
+const commandTimeout = 10 * time.Minute
+
+func (d *Driver) post(host, p string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("http://%s:%d%s", host, defaultPort, p), nil)
 	if err != nil {
 		return err
 	}
-	resp, err := d.http.Do(req)
+	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
 		return printer.ErrOffline
 	}
@@ -527,6 +581,8 @@ func (d *Driver) buildLocked() printer.Status {
 	st.UpdatedAt = time.Now()
 	applyStatus(d.doc, &st)
 	d.fixLayers(&st)
+	d.watch.apply(&st, st.UpdatedAt)
+	st.ErrorsKnown = d.online && d.creality
 	st.Online = d.online
 	if !d.online {
 		st.State = printer.StateOffline

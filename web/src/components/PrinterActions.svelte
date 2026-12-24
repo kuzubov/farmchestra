@@ -59,7 +59,9 @@
     <button class="danger solid" onclick={(e) => run('stop', e)}>Stop</button>
     <button onclick={cancel}>Cancel</button>
   {:else}
-    {#if canResume}
+    {#if canResume && p.resuming}
+      <button disabled title="The printer heats and feeds the filament, then prints on">Resuming...</button>
+    {:else if canResume}
       <button class="primary" disabled={!!busy} onclick={(e) => run('resume', e)}>
         {busy === 'resume' ? '...' : 'Resume'}
       </button>

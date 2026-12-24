@@ -50,8 +50,10 @@ type Task struct {
 	// Code is the printer's code of the error (task "error"): it can be hidden.
 	Code string `json:"code,omitempty"`
 	// Runout: the print stopped because the filament ran out of Slot.
-	Runout bool     `json:"runout,omitempty"`
-	Slot   *SlotRef `json:"slot,omitempty"`
+	Runout bool `json:"runout,omitempty"`
+	// Auto: the farm resumes this print itself once the spool is in.
+	Auto *Auto    `json:"auto,omitempty"`
+	Slot *SlotRef `json:"slot,omitempty"`
 	// Ask is the spool question of this task, when there is one.
 	Ask *store.SpoolAsk `json:"ask,omitempty"`
 	// Bed: the print waiting to be taken off.
@@ -106,6 +108,7 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 					a := a
 					t.Ask = &a
 					t.Slot = &SlotRef{a.Unit, a.Slot, a.ExtID, a.SlotName}
+					t.Runout = true // also when the farm was restarted during the pause
 					asks = append(asks[:i:i], asks[i+1:]...)
 					break
 				}
@@ -120,6 +123,13 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 						break
 					}
 				}
+			}
+			if r := st.Runout; t.Slot == nil && r != nil {
+				t.Slot = &SlotRef{Unit: r.Unit, Slot: r.Slot, Name: slotName(st, printer.Tray{Unit: r.Unit, Slot: r.Slot})}
+			}
+			t.Auto = s.autoState(st)
+			if st.Resuming {
+				t.Level = LevelWarning // nobody has to run
 			}
 			out.Tasks = append(out.Tasks, t)
 		case st.BedJob != nil && !busy(st.State):

@@ -16,6 +16,12 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   farm tells the printer one colour for all slots, so that it goes on from one spool to the next, and counts each
   spool as what it really is; chips can stay on the spools. More spools can be planned in order: the page says
   which one goes into which slot, and which slots to leave empty so that the order is kept. "Any leftover" is not taken off the stock.
+- Creality K2: the farm sees a spool that ran out in the CFS. It says so at once, while the print still goes on with the filament
+  left in the tube, and again when the printer stops for it, with the slot and the filament to put in. When a new spool is in
+  that slot for 15 seconds the farm resumes the print itself; if that does not work within 5 minutes it calls the operator
+  and does not try again. A pause made by a person or for another error is left alone.
+- Creality K2: errors the printer sends with a code are shown like those of a Bambu printer. While the printer heats and feeds the
+  filament after a pause, the pages say "resuming" and offer no second Resume.
 - Slots show a badge for spools with a chip, and the grams left by the farm's count. The check before a print uses that count.
 
 ## [1.2.0] - 2026-12-24

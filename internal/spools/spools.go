@@ -339,7 +339,14 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		s.runout(ctx, st, p, k, openFeeds, progress, now)
 		haveFeeds, changed = false, true
 	}
-	if st.State == printer.StatePaused && p.Active != "" {
+	if r := st.Runout; r != nil {
+		// A Creality CFS names the slot, minutes before the print stops for it.
+		codes["pause"] = true
+		if k := key(r.Unit, r.Slot, 0); p.watched && !p.codes["pause"] && p.Slots[k] != nil {
+			s.runout(ctx, st, p, k, openFeeds, progress, now)
+			haveFeeds, changed = false, true
+		}
+	} else if st.State == printer.StatePaused && p.Active != "" {
 		// Without the slot: "filament ran out, insert a new one" and a pause.
 		waits := strings.HasSuffix(st.PrintError, "_8011")
 		if st.Brand != "bambu" {
