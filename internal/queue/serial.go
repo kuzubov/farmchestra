@@ -48,6 +48,9 @@ func taskPlate(t store.Task, plate int) store.TaskPlate {
 func piecesOf(mf modelFile, tp store.TaskPlate) int { return piecesOfOne(mf, tp) * max(1, mf.copies) }
 
 func piecesOfOne(mf modelFile, tp store.TaskPlate) int {
+	if mf.mix != nil {
+		return 1 // counted in sets
+	}
 	own := projects.PrinterModel(mf.file.ProjectFile)
 	for model, n := range tp.PerPlate {
 		if n > 0 && projects.SameModel(model, own) {

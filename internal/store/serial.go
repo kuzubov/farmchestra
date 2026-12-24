@@ -44,7 +44,7 @@ func (s *Store) CountTaskJob(ctx context.Context, id int64) error {
 		return err
 	}
 	if pieces > 0 {
-		return s.SetJobGood(ctx, id, pieces)
+		return s.SetJobGood(ctx, id, pieces, nil)
 	}
 	task, plate, err := s.JobTask(ctx, id)
 	if err != nil || task == 0 {
@@ -55,18 +55,20 @@ func (s *Store) CountTaskJob(ctx context.Context, id int64) error {
 
 // SetJobGood sets how many pieces of an ended serial print are good (also of
 // a stopped one: some pieces may be saved) and corrects its task by the
-// difference, so missing pieces are printed again.
-func (s *Store) SetJobGood(ctx context.Context, id int64, good int) error {
+// difference, so missing pieces are printed again. kinds are the good pieces
+// of every kind for a print of a mixed task (good is then their sum); nil is
+// enough when all or none are good.
+func (s *Store) SetJobGood(ctx context.Context, id int64, good int, kinds []int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var ended, rejected string
+	var ended, rejected, kindText string
 	var task int64
 	var plate, pieces, old int
-	if err := tx.QueryRowContext(ctx, `SELECT ended_at, rejected_at, task_id, task_plate, pieces, good FROM print_jobs WHERE id = ?`, id).
-		Scan(&ended, &rejected, &task, &plate, &pieces, &old); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT ended_at, rejected_at, task_id, task_plate, pieces, good, kinds FROM print_jobs WHERE id = ?`, id).
+		Scan(&ended, &rejected, &task, &plate, &pieces, &old, &kindText); err != nil {
 		return err
 	}
 	switch {
@@ -76,6 +78,12 @@ func (s *Store) SetJobGood(ctx context.Context, id int64, good int) error {
 		return ErrJobRunning
 	case rejected != "":
 		return ErrJobRejected
+	}
+	jk := parseJobKinds(kindText)
+	if jk != nil {
+		return s.setKindsGood(ctx, tx, id, task, plate, pieces, good, jk, kinds)
+	}
+	switch {
 	case good < 0 || good > pieces:
 		return fmt.Errorf("%w (%d)", ErrGoodPieces, pieces)
 	case good == old:

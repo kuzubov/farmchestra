@@ -53,7 +53,8 @@ type pending struct {
 	printerID string
 	task      int64
 	plate     int
-	pieces    int // pieces on the plate of a serial task (0 = ordinary)
+	pieces    int   // pieces on the plate of a serial task (0 = ordinary)
+	counts    []int // of them, of every kind of a mixed task
 	at        time.Time
 	waiting   string // id of the prepared print waiting for confirmation: kept until then
 }
@@ -154,6 +155,9 @@ type modelFile struct {
 	// layout); the times and weights of plates are then of all of them.
 	copies int
 	layout projects.Layout // with copies > 1
+	// mix: the project holds several kinds of product (a mixed task). copies,
+	// layout and the pieces of the plan then count whole sets of them.
+	mix *projects.Mix
 }
 
 // variantModels lists, for every printer model of the variant's projects and
@@ -392,7 +396,7 @@ func (q *Queue) Update(ctx context.Context, id int64, in TaskInput) error {
 		}
 		q.log.Info("task colours reset", "task", id)
 	}
-	if t.Pieces > 0 && in.PerPlate != nil {
+	if t.Pieces > 0 && in.PerPlate != nil && len(t.Kinds) == 0 {
 		if err := checkPerPlate(in.PerPlate); err != nil {
 			return err
 		}
@@ -412,12 +416,31 @@ func (q *Queue) SetPlate(ctx context.Context, id int64, p store.TaskPlate, reaso
 	if p.Copies < 0 || p.Copies > 10000 || p.Done < 0 || p.Done > 10000 {
 		return fmt.Errorf("%w: copies and done must be 0 to 10000", ErrInput)
 	}
+	t, err := q.store.GetTask(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(t.Kinds) > 0 {
+		return fmt.Errorf("%w: the task makes several kinds: change the number of a kind", ErrInput)
+	}
 	e, err := q.store.SetTaskPlate(ctx, id, p, strings.TrimSpace(reason), time.Now())
 	if err != nil || e == nil {
 		return err
 	}
 	q.log.Info("task plate set by hand", "task", id, "plate", p.Plate, "copies", fmt.Sprintf("%d->%d", e.CopiesFrom, e.CopiesTo),
 		"done", fmt.Sprintf("%d->%d", e.DoneFrom, e.DoneTo), "reason", e.Reason)
+	return nil
+}
+
+// SetKind sets how many good pieces of a kind (from 1) a mixed task makes.
+func (q *Queue) SetKind(ctx context.Context, id int64, kind, pieces int) error {
+	if pieces < 0 || pieces > maxPieces {
+		return fmt.Errorf("%w: pieces must be 0 to %d", ErrInput, maxPieces)
+	}
+	if err := q.store.SetTaskKind(ctx, id, kind, pieces); err != nil {
+		return err
+	}
+	q.log.Info("task kind set by hand", "task", id, "kind", kind, "pieces", pieces)
 	return nil
 }
 
@@ -447,11 +470,27 @@ func (q *Queue) Delete(ctx context.Context, id int64) error {
 func (q *Queue) Order(ctx context.Context, ids []int64) error { return q.store.OrderTasks(ctx, ids) }
 
 // printing counts the running prints of each task plate, with the ones sent
-// that the printer has not reported yet.
+// that the printer has not reported yet. A mixed task also has the pieces of
+// its kinds, under the plates -1, -2, ...
 func (q *Queue) printing(ctx context.Context) (map[int64]map[int]int, error) {
 	out, err := q.store.TaskPrinting(ctx)
 	if err != nil {
 		return nil, err
+	}
+	kinds, err := q.store.KindsPrinting(ctx)
+	if err != nil {
+		return nil, err
+	}
+	addKinds := func(task int64, counts []int) {
+		for i, n := range counts {
+			if out[task] == nil {
+				out[task] = map[int]int{}
+			}
+			out[task][-1-i] += n
+		}
+	}
+	for task, counts := range kinds {
+		addKinds(task, counts)
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -472,9 +511,17 @@ func (q *Queue) printing(ctx context.Context) (map[int64]map[int]int, error) {
 			out[p.task] = map[int]int{}
 		}
 		out[p.task][p.plate] += max(1, p.pieces)
+		addKinds(p.task, p.counts)
 	}
 	q.pending = keep
 	return out, nil
+}
+
+// KindView is one kind of a mixed task.
+type KindView struct {
+	store.TaskKind
+	Printing int `json:"printing"`
+	Left     int `json:"left"` // still to be started
 }
 
 // PlateView is one plate of a task.
@@ -508,6 +555,8 @@ type PlateCheck struct {
 	EndAt time.Time `json:"end_at,omitzero"`
 	// Pieces is how many pieces the print gives (serial tasks).
 	Pieces int `json:"pieces,omitempty"`
+	// Counts are the pieces of every kind (mixed task).
+	Counts []int `json:"counts,omitempty"`
 }
 
 // Candidate is a printer a task may go to (allowed, with a slicer project for
@@ -538,6 +587,7 @@ type Candidate struct {
 // TaskView is a task with what the queue knows about it.
 type TaskView struct {
 	store.Task
+	Kinds       []KindView  `json:"kinds,omitempty"` // of a mixed task
 	Plates      []PlateView `json:"plates"`
 	ProjectCode string      `json:"project_code"`
 	ProjectName string      `json:"project_name"`
@@ -597,7 +647,8 @@ type taskState struct {
 	project *store.Project
 	models  []modelFile
 	allowed map[string]bool
-	left    map[int]int
+	left    map[int]int // plate -> prints (serial tasks: pieces, mixed: sets) to start
+	kinds   []int       // the pieces of every kind to start
 }
 
 // TaskName is the name shown for a task: its own, or the product and variant.
@@ -805,6 +856,13 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 	}
 	s := &taskState{project: p, models: variantModels(files, t.Variant, q.projects), allowed: map[string]bool{},
 		left: map[int]int{}}
+	if len(t.Kinds) > 0 {
+		for i := range s.models {
+			if s.models[i].mix = projects.MetaOf(s.models[i].file.ProjectFile).Mix; s.models[i].mix == nil && s.models[i].problem == "" {
+				s.models[i].problem = "the project does not hold the kinds of this task any more"
+			}
+		}
+	}
 	if t.Pieces > 0 && t.AutoCopies > 0 && t.Status != store.TaskDone {
 		for i := range s.models {
 			s.models[i].layOut(q.projects.Layout(p, s.models[i].file.ProjectFile, s.models[i].model), t.AutoCopies)
@@ -847,6 +905,11 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 	} else {
 		v.Problem = "the variant has no slicer project for a printer any more"
 	}
+	for i, k := range t.Kinds {
+		kv := KindView{TaskKind: k, Printing: printing[-1-i]}
+		kv.Left = piecesLeft(k.Pieces, k.Done, kv.Printing, k.Spare)
+		s.kinds, v.Kinds = append(s.kinds, kv.Left), append(v.Kinds, kv)
+	}
 	for _, tp := range t.Plates {
 		pv := PlateView{TaskPlate: tp, Printing: printing[tp.Plate], Models: []string{}}
 		pv.Left = piecesLeft(tp.Copies, tp.Done, pv.Printing, t.Spare)
@@ -861,6 +924,9 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 				pv.Models = append(pv.Models, mf.model)
 				if t.Pieces > 0 {
 					n := piecesOf(mf, tp)
+					if mf.mix != nil {
+						n *= mf.mix.SetSize()
+					}
 					if pv.PerModel == nil {
 						pv.Per, pv.PerModel = n, map[string]int{}
 					}
@@ -878,6 +944,13 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 			}
 		}
 		s.left[tp.Plate] = pv.Left
+		if len(s.kinds) > 0 {
+			pv.Left = 0
+			for _, n := range s.kinds {
+				pv.Left += n
+			}
+			s.left[tp.Plate] = s.setsLeft()
+		}
 		v.Plates = append(v.Plates, pv)
 	}
 	s.view = v
@@ -925,16 +998,26 @@ func (q *Queue) candidates(s *taskState, printers []printer.Status, held map[str
 				}
 				tp := taskPlate(s.view.Task, pl.Index)
 				copies := mf.copiesFor(tp, s.left[pl.Index])
-				r, err := q.sender.Check(mf.file.ProjectFile, st.ID, pl.Index, launch.Options{Colors: s.view.Colors, Fixed: s.view.ColorSet, Copies: copies})
+				opt := launch.Options{Colors: s.view.Colors, Fixed: s.view.ColorSet, Copies: copies}
+				if mf.mix != nil {
+					opt.Copies, opt.Counts = 0, mixCounts(mf.mix, s.kinds, copies)
+				}
+				r, err := q.sender.Check(mf.file.ProjectFile, st.ID, pl.Index, opt)
 				if err != nil {
 					continue
 				}
-				if mf.copies > 1 { // the layout knows better than n times one copy
+				if mf.mix != nil {
+					share := mixShare(mf.mix, opt.Counts, copies)
+					r.TimeS, r.WeightG = int(float64(mf.layout.Time(copies))*share), mf.layout.Weight(copies)*share
+				} else if mf.copies > 1 { // the layout knows better than n times one copy
 					r.TimeS, r.WeightG = mf.layout.Time(copies), mf.layout.Weight(copies)
 				}
 				pc := PlateCheck{Plate: pl.Index, Check: r}
 				if s.view.Pieces > 0 {
 					pc.Pieces = piecesOfOne(mf, tp) * max(1, copies)
+				}
+				if mf.mix != nil {
+					pc.Pieces, pc.Counts = sum(opt.Counts), opt.Counts
 				}
 				c.Plates = append(c.Plates, pc)
 				c.Ready = c.Ready || r.OK
@@ -1029,6 +1112,10 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 	if t.Pieces > 0 {
 		opt.Pieces = piecesOfOne(mf, taskPlate(*t, plate)) * max(1, opt.Copies)
 	}
+	if mf.mix != nil {
+		opt.Counts = mixCounts(mf.mix, s.kinds, opt.Copies)
+		opt.Copies, opt.Pieces = 0, sum(opt.Counts)
+	}
 	// Under the rules "same" and "one" the colours of this print are fixed for
 	// the task now, before the long send: a plate started on another printer
 	// meanwhile must take them too. They are let go again when the send fails.
@@ -1040,7 +1127,7 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 	}
 	wasStarted := taskStarted(*t, printing[t.ID])
 	// Reserve the copy before the long send, so no one else gets it.
-	mine := pending{printerID: printerID, task: taskID, plate: plate, pieces: opt.Pieces, at: time.Now()}
+	mine := pending{printerID: printerID, task: taskID, plate: plate, pieces: opt.Pieces, counts: opt.Counts, at: time.Now()}
 	q.mu.Lock()
 	q.pending = append(q.pending, mine)
 	q.mu.Unlock()
@@ -1119,7 +1206,7 @@ func (q *Queue) Confirm(ctx context.Context, id string) (launch.Result, error) {
 		w.undo()
 		q.mu.Lock()
 		for i, p := range q.pending {
-			if p == w.mine {
+			if p.printerID == w.mine.printerID && p.task == w.mine.task && p.plate == w.mine.plate && p.at.Equal(w.mine.at) {
 				q.pending = append(q.pending[:i], q.pending[i+1:]...)
 				break
 			}

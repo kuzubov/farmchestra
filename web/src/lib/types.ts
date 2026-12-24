@@ -20,6 +20,7 @@ export interface BedJob {
   printer_reason?: string;
   pieces?: number; // serial print: pieces on the plate
   good?: number; // good ones counted so far
+  kinds?: { name: string; pieces: number; good: number }[]; // several kinds of product on the plate
 }
 
 export interface Tray {

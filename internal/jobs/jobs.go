@@ -153,9 +153,9 @@ func (t *Tracker) Run(ctx context.Context) {
 	t.retryCleanups(ctx)
 	if beds, err := t.store.BedJobs(ctx); err == nil {
 		for _, b := range beds {
-			pieces, good := t.pieces(ctx, b.JobID)
-			t.hub.SetBedJob(b.PrinterID, &printer.BedJob{JobID: b.JobID, Name: b.Name, Result: b.Result, Since: b.Since,
-				PrinterReason: b.PrinterReason, Pieces: pieces, Good: good})
+			bj := &printer.BedJob{JobID: b.JobID, Name: b.Name, Result: b.Result, Since: b.Since, PrinterReason: b.PrinterReason}
+			t.pieces(ctx, bj)
+			t.hub.SetBedJob(b.PrinterID, bj)
 		}
 	}
 	for {
@@ -325,7 +325,7 @@ func (t *Tracker) started(ctx context.Context, id string, unseen bool) {
 		link = e.JobLink
 		j.Source = store.SourceFarm
 		j.ProjectID, j.ProjectFileID, j.ProjectRun, j.Timelapse = e.ProjectID, e.FileID, e.Run, e.Timelapse
-		j.TaskID, j.TaskPlate, j.TaskPieces = e.TaskID, e.Plate, e.Pieces
+		j.TaskID, j.TaskPlate, j.TaskPieces, j.TaskKinds = e.TaskID, e.Plate, e.Pieces, e.Kinds
 		if j.File == "" || strings.HasPrefix(j.File, "/data/") { // H2D reports the plate inside the 3mf
 			j.File = e.Path
 		}
@@ -796,13 +796,20 @@ func attention(errs []printer.HMSError) string {
 	return "needs attention: " + strings.Join(items, "; ")
 }
 
-// pieces are the pieces and the good ones of a serial print (0, 0 otherwise).
-func (t *Tracker) pieces(ctx context.Context, jobID int64) (int, int) {
-	pieces, good, err := t.store.JobPieces(ctx, jobID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		t.log.Error("pieces of the print", "job", jobID, "err", err)
+// pieces fills in the pieces and the good ones of a serial print.
+func (t *Tracker) pieces(ctx context.Context, b *printer.BedJob) {
+	var err error
+	if b.Pieces, b.Good, err = t.store.JobPieces(ctx, b.JobID); err == nil && b.Pieces > 0 {
+		var kinds []store.JobKind
+		kinds, err = t.store.JobKinds(ctx, b.JobID)
+		b.Kinds = nil
+		for _, k := range kinds {
+			b.Kinds = append(b.Kinds, printer.BedKind{Name: k.Name, Pieces: k.Pieces, Good: k.Good})
+		}
 	}
-	return pieces, good
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		t.log.Error("pieces of the print", "job", b.JobID, "err", err)
+	}
 }
 
 // setBed records (b != nil) or clears the print on the bed of a printer.
@@ -811,7 +818,7 @@ func (t *Tracker) setBed(ctx context.Context, printerID string, b *printer.BedJo
 	if b == nil {
 		err = t.store.ClearBedJob(ctx, printerID)
 	} else {
-		b.Pieces, b.Good = t.pieces(ctx, b.JobID)
+		t.pieces(ctx, b)
 		err = t.store.SetBedJob(ctx, store.BedJob{PrinterID: printerID, JobID: b.JobID, Name: b.Name, Result: b.Result,
 			Since: b.Since, PrinterReason: b.PrinterReason})
 	}
@@ -833,8 +840,9 @@ var ErrNotFinished = errors.New("only a finished print can be marked bad")
 // the printer stopped itself the user confirms or completes what it reported.
 // rejected: the print finished but came out bad (reason says why); a queue
 // plate is then printed again. good: how many pieces of a serial print are
-// good (nil = as counted: all of a finished print, none of a stopped one).
-func (t *Tracker) BedClear(ctx context.Context, printerID, reason string, rejected bool, good *int) error {
+// good (nil = as counted: all of a finished print, none of a stopped one);
+// kinds, the good pieces of every kind, stand for it when the plate holds several.
+func (t *Tracker) BedClear(ctx context.Context, printerID, reason string, rejected bool, good *int, kinds []int) error {
 	st, ok := t.hub.Get(printerID)
 	if !ok {
 		return fmt.Errorf("printer %s not found", printerID)
@@ -864,8 +872,12 @@ func (t *Tracker) BedClear(ctx context.Context, printerID, reason string, reject
 			return err
 		}
 	}
-	if b := st.BedJob; b != nil && good != nil && !rejected {
-		if err := t.SetGood(ctx, b.JobID, *good); err != nil {
+	if b := st.BedJob; b != nil && (good != nil || kinds != nil) && !rejected {
+		n := 0
+		if good != nil {
+			n = *good
+		}
+		if err := t.SetGood(ctx, b.JobID, n, kinds); err != nil {
 			return err
 		}
 	}
@@ -875,12 +887,13 @@ func (t *Tracker) BedClear(ctx context.Context, printerID, reason string, reject
 }
 
 // SetGood sets how many pieces of a serial print are good; the queue prints
-// what is missing.
-func (t *Tracker) SetGood(ctx context.Context, jobID int64, good int) error {
-	if err := t.store.SetJobGood(ctx, jobID, good); err != nil {
+// what is missing. kinds, the good pieces of every kind, stand for good when
+// the plate holds several.
+func (t *Tracker) SetGood(ctx context.Context, jobID int64, good int, kinds []int) error {
+	if err := t.store.SetJobGood(ctx, jobID, good, kinds); err != nil {
 		return err
 	}
-	t.log.Info("good pieces", "job", jobID, "good", good)
+	t.log.Info("good pieces", "job", jobID, "good", good, "kinds", kinds)
 	return nil
 }
 

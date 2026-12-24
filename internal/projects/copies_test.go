@@ -92,3 +92,30 @@ func TestLayoutTime(t *testing.T) {
 		t.Fatal("one copy")
 	}
 }
+
+func TestCopyKinds(t *testing.T) {
+	object := func(id, name string) string {
+		return "  <object id=\"" + id + "\">\n    <metadata key=\"name\" value=\"" + name + "\"/>\n  </object>\n"
+	}
+	settings := "<config>\n" + object("2", "K1 a") + object("4", "K2 b") + "  <plate>\n    <metadata key=\"plater_id\" value=\"1\"/>\n" +
+		instanceText("2", "0", "100") + instanceText("2", "1", "120") + instanceText("4", "0", "90") + "  </plate>\n</config>"
+	for _, c := range []struct{ counts, want []int }{{[]int{1, 3}, []int{2, 3}}, {[]int{2, 0}, []int{4, 0}}, {[]int{0, 1}, []int{0, 1}}} {
+		model, plates, err := copyKinds([]byte(copyModel), []byte(settings), c.counts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, id := range []string{"2", "4"} {
+			items := strings.Count(string(model), `<item objectid="`+id+`"`)
+			placed := strings.Count(string(plates), `key="object_id" value="`+id+`"`)
+			if items != c.want[i] || placed != c.want[i] {
+				t.Errorf("%v: object %s: %d items, %d instances, want %d", c.counts, id, items, placed, c.want[i])
+			}
+		}
+	}
+	if _, _, err := copyKinds([]byte(copyModel), []byte(settings), []int{0, 0}); err == nil {
+		t.Error("an empty plate was accepted")
+	}
+	if _, _, err := copyKinds([]byte(copyModel), []byte(settings), []int{1}); err == nil {
+		t.Error("an object of an unknown kind was accepted")
+	}
+}

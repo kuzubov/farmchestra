@@ -818,8 +818,8 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 
 // BedKeeper knows which printers still have a print on the bed (jobs.Tracker).
 type BedKeeper interface {
-	BedClear(ctx context.Context, printerID, reason string, rejected bool, good *int) error
-	SetGood(ctx context.Context, jobID int64, good int) error
+	BedClear(ctx context.Context, printerID, reason string, rejected bool, good *int, kinds []int) error
+	SetGood(ctx context.Context, jobID int64, good int, kinds []int) error
 	StopReason(ctx context.Context, jobID int64, reason string) error
 	MarkBad(ctx context.Context, jobID int64, reason string, reprint bool) error
 	UnmarkBad(ctx context.Context, jobID int64) error
@@ -840,9 +840,11 @@ func (s *Server) handleBedClear(w http.ResponseWriter, r *http.Request) {
 		Rejected bool `json:"rejected"`
 		// Good: how many pieces of a serial print are good (left out = as counted).
 		Good *int `json:"good"`
+		// Kinds: the good pieces of every kind when the plate holds several.
+		Kinds []int `json:"kinds"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req) // the body is optional
-	if err := s.bed.BedClear(r.Context(), r.PathValue("id"), req.Reason, req.Rejected, req.Good); err != nil {
+	if err := s.bed.BedClear(r.Context(), r.PathValue("id"), req.Reason, req.Rejected, req.Good, req.Kinds); err != nil {
 		code := http.StatusNotFound
 		if errors.Is(err, jobs.ErrReasonNeeded) || errors.Is(err, jobs.ErrNotFinished) || goodRefused(err) {
 			code = http.StatusConflict
@@ -855,24 +857,29 @@ func (s *Server) handleBedClear(w http.ResponseWriter, r *http.Request) {
 
 func goodRefused(err error) bool {
 	return errors.Is(err, store.ErrNotSerial) || errors.Is(err, store.ErrGoodPieces) ||
-		errors.Is(err, store.ErrJobRunning) || errors.Is(err, store.ErrJobRejected)
+		errors.Is(err, store.ErrKindsNeeded) || errors.Is(err, store.ErrJobRunning) || errors.Is(err, store.ErrJobRejected)
 }
 
-// handleJobGood sets how many pieces of a serial print are good (PUT {"good"}).
+// handleJobGood sets how many pieces of a serial print are good (PUT {"good"},
+// or {"kinds": [n, ...]} when the plate holds several kinds).
 func (s *Server) handleJobGood(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	var req struct {
-		Good *int `json:"good"`
+		Good  *int  `json:"good"`
+		Kinds []int `json:"kinds"`
 	}
-	if err != nil || json.NewDecoder(r.Body).Decode(&req) != nil || req.Good == nil {
+	if err != nil || json.NewDecoder(r.Body).Decode(&req) != nil || (req.Good == nil && req.Kinds == nil) {
 		writeError(w, http.StatusBadRequest, "need {good}")
 		return
+	}
+	if req.Good == nil {
+		req.Good = new(int)
 	}
 	if s.bed == nil {
 		writeError(w, http.StatusNotImplemented, "not available")
 		return
 	}
-	switch err := s.bed.SetGood(r.Context(), id, *req.Good); {
+	switch err := s.bed.SetGood(r.Context(), id, *req.Good, req.Kinds); {
 	case errors.Is(err, sql.ErrNoRows):
 		writeError(w, http.StatusNotFound, "no such print")
 	case goodRefused(err):

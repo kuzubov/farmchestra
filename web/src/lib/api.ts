@@ -23,13 +23,18 @@ export function sendCommand(id: string, action: Action): Promise<CommandResult> 
 }
 
 /** Confirms the bed is clear. rejected: the finished print came out bad (reason says why). */
-export function bedClear(id: string, reason = '', rejected = false, good?: number): Promise<{ ok: boolean }> {
-  return call('POST', `/api/printers/${encodeURIComponent(id)}/bed-clear`, { reason, rejected, good });
+export function bedClear(id: string, reason = '', rejected = false, good?: number, kinds?: number[]): Promise<{ ok: boolean }> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/bed-clear`, { reason, rejected, good, kinds });
 }
 
 /** Sets how many pieces of a serial print are good; the queue prints what is missing. */
 export function setJobGood(job: number, good: number): Promise<{ ok: boolean }> {
   return call('PUT', `/api/jobs/${job}/good`, { good });
+}
+
+/** The same for a print of several kinds of product: the good ones of each. */
+export function setJobKindsGood(job: number, kinds: number[]): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/jobs/${job}/good`, { kinds });
 }
 
 /** Pieces per plate: plate -> printer model of the slicer project -> pieces. */
@@ -997,7 +1002,20 @@ export interface TaskPlate {
   extra?: number; // pieces more than asked, with the prints running and planned
 }
 
+/** One kind of product of a task that prints several on one plate. */
+export interface TaskKind {
+  name: string;
+  project_id: number;
+  variant: string;
+  pieces: number;
+  done: number;
+  spare?: number;
+  printing: number;
+  left: number;
+}
+
 export interface QueueTask {
+  kinds?: TaskKind[]; // several kinds on one plate; the project is then the farm's own mix of them
   id: number;
   project_id: number;
   project_code: string;
@@ -1061,6 +1079,7 @@ export interface PlateCheck {
   check: CheckResult;
   end_at?: string; // when the plate would end if started now
   pieces?: number; // pieces the print gives (serial task)
+  counts?: number[]; // of each kind (task with kinds)
 }
 
 /** A printer a task may go to; a free one comes with the check of every plate still to start. */
@@ -1183,7 +1202,7 @@ export function listSeries(): Promise<Series[]> {
   return call('GET', '/api/series');
 }
 
-export function createSeries(input: { name: string; notes: string; only_printers: string[]; rows: SeriesRow[] }): Promise<{ id: number }> {
+export function createSeries(input: { name: string; notes: string; only_printers: string[]; rows: SeriesRow[]; mix?: boolean }): Promise<{ id: number }> {
   return call('POST', '/api/series', input);
 }
 
@@ -1211,6 +1230,11 @@ export function deleteTask(id: number): Promise<{ ok: boolean }> {
   return call('DELETE', `/api/queue/tasks/${id}`);
 }
 
+/** Changes how many good products of a kind (from 1) a task with several kinds makes. */
+export function setTaskKind(id: number, kind: number, pieces: number): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/queue/tasks/${id}/kinds/${kind}`, { pieces });
+}
+
 export function setTaskPlate(id: number, plate: number, copies: number, done: number, reason = ''): Promise<{ ok: boolean }> {
   return call('PUT', `/api/queue/tasks/${id}/plates/${plate}`, { copies, done, reason });
 }
@@ -1232,6 +1256,7 @@ export interface PlatePrint {
   sliced_id?: number;
   pieces?: number; // serial print: pieces on the plate
   good?: number; // and how many of them are good
+  kinds?: { name?: string; pieces: number; good: number }[]; // several kinds on the plate
 }
 
 export function platePrints(task: number, plate: number): Promise<PlatePrint[]> {

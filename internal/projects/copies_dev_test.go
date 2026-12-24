@@ -29,7 +29,7 @@ func TestCopiesLocalFile(t *testing.T) {
 	}
 	ctx := context.Background()
 	n, err := mostCopies(maxLayoutCopies, func(n int) (bool, int, error) {
-		ok, first, err := m.arrangeCopies(ctx, a[2], fixed, laid, n)
+		ok, first, err := m.arrangeCopies(ctx, a[2], fixed, laid, n, nil)
 		t.Logf("%d copies: fits %v, first plate %d, %v", n, ok, first, err)
 		return ok, first, err
 	})
@@ -40,7 +40,7 @@ func TestCopiesLocalFile(t *testing.T) {
 		t.Log("one copy only")
 		return
 	}
-	if ok, _, err := m.arrangeCopies(ctx, a[2], fixed, laid, n); err != nil || !ok {
+	if ok, _, err := m.arrangeCopies(ctx, a[2], fixed, laid, n, nil); err != nil || !ok {
 		t.Fatalf("again: %v %v", ok, err)
 	}
 	res, err := slicer.Slice(ctx, m.slicing.paths, a[2], laid, filepath.Join(a[1], "sliced"), "out", true)

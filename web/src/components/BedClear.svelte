@@ -57,14 +57,26 @@
     }
   });
   const pieces = $derived(p.bed_job?.pieces ?? 0);
-  const goodOk = $derived(!pieces || (good !== null && Number.isInteger(good) && good >= 0 && good <= pieces));
+  // Several kinds of product on the plate: the good ones of each.
+  const kinds = $derived(p.bed_job?.kinds ?? []);
+  let kindsGood = $state<(number | null)[]>([]);
+  let kindsFor = 0;
+  $effect.pre(() => {
+    const b = p.bed_job;
+    if (b?.kinds && b.job_id !== kindsFor) {
+      kindsFor = b.job_id;
+      kindsGood = b.kinds.map((k) => (b.result === 'finished' ? k.pieces : k.good));
+    }
+  });
+  const kindsOk = $derived(kinds.every((k, i) => Number.isInteger(kindsGood[i]) && kindsGood[i]! >= 0 && kindsGood[i]! <= k.pieces));
+  const goodOk = $derived(kinds.length ? kindsOk : !pieces || (good !== null && Number.isInteger(good) && good >= 0 && good <= pieces));
 
   async function clear(e: Event, rejected = false) {
     e.preventDefault();
     e.stopPropagation();
     busy = true;
     try {
-      await bedClear(p.id, rejected ? rejectWhy : stopped ? reason : '', rejected, pieces && !rejected ? (good ?? 0) : undefined);
+      await bedClear(p.id, rejected ? rejectWhy : stopped ? reason : '', rejected, pieces && !kinds.length && !rejected ? (good ?? 0) : undefined, kinds.length && !rejected ? kindsGood.map((n) => n ?? 0) : undefined);
       toast('ok', rejected ? `#${p.label}: marked bad, the plate is back in the queue` : `#${p.label}: ready for the next print`);
     } catch (err) {
       toast('error', `#${p.label}: ${(err as Error).message}`, 7000);
@@ -108,7 +120,30 @@
         <button onclick={(e) => (e.stopPropagation(), (rejecting = false))}>Cancel</button>
       </span>
     {:else}
-      {#if pieces}
+      {#if kinds.length}
+        {#each kinds as k, i (i)}
+          {#if k.pieces}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+            <label class="good" onclick={(e) => e.stopPropagation()}>
+              Good: {k.name}
+              <button
+                class="step"
+                disabled={(kindsGood[i] ?? 0) <= 0}
+                aria-label="One less"
+                onclick={(e) => (e.preventDefault(), (kindsGood[i] = (kindsGood[i] ?? 0) - 1))}>&minus;</button
+              >
+              <input type="number" min="0" max={k.pieces} step="1" bind:value={kindsGood[i]} />
+              <button
+                class="step"
+                disabled={(kindsGood[i] ?? 0) >= k.pieces}
+                aria-label="One more"
+                onclick={(e) => (e.preventDefault(), (kindsGood[i] = (kindsGood[i] ?? 0) + 1))}>+</button
+              >
+              of {k.pieces}
+            </label>
+          {/if}
+        {/each}
+      {:else if pieces}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <label class="good" onclick={(e) => e.stopPropagation()}>
           Good products

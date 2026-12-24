@@ -286,6 +286,15 @@ type BedJob struct {
 	// count as good so far (0, 0 for an ordinary print).
 	Pieces int `json:"pieces,omitempty"`
 	Good   int `json:"good,omitempty"`
+	// Kinds are the pieces of every kind when the plate holds several.
+	Kinds []BedKind `json:"kinds,omitempty"`
+}
+
+// BedKind is one kind of product on the plate of a mixed print.
+type BedKind struct {
+	Name   string `json:"name"`
+	Pieces int    `json:"pieces"`
+	Good   int    `json:"good"`
 }
 
 // JobPlate is the plate of a slicer project a print is.

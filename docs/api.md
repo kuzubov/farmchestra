@@ -54,7 +54,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `DELETE /api/projects/{id}/files/{fid}` | delete one file |
 | `POST /api/projects/{id}/open` | `{"file_id"}`: open the folder, or a 3MF/model file with its program, on the server computer |
 | `POST /api/projects/{id}/files/{fid}/slice` | slice a slicer project again for the estimate |
-| `POST /api/printers/{id}/bed-clear` | `{"reason", "rejected", "good"}`: the print was taken off the bed (a stopped print needs the reason; `rejected`: it finished but came out bad; `good`: how many pieces of a serial print are good, left out = all of a finished one, none of a stopped one) |
+| `POST /api/printers/{id}/bed-clear` | `{"reason", "rejected", "good"}`: the print was taken off the bed (a stopped print needs the reason; `rejected`: it finished but came out bad; `good`: how many pieces of a serial print are good, left out = all of a finished one, none of a stopped one; when `bed_job.kinds` lists several products, `"kinds": [n, ...]` instead: the good ones of each) |
 | `GET /api/plates` | build plate types (id, name, slicer name, Bambu key, marker codes) |
 | `PUT /api/printers/{id}/plate` | `{"plate"}`: the plate type on the printer, set by hand (`""` = unknown); or `{"unit", "side"}`: which of the farm's plates and its side (`unit` -1 = the type stays, which plate not known) |
 | `GET /api/plate-units` | the farm's plates with what each printed (`use`: total and per side), where each is now, and `life`: averages of thrown away plates per type |
@@ -78,7 +78,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/service/items/{id}/done` | tick one thing of an open service done; `DELETE` unticks it |
 | `POST /api/printers/{id}/plate/check` | the printer reads its plate marker (Bambu H2; homes first when needed), camera as backup |
 | `PUT /api/jobs/{id}/stop-reason` | `{"reason"}`: why the print was stopped |
-| `PUT /api/jobs/{id}/good` | `{"good"}`: how many pieces of an ended serial print are good (0 to the pieces on its plate); the task is corrected by the difference |
+| `PUT /api/jobs/{id}/good` | `{"good"}`, or `{"kinds": [n, ...]}` for a print of several products: how many pieces of an ended serial print are good (0 to the pieces on its plate); the task is corrected by the difference |
 | `POST /api/jobs/{id}/bad` | `{"reason", "reprint"}`: a finished print found bad afterwards (also long after); `reprint` takes a queue print back from its task plate, so the plate is printed again. `DELETE` takes the mark back (a mistake) |
 | `GET /api/groups` | printer groups: `all`, `model:<model>` (automatic), then user groups `grp-...` |
 | `POST /api/groups` | `{"name", "printer_ids"}`: create a user group |
@@ -98,7 +98,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `GET /api/queue` | tasks in queue order (plates: needed, done, printing, left) with the printers each may go to, free ones checked per plate |
 | `POST /api/queue/tasks` | `{"project_id", "variant", "sets", "colors": "file"\|"manual"\|"same"\|"one", "name", "notes", "night"}`: new task (`night` true: the long plates are proposed to start in the night window, the short ones in the day; a task carries `color_set`: the colours fixed under "same" or "one", by filament number). With `"pieces"` it makes a series of one row (see `POST /api/series`): `"pieces"` (good pieces asked for) instead of `sets`, and `"per_plate": {"<plate>": {"<printer model of the slicer project>": n}}`, the pieces one print gives (left out = the objects on the plate); `copies`, `done`, `printing`, `left` of its plates count pieces |
 | `GET /api/series` | the series (Production page), newest first: `name`, `notes`, `status` (`active`, `paused`, `done`, `empty`) and `rows`, their queue tasks |
-| `POST /api/series` | `{"name", "notes", "only_printers": [ids], "rows": [{"project_id", "variant", "pieces", "per_plate", "colors", "auto_copies", "spare"}]}`: new series, `auto_copies` > 0: the farm lays out at most this many copies of the project on a plate (`per_plate` is then the pieces of one copy); `spare`: percent expected bad, 0 to 50, every row a serial task at the end of the queue (nothing is saved when a row cannot be printed; `only_printers` left out = any printer the product may go to) |
+| `POST /api/series` | `{"name", "notes", "only_printers": [ids], "rows": [{"project_id", "variant", "pieces", "per_plate", "colors", "auto_copies", "spare"}]}`: new series, `auto_copies` > 0: the farm lays out at most this many copies of the project on a plate (`per_plate` is then the pieces of one copy); `spare`: percent expected bad, 0 to 50, every row a serial task at the end of the queue (nothing is saved when a row cannot be printed; `only_printers` left out = any printer the product may go to). `"mix": true` with two or more rows: the products share plates. Each project must hold one product; `per_plate` and `auto_copies` are not used. The rows become one task whose `kinds` list `name`, `project_id`, `variant`, `pieces`, `done`, `printing`, `left` (more tasks when the colours do not fit into the slots of one printer). 409 when the projects cannot share a plate |
 | `POST /api/series/forecast` | `{"project_id", "variant", "pieces", "per_plate", "spare", "only_printers"}`: how many copies fit on the plate of each printer model (`models`) and when the row would be done with 1, 2, ... copies on a plate (`options`: `copies`, `time_s`, `prints`, `longest_s`, `printers`); `state` is `working` while the farm finds it out (ask again), `done` or `cannot` with `error` |
 | `PUT /api/series/{id}` | `{"name", "notes", "status": "active"\|"paused"}`: rename, pause or resume |
 | `DELETE /api/series/{id}` | remove a series and its queue tasks (409 while one is printing) |
@@ -108,6 +108,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `DELETE /api/queue/tasks/{id}` | remove a task (409 while its plates are printing) |
 | `PUT /api/queue/tasks/{id}/plates/{plate}` | `{"copies", "done", "reason"}`: correct the counts of a plate by hand (recorded; `manual_done` of the plate = done set by hand) |
 | `GET /api/queue/tasks/{id}/plate_edits` | the changes made by hand to the plate counts of a task: when, from, to, reason |
+| `PUT /api/queue/tasks/{id}/kinds/{kind}` | `{"pieces"}`: how many good products of a kind (0: no more of it) a task with several `kinds` makes |
 | `GET /api/queue/tasks/{id}/plates/{plate}/prints` | the finished prints of a task plate, newest first: printer, when, the last-layer photo and sliced picture, a bad mark (to find which print a bad copy came from) |
 | `PUT /api/queue/order` | `{"ids"}`: these tasks first, in this order |
 | `GET /api/manage/purchases` | orders of filament, nozzles, build plates, parts: date, shop, link, bundle, price, currency, items (an item's `used`: plates or nozzles recorded from it) |

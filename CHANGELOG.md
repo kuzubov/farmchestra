@@ -4,6 +4,13 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Series: several products together on one plate. Every product is a slicer project of its own with one finished product; the
+  farm puts them on a common plate in the shares needed, so that all are ready at about the same time. The last plates take only
+  what is still missing of each. At "Bed is clear" the good ones are counted per product. "Separate" in the form
+  keeps one product per plate as before. The projects must be made for the same printer, in the same slicer, with the same
+  layer height and nozzle; when they differ in a setting of the whole plate, the farm says in which. Products whose
+  colours do not fit into the slots of one printer go on separate plates.
+
 ## [1.1.1] - 2026-12-23
 
 - Production page: a series makes one or more products in numbers. It has a name, its products (a variant, how many good

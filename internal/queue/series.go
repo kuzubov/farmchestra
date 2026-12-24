@@ -19,8 +19,12 @@ type SeriesInput struct {
 	OnlyPrinters []string `json:"only_printers,omitempty"`
 	// Rows: a variant of a product each, with the pieces, the pieces per plate
 	// and the colour rule.
-	Rows   []TaskInput `json:"rows,omitempty"`
-	Status string      `json:"status,omitempty"` // Update: active or paused
+	Rows []TaskInput `json:"rows,omitempty"`
+	// Mix puts the products of several rows on one plate, so that all of them
+	// are ready at about the same time; rows whose colours do not fit into one
+	// printer together become separate tasks.
+	Mix    bool   `json:"mix,omitempty"`
+	Status string `json:"status,omitempty"` // Update: active or paused
 }
 
 // SeriesView is a series with its rows.
@@ -44,6 +48,9 @@ func (q *Queue) CreateSeries(ctx context.Context, in SeriesInput) ([]*store.Task
 		}
 	}
 	sr := &store.Series{Name: strings.TrimSpace(in.Name), Notes: strings.TrimSpace(in.Notes)}
+	if in.Mix && len(in.Rows) > 1 {
+		return q.createMixed(ctx, sr, in)
+	}
 	var tasks []*store.Task
 	for i, row := range in.Rows {
 		if row.Pieces < 1 {
@@ -154,9 +161,11 @@ func (q *Queue) DeleteSeries(ctx context.Context, id int64) error {
 			}
 		}
 	}
+	unused := q.unusedMixes(ctx, ids)
 	if err := q.store.DeleteSeries(ctx, id); err != nil {
 		return err
 	}
+	q.dropMixes(ctx, unused)
 	q.log.Info("series removed", "series", id, "rows", len(ids))
 	return nil
 }

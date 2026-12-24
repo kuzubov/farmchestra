@@ -45,7 +45,7 @@ func TestSerialTask(t *testing.T) {
 		if n, _ := st.TaskPrinting(ctx); n[tk.ID][1] != 4 {
 			t.Fatalf("printing %v, want 4 pieces", n)
 		}
-		if err := st.SetJobGood(ctx, j.ID, 1); !errors.Is(err, ErrJobRunning) {
+		if err := st.SetJobGood(ctx, j.ID, 1, nil); !errors.Is(err, ErrJobRunning) {
 			t.Fatalf("good pieces of a running print: %v", err)
 		}
 		if err := st.EndJob(ctx, j.ID, result, "", time.Now()); err != nil {
@@ -60,7 +60,7 @@ func TestSerialTask(t *testing.T) {
 	}
 	good := func(id int64, n int) {
 		t.Helper()
-		if err := st.SetJobGood(ctx, id, n); err != nil {
+		if err := st.SetJobGood(ctx, id, n, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,7 +70,7 @@ func TestSerialTask(t *testing.T) {
 	expect("all counted good at first", 10, TaskDone)
 	good(third, 3)
 	expect("one bad on each", 9, TaskActive)
-	if err := st.SetJobGood(ctx, third, 5); !errors.Is(err, ErrGoodPieces) {
+	if err := st.SetJobGood(ctx, third, 5, nil); !errors.Is(err, ErrGoodPieces) {
 		t.Fatalf("more good than on the plate: %v", err)
 	}
 	// A stopped print counts nothing unless a person saves some pieces.
@@ -84,7 +84,7 @@ func TestSerialTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("rejected", 6, TaskActive)
-	if err := st.SetJobGood(ctx, third, 4); !errors.Is(err, ErrJobRejected) {
+	if err := st.SetJobGood(ctx, third, 4, nil); !errors.Is(err, ErrJobRejected) {
 		t.Fatalf("good pieces of a rejected print: %v", err)
 	}
 	if err := st.UnrejectJob(ctx, third); err != nil {
@@ -132,7 +132,7 @@ func TestGoodPiecesOnlySerial(t *testing.T) {
 	if err := st.CountTaskJob(ctx, j.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetJobGood(ctx, j.ID, 1); !errors.Is(err, ErrNotSerial) {
+	if err := st.SetJobGood(ctx, j.ID, 1, nil); !errors.Is(err, ErrNotSerial) {
 		t.Fatalf("good pieces of an ordinary print: %v", err)
 	}
 	if got, _ := st.GetTask(ctx, tk.ID); got.Plates[0].Done != 1 || got.Status != TaskActive {

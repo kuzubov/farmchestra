@@ -12,6 +12,7 @@
     listSeries,
     projectThumbURL,
     seriesForecast,
+    setTaskKind,
     setTaskPlate,
     updateSeries,
   } from '../lib/api';
@@ -69,7 +70,7 @@
   let adding = $state(false);
   let saving = $state(false);
   let products = $state<ProjectSummary[]>([]);
-  let draft = $state({ name: '', notes: '', any: true, printers: [] as string[], rows: [] as Row[] });
+  let draft = $state({ name: '', notes: '', any: true, printers: [] as string[], mix: true, rows: [] as Row[] });
   let nextKey = 1;
 
   function emptyRow(): Row {
@@ -77,7 +78,7 @@
   }
 
   async function openForm(from: Partial<Row>[] = [{}], head: Partial<typeof draft> = {}) {
-    draft = { name: '', notes: '', any: true, printers: [], ...head, rows: from.map((r) => ({ ...emptyRow(), ...r })) };
+    draft = { name: '', notes: '', any: true, printers: [], mix: true, ...head, rows: from.map((r) => ({ ...emptyRow(), ...r })) };
     adding = true;
     window.scrollTo(0, 0);
     try {
@@ -144,6 +145,9 @@
 
   // ---- Layout by the farm ----
   const onePlate = (r: Row) => Object.keys(r.per).length === 1;
+  // Several products together on a plate: each project holds one product.
+  const mixed = $derived(draft.mix && draft.rows.length > 1);
+  const cannotMix = $derived(draft.rows.filter((r) => variantOf(r) && Object.keys(r.per).length > 1));
   const perOk = (r: Row) => Object.values(r.per).every((m) => Object.values(m).every(valid));
   const spareOk = (r: Row) => Number.isInteger(r.spare) && r.spare >= 0 && r.spare <= 50;
   function setAuto(r: Row, on: boolean) {
@@ -160,7 +164,7 @@
     adding
       ? JSON.stringify([
           draft.any ? [] : draft.printers,
-          ...draft.rows.map((r) => r.auto && onePlate(r) && [r.key, r.project, r.variant, r.pieces, r.spare, r.per]),
+          ...draft.rows.map((r) => !mixed && r.auto && onePlate(r) && [r.key, r.project, r.variant, r.pieces, r.spare, r.per]),
         ])
       : '',
   );
@@ -172,7 +176,7 @@
     return () => clearTimeout(t);
   });
   async function loadForecasts(run: number) {
-    if (!adding) return;
+    if (!adding || mixed) return;
     let again = false;
     const only = draft.any ? [] : $state.snapshot(draft.printers);
     for (const r of draft.rows) {
@@ -200,7 +204,8 @@
   }
   const layoutOk = (r: Row) => !r.auto || (onePlate(r) && r.fc?.state === 'done' && !!chosen(r));
 
-  const rowOk = (r: Row) => !!variantOf(r) && valid(r.pieces) && spareOk(r) && layoutOk(r) && Object.values(r.per).every((m) => Object.values(m).every(valid));
+  const rowOk = (r: Row) => !!variantOf(r) && valid(r.pieces) && spareOk(r) && (mixed ? onePlate(r) : printOk(r));
+  const printOk = (r: Row) => layoutOk(r) && Object.values(r.per).every((m) => Object.values(m).every(valid));
   const formOk = $derived(draft.rows.length > 0 && draft.rows.every(rowOk) && (draft.any || draft.printers.length > 0));
 
   function closeForm() {
@@ -221,11 +226,12 @@
           project_id: r.project,
           variant: r.variant,
           pieces: r.pieces,
-          per_plate: $state.snapshot(r.per),
-          colors: r.colors,
-          auto_copies: r.auto ? chosen(r)!.copies : 0,
+          per_plate: mixed ? {} : $state.snapshot(r.per),
+          colors: mixed ? draft.rows[0].colors : r.colors,
+          auto_copies: !mixed && r.auto ? chosen(r)!.copies : 0,
           spare: r.spare,
         })),
+        mix: mixed,
       });
       closeForm();
       toast('ok', 'Series added: its plates are started in the queue');
@@ -265,8 +271,8 @@
   function repeat(s: Series) {
     const only = s.rows[0]?.only_printers ?? [];
     void openForm(
-      s.rows.map((t) => ({ project: t.project_id, variant: t.variant, pieces: need(t), colors: t.colors, from: Object.fromEntries(t.plates.map((p) => [p.plate, p.per_plate ?? {}])), auto: !!t.auto_copies, copies: t.auto_copies ?? 0, spare: t.spare ?? 0 })),
-      { name: s.name, notes: s.notes, any: !only.length, printers: only.filter((id) => live.printers[id]) },
+      s.rows.flatMap((t): Partial<Row>[] => t.kinds ? t.kinds.map((k) => ({ project: k.project_id, variant: k.variant, pieces: Math.max(1, k.pieces), colors: t.colors, spare: k.spare ?? 0 })) : [{ project: t.project_id, variant: t.variant, pieces: need(t), colors: t.colors, from: Object.fromEntries(t.plates.map((p) => [p.plate, p.per_plate ?? {}])), auto: !!t.auto_copies, copies: t.auto_copies ?? 0, spare: t.spare ?? 0 }]),
+      { name: s.name, notes: s.notes, mix: s.rows.some((t) => t.kinds), any: !only.length, printers: only.filter((id) => live.printers[id]) },
     );
   }
 
@@ -281,6 +287,11 @@
       toast('error', (err as Error).message);
     }
     await load();
+  }
+  function setKindNeed(t: QueueTask, kind: number, e: Event) {
+    const n = Number((e.currentTarget as HTMLInputElement).value);
+    if (n !== 0 && !valid(n)) return void load();
+    void act(() => setTaskKind(t.id, kind, n));
   }
   function setNeed(t: QueueTask, e: Event) {
     const n = Number((e.currentTarget as HTMLInputElement).value);
@@ -326,7 +337,7 @@
           {/if}
         </div>
         <label>Finished products needed <input type="number" min="1" max="10000" bind:value={r.pieces} /></label>
-        {#if onePlate(r)}
+        {#if onePlate(r) && !mixed}
           <label class="radio"
             ><input type="radio" name={`layout${r.key}`} checked={r.auto} onchange={() => setAuto(r, true)} /> The project holds one product: the farm puts
             several on a plate</label
@@ -336,7 +347,7 @@
             nothing is added</label
           >
         {/if}
-        {#each Object.entries(r.per) as [plate, byModel] (plate)}
+        {#each mixed ? [] : Object.entries(r.per) as [plate, byModel] (plate)}
           {#each Object.keys(byModel) as model (model)}
             {@const objects = plateOf(r, model, Number(plate))?.pieces ?? 0}
             <label
@@ -356,7 +367,9 @@
             {/if}
           {/each}
         {/each}
-        {#if Object.keys(r.per).length > 1}
+        {#if mixed && Object.keys(r.per).length > 1}
+          <span class="bad small">The project has several plates: it cannot share a plate with other products.</span>
+        {:else if Object.keys(r.per).length > 1}
           <span class="dim small">The project has several plates: each of them is printed until it gives enough for this many products.</span>
         {/if}
         <label
@@ -365,7 +378,7 @@
             <span class="dim small">{Math.ceil((r.pieces * 100) / (100 - r.spare))} are printed at first to get {r.pieces} good</span>
           {/if}</label
         >
-        {#if r.auto && onePlate(r)}
+        {#if r.auto && onePlate(r) && !mixed}
           {#if r.fcError}
             <span class="bad small">{r.fcError}</span>
           {:else if r.fc?.state === 'cannot'}
@@ -399,18 +412,35 @@
             >
           {/if}
         {/if}
-        <label
-          >Filament
+        {#if !mixed || i === 0}<label
+          >Filament{mixed ? ' (of all products)' : ''}
           <select bind:value={r.colors}>
             <option value="file">colours exactly as in the file</option>
             <option value="manual">same material, colours chosen at each start</option>
             <option value="same">any colours, the same on every plate</option>
             <option value="one">one spool for all colours</option>
           </select></label
-        >
+        >{/if}
       </fieldset>
     {/each}
     <div><button type="button" onclick={() => (draft.rows = [...draft.rows, emptyRow()])}>Add another product</button></div>
+    {#if draft.rows.length > 1}
+      <fieldset>
+        <legend>Plates</legend>
+        <label class="radio"
+          ><input type="radio" bind:group={draft.mix} value={true} /> Together: every plate holds all products in the shares needed, so all grow evenly</label
+        >
+        <label class="radio"><input type="radio" bind:group={draft.mix} value={false} /> Separate: every plate holds one product</label>
+        {#if mixed}
+          <span class="dim small"
+            >Each project must hold one finished product, made for the same printer and with the same layer height. Products whose colours do not fit into the slots of
+            one printer go on separate plates. A print with several colours changes filament on every layer, which takes more time and filament than separate
+            plates.</span
+          >
+          {#if cannotMix.length}<span class="warnt small">A product with several plates in its project needs "Separate".</span>{/if}
+        {/if}
+      </fieldset>
+    {/if}
 
     <fieldset>
       <legend>Printers</legend>
@@ -429,7 +459,7 @@
     </fieldset>
     <label>Notes <input class="wide" bind:value={draft.notes} maxlength="500" /></label>
     <div class="line">
-      <button class="primary" type="submit" disabled={saving || !formOk}>Add series</button>
+      <button class="primary" type="submit" disabled={saving || !formOk}>{saving ? (mixed ? 'Putting the products on one plate...' : 'Adding...') : 'Add series'}</button>
       <button type="button" onclick={closeForm}>Cancel</button>
       <span class="dim small">The plates go to the end of the queue; each is started there.</span>
     </div>
@@ -492,20 +522,38 @@
         </a>
         <div class="what">
           <div class="line">
-            <span>{t.project_name}{t.variant ? ` / ${t.variant}` : ''}</span>
+            <span>{t.kinds ? 'Together on a plate' : `${t.project_name}${t.variant ? ` / ${t.variant}` : ''}`}</span>
             <a class="small" href={projectHref(t.project_id)}>{t.project_code}</a>
             <span class="dim small">{colourText[t.colors] ?? t.colors}</span>
-            {#if t.auto_copies}<span class="dim small">laid out by the farm, up to {t.auto_copies} on a plate</span>{/if}
+            {#if t.auto_copies}<span class="dim small">laid out by the farm, {t.auto_copies >= 1000 ? 'full plates' : `up to ${t.auto_copies} on a plate`}</span>{/if}
             {#if t.spare}<span class="dim small">{t.spare}% spare</span>{/if}
           </div>
           <div class="bar"><div style:width={`${n ? Math.min(100, (100 * g) / n) : 0}%`}></div></div>
           <div class="line small">
-            <span><b>{g}</b> good of</span>
-            <input type="number" min="1" max="10000" value={n} aria-label="Products needed" title="Products needed: can be changed at any time" onchange={(e) => setNeed(t, e)} />
+            <span><b>{g}</b> good of{t.kinds ? ` ${n}` : ''}</span>
+            {#if !t.kinds}<input type="number" min="1" max="10000" value={n} aria-label="Products needed" title="Products needed: can be changed at any time" onchange={(e) => setNeed(t, e)} />{/if}
             {#if printing(t)}<span class="run">{printing(t)} printing</span>{/if}
             {#if g > n}<span class="dim">{g - n} extra</span>{/if}
             {#if t.problem}<span class="bad">{t.problem}</span>{/if}
           </div>
+          {#each t.kinds ?? [] as k, i (i)}
+            <div class="line small">
+              <a href={projectHref(k.project_id)}>{k.name}</a>
+              <span><b>{k.done}</b> good of</span>
+              <input
+                type="number"
+                min="0"
+                max="10000"
+                value={k.pieces}
+                aria-label={`${k.name}: products needed`}
+                title="Products needed: can be changed at any time"
+                onchange={(e) => setKindNeed(t, i + 1, e)}
+              />
+              {#if k.printing}<span class="run">{k.printing} printing</span>{/if}
+              {#if k.done > k.pieces}<span class="dim">{k.done - k.pieces} extra</span>{/if}
+              {#if k.spare}<span class="dim">{k.spare}% spare</span>{/if}
+            </div>
+          {/each}
         </div>
         {#if t.status === 'done'}<span class="okt small">done</span>
         {:else}<a class="btn small" href={queueTaskHref(t.id)}>Open in queue</a>{/if}

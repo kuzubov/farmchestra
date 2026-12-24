@@ -104,6 +104,9 @@ type Meta struct {
 	// Tower is the wipe (prime) tower of a slicer project; nil when the file
 	// has none or one filament only.
 	Tower *Tower `json:"tower,omitempty"`
+	// Mix are the kinds of product of a project the farm combined (see
+	// Combine); nil for every other file.
+	Mix   *Mix   `json:"mix,omitempty"`
 	Error string `json:"error,omitempty"` // the file could not be read
 	// V is the MetaVersion the record was read with; older records are read again.
 	V int `json:"v,omitempty"`
@@ -253,6 +256,12 @@ func read3MF(file string) (Meta, []byte) {
 	}
 	if b := read("Metadata/project_settings.config", 4<<20); b != nil {
 		readProjectSettings(&m, b)
+	}
+	if b := read(mixFile, 1<<20); b != nil {
+		var mix Mix
+		if json.Unmarshal(b, &mix) == nil && len(mix.Kinds) > 1 {
+			m.Mix = &mix
+		}
 	}
 	plates := readSliceInfo(read("Metadata/slice_info.config", 1<<20))
 	settings := read("Metadata/model_settings.config", 4<<20)

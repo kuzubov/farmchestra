@@ -544,6 +544,20 @@ var migrations = []string{
 	// for prints that come out bad (Task.Spare).
 	`ALTER TABLE tasks ADD COLUMN auto_copies INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE tasks ADD COLUMN spare INTEGER NOT NULL DEFAULT 0;`,
+	// Several kinds of product on one plate (see TaskKind); print_jobs.kinds
+	// are the pieces of each on the plate of a print (JobKind, JSON).
+	`CREATE TABLE task_kinds (
+		task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+		kind INTEGER NOT NULL,
+		name TEXT NOT NULL,
+		project_id INTEGER NOT NULL,
+		variant TEXT NOT NULL DEFAULT '',
+		pieces INTEGER NOT NULL,
+		done INTEGER NOT NULL DEFAULT 0,
+		spare INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (task_id, kind)
+	);
+	ALTER TABLE print_jobs ADD COLUMN kinds TEXT NOT NULL DEFAULT '';`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

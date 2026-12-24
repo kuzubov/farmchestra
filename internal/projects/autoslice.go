@@ -700,10 +700,10 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 		defer os.Remove(fixed)
 		in = fixed
 	}
-	if ch.Copies > 1 {
+	if ch.Copies > 1 || len(ch.Counts) > 0 {
 		laid := work + "_laid.3mf"
 		defer os.Remove(laid)
-		fits, _, err := m.arrangeCopies(ctx, use, in, laid, ch.Copies)
+		fits, _, err := m.arrangeCopies(ctx, use, in, laid, ch.Copies, ch.Counts)
 		if err != nil {
 			return work, nil, slicer.Result{}, nil, fmt.Errorf("laying out %d copies: %w", ch.Copies, err)
 		}
@@ -757,8 +757,8 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	if err == nil && ch.Switch != nil {
 		err = checkSwitched(outs, f)
 	}
-	if err == nil && ch.Copies > 1 {
-		err = checkCopies(outs, f, ch.Copies)
+	if err == nil && (ch.Copies > 1 || len(ch.Counts) > 0) {
+		err = checkCopies(outs, f, ch.Copies, ch.Counts)
 	}
 	if err == nil && colours != nil {
 		b, _ := json.Marshal(colours)

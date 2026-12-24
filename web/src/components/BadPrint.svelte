@@ -5,7 +5,7 @@
   // good print less, no printer is charged). With a single print (job), only what is wrong is asked.
   // "Print it again" takes the print back from its task plate, so the queue prints the plate once more.
   import { onMount } from 'svelte';
-  import { markJobBad, platePrints, setJobGood, setTaskPlate, unmarkJobBad } from '../lib/api';
+  import { markJobBad, platePrints, setJobGood, setJobKindsGood, setTaskPlate, unmarkJobBad } from '../lib/api';
   import type { PlatePrint } from '../lib/api';
   import { defects } from '../lib/defects';
   import { toast } from '../lib/toasts.svelte';
@@ -39,7 +39,9 @@
   let badPieces = $state(1);
   const picked = $derived(prints.find((p) => p.job_id === pick));
   const serial = $derived(!!picked?.pieces);
-  const badOk = $derived(!serial || (Number.isInteger(badPieces) && badPieces >= 1 && badPieces <= (picked?.good ?? 0)));
+  let badKind = $state(0); // which kind, when the plate held several
+  const goodNow = $derived(picked?.kinds ? (picked.kinds[badKind]?.good ?? 0) : (picked?.good ?? 0));
+  const badOk = $derived(!serial || (Number.isInteger(badPieces) && badPieces >= 1 && badPieces <= goodNow));
   const why = $derived(defect === '__other' ? ownDefect.trim() : defect);
   const plateRef = $derived(plates.find((p) => p.plate === chosenPlate));
 
@@ -66,7 +68,7 @@
     return new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   }
   const pic = (p: PlatePrint) => p.photo_id || p.sliced_id;
-  const canUnknown = $derived(!!plateRef && plateRef.done > 0);
+  const canUnknown = $derived(!!plateRef && plateRef.done > 0 && !prints.some((p) => p.kinds));
 
   async function save() {
     if ((!why && !serial) || pick === null || !badOk) return;
@@ -75,6 +77,8 @@
       if (pick === 'unknown') {
         const p = plateRef!;
         await setTaskPlate(task!, p.plate, p.copies, p.done - 1, `came out bad, printer not known: ${why}`);
+      } else if (picked?.kinds) {
+        await setJobKindsGood(pick, picked.kinds.map((k, i) => (i === badKind ? k.good - badPieces : k.good)));
       } else if (serial) {
         await setJobGood(pick, (picked!.good ?? 0) - badPieces);
       } else {
@@ -157,7 +161,9 @@
                   <div class="pinfo">
                     <b>#{p.label || '?'}</b> {p.printer_name}
                     <div class="dim small">{when(p.ended_at)}</div>
-                    {#if p.pieces}<div class="small">good: {p.good ?? 0} of {p.pieces}</div>{/if}
+                    {#if p.kinds}
+                      {#each p.kinds as k, i (i)}{#if k.pieces}<div class="small">{k.name}: good {k.good} of {k.pieces}</div>{/if}{/each}
+                    {:else if p.pieces}<div class="small">good: {p.good ?? 0} of {p.pieces}</div>{/if}
                     {#if !p.photo_id && p.sliced_id}<div class="dim small">sliced picture</div>{/if}
                   </div>
                 </label>
@@ -182,8 +188,13 @@
     {#if serial}
       <label class="check">
         Bad products of this print
-        <input type="number" min="1" max={picked?.good ?? 0} bind:value={badPieces} />
-        of {picked?.good ?? 0} counted good; the queue prints them again
+        {#if picked?.kinds}
+          <select bind:value={badKind}>
+            {#each picked.kinds as k, i (i)}{#if k.pieces}<option value={i}>{k.name || `kind ${i + 1}`}</option>{/if}{/each}
+          </select>
+        {/if}
+        <input type="number" min="1" max={goodNow} bind:value={badPieces} />
+        of {goodNow} counted good; the queue prints them again
       </label>
     {:else}
     <div class="why">

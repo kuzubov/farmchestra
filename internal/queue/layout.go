@@ -29,16 +29,19 @@ func (mf *modelFile) layOut(l projects.Layout, want int) {
 	switch l.State {
 	case "done":
 	case "cannot":
+		if mf.mix != nil {
+			mf.problem = "the farm cannot lay out the kinds on the plate of " + mf.model + ": " + l.Error
+		}
 		return // its own layout, one copy
 	default:
 		mf.problem = "the farm is working out how many copies fit on the plate of " + mf.model + ": wait a moment"
 		return
 	}
 	mf.copies = min(want, l.Max)
-	if mf.copies < 2 {
+	if mf.copies < 2 && mf.mix == nil {
 		return
 	}
-	mf.layout = l
+	mf.copies, mf.layout = max(1, mf.copies), l
 	mf.plates = slices.Clone(mf.plates)
 	for i := range mf.plates {
 		p := &mf.plates[i]

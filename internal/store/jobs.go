@@ -39,6 +39,8 @@ type Job struct {
 	TaskPlate int   `json:"-"`
 	// TaskPieces are the pieces on the plate of a serial task (0 = ordinary).
 	TaskPieces int `json:"-"`
+	// TaskKinds are the pieces of every kind on the plate of a mixed task.
+	TaskKinds []int `json:"-"`
 	// StopReason is why a person stopped the print (result canceled).
 	StopReason string `json:"stop_reason,omitempty"`
 	// PrinterReason is what the printer reported when it stopped the print itself.
@@ -78,6 +80,7 @@ type JobLink struct {
 	TaskID    int64 // queue task (0 when sent from the project page)
 	Plate     int
 	Pieces    int    // pieces on the plate of a serial task (0 = an ordinary print)
+	Kinds     []int  // of them, of every kind of a mixed task
 	Path      string // file on the printer
 	Timelapse bool
 	// Plan is what the slicer expects of the print (nil when unknown).
@@ -118,9 +121,9 @@ func (s *Store) StartJob(ctx context.Context, j *Job) error {
 	if j.Snapshot != nil {
 		snap, _ = json.Marshal(j.Snapshot)
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO print_jobs (printer_id, name, file, started_at, snapshot, project_id, project_file_id, project_run, timelapse, task_id, task_plate, pieces, source, start_unseen, project_path)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT path FROM project_files WHERE id = ?), ''))`, j.PrinterID, j.Name, j.File, ts(j.StartedAt), nullable(snap), j.ProjectID, j.ProjectFileID, j.ProjectRun, j.Timelapse,
-		j.TaskID, j.TaskPlate, j.TaskPieces, j.Source, j.StartUnseen, j.ProjectFileID)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO print_jobs (printer_id, name, file, started_at, snapshot, project_id, project_file_id, project_run, timelapse, task_id, task_plate, pieces, kinds, source, start_unseen, project_path)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT path FROM project_files WHERE id = ?), ''))`, j.PrinterID, j.Name, j.File, ts(j.StartedAt), nullable(snap), j.ProjectID, j.ProjectFileID, j.ProjectRun, j.Timelapse,
+		j.TaskID, j.TaskPlate, j.TaskPieces, newJobKinds(j.TaskKinds), j.Source, j.StartUnseen, j.ProjectFileID)
 	if err != nil {
 		return err
 	}
@@ -547,13 +550,16 @@ func (s *Store) CorrectEstimatedEnd(ctx context.Context, id int64, result string
 		Scan(&old, &task, &plate, &counted); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE print_jobs SET result = ?, good = CASE WHEN ? = 'finished' THEN good ELSE 0 END WHERE id = ?`, result, result, id); err != nil {
-		return err
-	}
 	if old == "finished" && result != "finished" && task > 0 {
-		if err := addDone(ctx, tx, task, plate, -counted); err != nil {
+		if err := addJob(ctx, tx, id, task, plate, -counted); err != nil {
 			return err
 		}
+		if err := clearJobKinds(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE print_jobs SET result = ?, good = CASE WHEN ? = 'finished' THEN good ELSE 0 END WHERE id = ?`, result, result, id); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err

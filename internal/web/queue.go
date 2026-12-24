@@ -10,6 +10,7 @@ import (
 
 	"github.com/kuzubov/farmchestra/internal/launch"
 	"github.com/kuzubov/farmchestra/internal/printer"
+	"github.com/kuzubov/farmchestra/internal/projects"
 	"github.com/kuzubov/farmchestra/internal/queue"
 	"github.com/kuzubov/farmchestra/internal/store"
 )
@@ -23,6 +24,7 @@ func (s *Server) queueRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/queue/tasks/{id}", s.handleTaskUpdate)
 	mux.HandleFunc("DELETE /api/queue/tasks/{id}", s.handleTaskDelete)
 	mux.HandleFunc("PUT /api/queue/tasks/{id}/plates/{plate}", s.handleTaskPlate)
+	mux.HandleFunc("PUT /api/queue/tasks/{id}/kinds/{kind}", s.handleTaskKind)
 	mux.HandleFunc("GET /api/queue/tasks/{id}/plate_edits", s.handleTaskPlateEdits)
 	mux.HandleFunc("GET /api/queue/tasks/{id}/plates/{plate}/prints", s.handlePlatePrints)
 	mux.HandleFunc("GET /api/queue/per-plate", s.handlePerPlate)
@@ -78,10 +80,11 @@ func queueError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrTaskNotFound), errors.Is(err, store.ErrSeriesNotFound), errors.Is(err, store.ErrProjectNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, queue.ErrInput), errors.Is(err, queue.ErrNoFiles), errors.Is(err, queue.ErrNoPlate),
-		errors.Is(err, store.ErrTaskPlateGone):
+		errors.Is(err, store.ErrTaskPlateGone), errors.Is(err, store.ErrNoKind):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, queue.ErrNothing), errors.Is(err, queue.ErrNotActive), errors.Is(err, queue.ErrPrinting),
-		errors.Is(err, queue.ErrPrinterTaken), errors.Is(err, queue.ErrCannotSwitch):
+		errors.Is(err, queue.ErrPrinterTaken), errors.Is(err, queue.ErrCannotSwitch),
+		errors.Is(err, projects.ErrCombine), errors.Is(err, projects.ErrNotSliced):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, queue.ErrNotAllowed):
 		writeError(w, http.StatusForbidden, err.Error())
@@ -179,6 +182,27 @@ func (s *Server) handleTaskPlate(w http.ResponseWriter, r *http.Request) {
 	}
 	p := store.TaskPlate{Plate: plate, Copies: in.Copies, Done: in.Done}
 	if err := s.queue.SetPlate(r.Context(), id, p, in.Reason); err != nil {
+		queueError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleTaskKind sets {pieces} asked for of one kind (from 1) of a mixed task.
+func (s *Server) handleTaskKind(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok || !s.queueReady(w) {
+		return
+	}
+	kind, err := strconv.Atoi(r.PathValue("kind"))
+	var in struct {
+		Pieces *int `json:"pieces"`
+	}
+	if err != nil || json.NewDecoder(r.Body).Decode(&in) != nil || in.Pieces == nil {
+		writeError(w, http.StatusBadRequest, "need {pieces}")
+		return
+	}
+	if err := s.queue.SetKind(r.Context(), id, kind, *in.Pieces); err != nil {
 		queueError(w, err)
 		return
 	}

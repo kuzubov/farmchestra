@@ -93,6 +93,9 @@ type Changes struct {
 	// Copies puts the whole project this many times on its plate, laid out
 	// anew by the slicer (see arrangeCopies); 0 and 1 keep its own layout.
 	Copies int
+	// Counts are the products of every kind for a project of several kinds
+	// (Meta.Mix), instead of Copies; a kind may be left out (0).
+	Counts []int
 }
 
 // Empty tells whether there is nothing to change.

@@ -73,6 +73,10 @@ type Task struct {
 	// Spare is how many percent of the pieces are expected to come out bad:
 	// a serial task prints that many more at once.
 	Spare int `json:"spare,omitempty"`
+	// Kinds are the kinds of product a serial task prints together on its
+	// plate (a project of the farm's own making holds one of each); empty for
+	// every other task. Copies and Done of the plate are then their sums.
+	Kinds []TaskKind `json:"kinds,omitempty"`
 
 	CreatedAt time.Time   `json:"created_at"`
 	DoneAt    time.Time   `json:"done_at,omitzero"`
@@ -172,6 +176,12 @@ func insertTask(ctx context.Context, tx *sql.Tx, t *Task) error {
 			return err
 		}
 	}
+	for i, k := range t.Kinds {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO task_kinds (task_id, kind, name, project_id, variant, pieces, spare) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			t.ID, i+1, k.Name, k.ProjectID, k.Variant, k.Pieces, k.Spare); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -244,7 +254,17 @@ func (s *Store) ListTasks(ctx context.Context, doneLimit int) ([]Task, error) {
 			out[i].Plates = append(out[i].Plates, p)
 		}
 	}
-	return out, prow.Err()
+	if err := prow.Err(); err != nil {
+		return nil, err
+	}
+	prow.Close()
+	kinds, err := s.taskKinds(ctx, 0)
+	for id, k := range kinds {
+		if i, ok := index[id]; ok {
+			out[i].Kinds = k
+		}
+	}
+	return out, err
 }
 
 // GetTask returns one task with its plates.
@@ -271,7 +291,13 @@ func (s *Store) GetTask(ctx context.Context, id int64) (*Task, error) {
 		p.PerPlate = parsePerPlate(per)
 		t.Plates = append(t.Plates, p)
 	}
-	return &t, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	kinds, err := s.taskKinds(ctx, id)
+	t.Kinds = kinds[id]
+	return &t, err
 }
 
 // UpdateTask saves the name, notes, colour rule, night flag and state (active
@@ -506,7 +532,7 @@ func (s *Store) MarkJobBad(ctx context.Context, id int64, reason string, at time
 		return err
 	}
 	if reprint {
-		if err := addDone(ctx, tx, task, plate, -counted); err != nil {
+		if err := addJob(ctx, tx, id, task, plate, -counted); err != nil {
 			return err
 		}
 	}
@@ -542,7 +568,7 @@ func (s *Store) UnrejectJob(ctx context.Context, id int64) error {
 		return err
 	}
 	if reprint && task > 0 {
-		if err := addDone(ctx, tx, task, plate, counted); err != nil {
+		if err := addJob(ctx, tx, id, task, plate, counted); err != nil {
 			return err
 		}
 	}
@@ -575,6 +601,8 @@ type PlatePrint struct {
 	// of them came out good (0, 0 for an ordinary print).
 	Pieces int `json:"pieces,omitempty"`
 	Good   int `json:"good,omitempty"`
+	// Kinds are the pieces of every kind of a mixed task.
+	Kinds []JobKind `json:"kinds,omitempty"`
 }
 
 // PlatePrints lists the finished prints of a task plate, newest first.
@@ -582,7 +610,7 @@ func (s *Store) PlatePrints(ctx context.Context, taskID int64, plate int) ([]Pla
 	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.printer_id, COALESCE(p.label, ''), COALESCE(p.name, ''), j.model, j.name,
 		j.started_at, j.ended_at, j.rejected_at, j.reject_reason, j.reject_reprint,
 		COALESCE((SELECT MAX(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0),
-		COALESCE((SELECT MAX(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'sliced'), 0), j.pieces, j.good
+		COALESCE((SELECT MAX(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'sliced'), 0), j.pieces, j.good, j.kinds
 		FROM print_jobs j LEFT JOIN printers p ON p.id = j.printer_id
 		WHERE j.task_id = ? AND j.task_plate = ? AND j.result = 'finished' ORDER BY j.ended_at DESC, j.id DESC`, taskID, plate)
 	if err != nil {
@@ -592,15 +620,24 @@ func (s *Store) PlatePrints(ctx context.Context, taskID int64, plate int) ([]Pla
 	out := []PlatePrint{}
 	for rows.Next() {
 		var p PlatePrint
-		var a, b, rej string
+		var a, b, rej, kinds string
 		if err := rows.Scan(&p.JobID, &p.PrinterID, &p.Label, &p.PrinterName, &p.Model, &p.Name, &a, &b, &rej, &p.RejectReason,
-			&p.Reprint, &p.PhotoID, &p.SlicedID, &p.Pieces, &p.Good); err != nil {
+			&p.Reprint, &p.PhotoID, &p.SlicedID, &p.Pieces, &p.Good, &kinds); err != nil {
 			return nil, err
 		}
 		p.StartedAt, p.EndedAt, p.RejectedAt = parseTS(a), parseTS(b), parseTS(rej)
+		p.Kinds = parseJobKinds(kinds)
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	names, err := s.taskKinds(ctx, taskID)
+	for i := range out {
+		nameKinds(out[i].Kinds, names[taskID])
+	}
+	return out, err
 }
 
 // TaskPlatePrinted counts one good print of a plate.

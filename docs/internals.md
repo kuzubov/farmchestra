@@ -155,6 +155,15 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   the same for each copy). A print gets as many copies as are still missing, at most the full plate (copiesFor; Plan.trim
   in the plan). The arranger ignores what each nozzle of an H2D reaches (the slicer then refuses the
   plate), so it is given a bed as large as the common part and the layout is moved there.
+  Several products on one plate (internal/projects/combine.go and mix.go, internal/queue/mixed.go): the farm writes one
+  slicer project with one of each product into a one-off project, for every printer model all of them have a project
+  for. Identical filaments are joined and the others renumbered (also in painted triangles); settings an object can have of its own
+  go to the objects, any other difference is refused. Objects are named "K1 ...", "K2 ..." after their kind, as the
+  slicers renumber them; object and mesh ids and UUIDs must be unique in the project, or Bambu Studio takes one mesh for
+  another. `Metadata/farm_mix.json` lists the kinds and the set: a small whole number of each in the shares of the amounts. The
+  layout counts whole sets; a print takes min(left, sets on the plate) of each kind, so it always fits. The counts are in `task_kinds` and
+  `print_jobs.kinds`; the plate of the task holds the sums (a surplus of one kind does not stand in for another).
+  A project no print was started from is removed with its series, others by the one-off cleanup.
   Serial tasks (`tasks.pieces` > 0, always rows of a series): the counts of their plates are good pieces. A print carries the
   pieces on its plate (`print_jobs.pieces`: `task_plates.per_plate` of the slicer project's model, else
   the objects on the plate) and the good ones (`print_jobs.good`: all when it finishes, corrected at

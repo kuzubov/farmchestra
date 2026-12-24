@@ -152,7 +152,11 @@ func (s *Sender) check(f store.ProjectFile, printerID string, plate int, opt Opt
 	if state == nil || state.State != "done" {
 		r = notReady(f, state, plate, st)
 	} else {
-		r = s.checkOutputs(copiesOf(outs, opt.Copies), plate, st, opt)
+		outs = copiesOf(outs, opt.Copies)
+		if mix := projects.MetaOf(f).Mix; mix != nil && len(opt.Counts) > 0 {
+			outs = countsOf(outs, mix, opt.Counts)
+		}
+		r = s.checkOutputs(outs, plate, st, opt)
 	}
 	if state != nil && state.Switch != nil {
 		r.Switch = state.Switch
@@ -436,6 +440,39 @@ func copiesOf(outs []projects.Output, n int) []projects.Output {
 	return out
 }
 
+// countsOf is copiesOf for a project of several kinds: the filaments of the
+// kinds on the plate, with what their products take (the wipe tower not counted).
+func countsOf(outs []projects.Output, mix *projects.Mix, counts []int) []projects.Output {
+	uses := mix.Uses(counts)
+	only := func(fs []projects.Filament) ([]projects.Filament, float64) {
+		var out []projects.Filament
+		sum := 0.0
+		for _, f := range fs {
+			g, ok := uses[f.Slot]
+			if !ok {
+				continue
+			}
+			if f.UsedG > 0 {
+				f.UsedM *= g / f.UsedG
+			}
+			f.UsedG = g
+			sum += g
+			out = append(out, f)
+		}
+		return out, sum
+	}
+	out := append([]projects.Output(nil), outs...)
+	for i := range out {
+		m := &out[i].Meta
+		m.Filaments, m.WeightG = only(m.Filaments)
+		m.Plates = append([]projects.Plate(nil), m.Plates...)
+		for j := range m.Plates {
+			m.Plates[j].Filaments, m.Plates[j].WeightG = only(m.Plates[j].Filaments)
+		}
+	}
+	return out
+}
+
 // pickOutput returns the output that holds the plate, and the plates there are
 // when every plate is a file of its own.
 func pickOutput(outs []projects.Output, plate int) (projects.Output, []int) {
@@ -509,6 +546,9 @@ type Options struct {
 	Pieces int `json:"pieces,omitempty"`
 	// Copies of the project to lay out on the plate (0 or 1 = its own layout).
 	Copies int `json:"copies,omitempty"`
+	// Counts are the products of every kind to lay out, for a project of
+	// several kinds (projects.Mix); Copies is not used then.
+	Counts []int `json:"counts,omitempty"`
 }
 
 // Send checks the slicer project, slices it again, checks the fresh print file,
@@ -600,7 +640,7 @@ func (s *Sender) Prepare(ctx context.Context, p *store.Project, f store.ProjectF
 	before, _ := s.hub.Get(printerID)
 	nozzles := NozzlesFor(before, r)
 	work, outs, err := s.projects.SliceNow(ctx, p, f, projects.Changes{Nozzles: nozzles, BedType: r.SliceFor, Switch: sw,
-		Merge: r.Merge, Place: sw == nil, Colours: spoolColours(r), Copies: opt.Copies})
+		Merge: r.Merge, Place: sw == nil, Colours: spoolColours(r), Copies: opt.Copies, Counts: opt.Counts})
 	sliced := *slicing
 	sliced.FinishedAt = time.Now()
 	if err != nil {
@@ -746,7 +786,7 @@ func (s *Sender) Commit(ctx context.Context, id string) (Result, error) {
 		link.Plan.PlateName = projects.PlateName(out.Meta, r.Plate)
 	}
 	if opt.TaskID > 0 {
-		link.Run, link.TaskID, link.Plate, link.Pieces = 0, opt.TaskID, r.Plate, opt.Pieces
+		link.Run, link.TaskID, link.Plate, link.Pieces, link.Kinds = 0, opt.TaskID, r.Plate, opt.Pieces, opt.Counts
 	}
 	s.jobs.Expect(printerID, link)
 	err = l.StartPrint(ctx, printer.StartRequest{Path: remotePath,

@@ -1028,9 +1028,17 @@
                 <span title={`Filament ${gr.slot}`}><span class="dot" style:background={fileColour(t, gr.slot)}></span>{grams(gr.used_g)}</span>
               {/each}
             </td>
-            <td><input type="number" min="0" max="10000" value={p.copies} onchange={(e) => plateChange(t, p.plate, 'copies', e)} /></td>
+            <td
+              >{#if t.kinds}<a href="#/production" title="Changed for each kind on the Production page">{p.copies}</a>{:else}<input
+                  type="number"
+                  min="0"
+                  max="10000"
+                  value={p.copies}
+                  onchange={(e) => plateChange(t, p.plate, 'copies', e)}
+                />{/if}</td
+            >
             <td>
-              <input type="number" min="0" max="10000" value={p.done} onchange={(e) => plateChange(t, p.plate, 'done', e)} />
+              {#if t.kinds}{p.done}{:else}<input type="number" min="0" max="10000" value={p.done} onchange={(e) => plateChange(t, p.plate, 'done', e)} />{/if}
               {#if p.manual_done}<span class="dim small" title="set by hand, not counted from prints"
                   >{p.manual_done > 0 ? '+' : ''}{p.manual_done} by hand</span
                 >{/if}
@@ -1055,6 +1063,18 @@
         {/each}
       </tbody>
     </table>
+    {#if t.kinds}
+      <table class="plates small">
+        <thead><tr><th>On the plate together</th><th>Needed</th><th>Good</th><th>Printing</th><th>Left</th></tr></thead>
+        <tbody>
+          {#each t.kinds as k, i (i)}
+            <tr class:complete={k.done >= k.pieces}>
+              <td><a href={projectHref(k.project_id)}>{k.name}</a></td><td>{k.pieces}</td><td>{k.done}</td><td>{k.printing || ''}</td><td>{k.left || ''}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
 
     {/if}
 
@@ -1127,7 +1147,9 @@
                 {:else}
                   <span class="small">{pc ? plateText(t, pc.plate) : ''}</span>
                 {/if}
-                {#if pc?.pieces}<span class="small">{productsText(pc.pieces)}</span>{/if}
+                {#if pc?.counts && t.kinds}<span class="small"
+                    >{pc.counts.flatMap((n, i) => (n ? [`${n} x ${t.kinds![i]?.name}`] : [])).join(', ')}</span
+                  >{:else if pc?.pieces}<span class="small">{productsText(pc.pieces)}</span>{/if}
                 {#if pc?.check.time_s}<span class="dim small">{time(pc.check.time_s)}</span>{/if}
                 {#if pc?.end_at}<span
                     class="small ends"
@@ -1287,12 +1309,12 @@
           <span class="dim small">{t.done_at ? new Date(t.done_at).toLocaleString() : ''}</span>
           <span class="spacer"></span>
           <button title="A copy turned out bad after it left the bed" onclick={() => (badFor = { t })}>Found a bad one</button>
-          <button
+          {#if !t.kinds}<button
             title={t.pieces ? 'Print until one more product is made' : 'Print one more set'}
             onclick={() => act(() => Promise.all(t.plates.map((p) => setTaskPlate(t.id, p.plate, p.copies + 1, p.done))))}
             
             >{t.pieces ? 'One more product' : 'One more set'}</button
-          >
+          >{/if}
           <button class="danger" onclick={() => act(() => deleteTask(t.id), 'Task removed')}>Remove</button>
         </div>
       </div>

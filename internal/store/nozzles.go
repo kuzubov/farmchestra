@@ -263,7 +263,7 @@ func (s *Store) NozzleWork(ctx context.Context, list []Nozzle) error {
 				case f.m > 0:
 					n.UsedM += f.m
 				case f.g > 0:
-					n.UsedM += f.g / gramsPerMetre(f.kind)
+					n.UsedM += f.g / GramsPerMetre(f.kind)
 					n.UsedMApprox = true
 				}
 			}
@@ -272,9 +272,9 @@ func (s *Store) NozzleWork(ctx context.Context, list []Nozzle) error {
 	return nil
 }
 
-// gramsPerMetre is the weight of one metre of 1.75 mm filament of a material
+// GramsPerMetre is the weight of one metre of 1.75 mm filament of a material
 // (typical densities); used only when a length is not reported.
-func gramsPerMetre(kind string) float64 {
+func GramsPerMetre(kind string) float64 {
 	density := 1.24 // PLA
 	k := strings.ToUpper(kind)
 	switch {

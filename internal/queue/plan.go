@@ -107,7 +107,7 @@ func planInput(s *taskState, cands []Candidate, printers []printer.Status, paces
 			for _, pl := range mf.plates {
 				tp := taskPlate(s.view.Task, pl.Index)
 				p.per[pl.Index] = piecesOf(mf, tp)
-				if mf.copies > 1 {
+				if mf.copies > 1 || (mf.mix != nil && mf.copies > 0) {
 					p.one, p.layout = piecesOfOne(mf, tp), mf.layout
 				}
 			}
@@ -448,6 +448,7 @@ func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[stri
 	var plan *Plan
 	if s.view.Pieces > 0 {
 		plan = serialPlan(ps, s.left, now)
+		s.mixPlan(plan)
 		s.extra(plan)
 	} else {
 		plan = makePlan(ps, s.left, now, night)

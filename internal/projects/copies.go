@@ -194,6 +194,9 @@ func (m *Manager) findLayout(ctx context.Context, p *store.Project, f store.Proj
 		return err
 	}
 	defer os.RemoveAll(tmp)
+	if mix := MetaOf(f).Mix; mix != nil {
+		return m.mixLayout(ctx, p, f, mix, ch, tmp, l)
+	}
 	in := filepath.Join(tmp, "in.3mf")
 	if err := Prepare(filepath.Join(m.Dir(p), filepath.FromSlash(f.Path)), in, ch); err != nil {
 		return err
@@ -204,7 +207,7 @@ func (m *Manager) findLayout(ctx context.Context, p *store.Project, f store.Proj
 		most = max(1, min(most, maxLayoutObjects/items))
 	}
 	n, err := mostCopies(most, func(n int) (bool, int, error) {
-		return m.arrangeCopies(ctx, l.Slicer, in, filepath.Join(tmp, "out.3mf"), n)
+		return m.arrangeCopies(ctx, l.Slicer, in, filepath.Join(tmp, "out.3mf"), n, nil)
 	})
 	if err != nil {
 		return err
@@ -261,6 +264,7 @@ func mostCopies(limit int, try func(n int) (bool, int, error)) (int, error) {
 var (
 	instanceRe   = regexp.MustCompile(`(?s)[ \t]*<model_instance>.*?</model_instance>[ \t]*\r?\n?`)
 	instObjectRe = regexp.MustCompile(`key="object_id" value="([^"]*)"`)
+	itemObjectRe = regexp.MustCompile(`\bobjectid="([^"]*)"`)
 	instNumberRe = regexp.MustCompile(`(key="instance_id" value=")(\d+)(")`)
 	identifyRe   = regexp.MustCompile(`(key="identify_id" value=")(\d+)(")`)
 	itemUUIDRe   = regexp.MustCompile(`(p:UUID=")[^"]*(")`)
@@ -269,6 +273,36 @@ var (
 // copyBuild repeats every placed object of a project n times: the build items
 // of the main model and the instances of its plate in model_settings.
 func copyBuild(model, settings []byte, n int) ([]byte, []byte, error) {
+	return copyObjects(model, settings, func(string) int { return n })
+}
+
+// copyKinds is copyBuild for a project of several kinds: counts are the
+// products of each; the objects of a kind with none are left out.
+func copyKinds(model, settings []byte, counts []int) ([]byte, []byte, error) {
+	kind := map[string]int{} // object id -> its kind
+	for _, m := range configObjectRe.FindAllSubmatch(settings, -1) {
+		if name := objectNameRe.FindSubmatch(m[0]); name != nil {
+			kind[string(m[1])] = kindOfName(string(name[2]))
+		}
+	}
+	bad := false
+	model, settings, err := copyObjects(model, settings, func(id string) int {
+		k := kind[id]
+		if k < 1 || k > len(counts) {
+			bad = true
+			return 0
+		}
+		return counts[k-1]
+	})
+	if err == nil && bad {
+		err = fmt.Errorf("the project does not tell which kind an object belongs to")
+	}
+	return model, settings, err
+}
+
+// copyObjects puts every placed object as many times on the plate as times
+// tells for its id.
+func copyObjects(model, settings []byte, times func(id string) int) ([]byte, []byte, error) {
 	items := buildItemRe.FindAll(model, -1)
 	instances := instanceRe.FindAll(settings, -1)
 	if len(items) == 0 || len(items) != len(instances) {
@@ -289,9 +323,31 @@ func copyBuild(model, settings []byte, n int) ([]byte, []byte, error) {
 			ident = max(ident, v)
 		}
 	}
+	n := 0 // the most copies of an object
+	of := func(b []byte, re *regexp.Regexp) (int, bool) {
+		m := re.FindSubmatch(b)
+		if m == nil {
+			return 0, false
+		}
+		return times(string(m[1])), true
+	}
+	drop := false
+	for _, it := range items {
+		c, ok := of(it, itemObjectRe)
+		if !ok {
+			return nil, nil, fmt.Errorf("the project is written in a way the farm does not know")
+		}
+		n, drop = max(n, c), drop || c < 1
+	}
+	if n < 1 {
+		return nil, nil, fmt.Errorf("nothing is left to print")
+	}
 	var addItems, addInstances strings.Builder
 	for k := 1; k < n; k++ {
 		for _, it := range items {
+			if c, _ := of(it, itemObjectRe); k >= c {
+				continue
+			}
 			addItems.WriteString("  ")
 			addItems.Write(itemUUIDRe.ReplaceAll(it, []byte("${1}"+newUUID()+"${2}")))
 			addItems.WriteString("\n")
@@ -302,6 +358,9 @@ func copyBuild(model, settings []byte, n int) ([]byte, []byte, error) {
 			if obj == nil || num == nil {
 				return nil, nil, fmt.Errorf("the project is written in a way the farm does not know")
 			}
+			if k >= times(string(obj[1])) {
+				continue
+			}
 			v, _ := strconv.Atoi(string(num[2]))
 			ident++
 			b := instNumberRe.ReplaceAll(in, []byte("${1}"+strconv.Itoa(v+k*count[string(obj[1])])+"${3}"))
@@ -309,8 +368,23 @@ func copyBuild(model, settings []byte, n int) ([]byte, []byte, error) {
 		}
 	}
 	last := instanceRe.FindAllIndex(settings, -1)[len(instances)-1][1]
-	return []byte(string(model[:end]) + addItems.String() + string(model[end:])),
-		[]byte(string(settings[:last]) + addInstances.String() + string(settings[last:])), nil
+	model = []byte(string(model[:end]) + addItems.String() + string(model[end:]))
+	settings = []byte(string(settings[:last]) + addInstances.String() + string(settings[last:]))
+	if drop {
+		model = buildItemRe.ReplaceAllFunc(model, func(b []byte) []byte {
+			if c, _ := of(b, itemObjectRe); c < 1 {
+				return nil
+			}
+			return b
+		})
+		settings = instanceRe.ReplaceAllFunc(settings, func(b []byte) []byte {
+			if c, ok := of(b, instObjectRe); ok && c < 1 {
+				return nil
+			}
+			return b
+		})
+	}
+	return model, settings, nil
 }
 
 func newUUID() string {
@@ -322,8 +396,9 @@ func newUUID() string {
 
 // arrangeCopies writes the project in, repeated n times and laid out by the
 // slicer kind, to out. fits tells whether everything is on one plate; when it
-// is not, first is how many whole copies the fullest plate took.
-func (m *Manager) arrangeCopies(ctx context.Context, kind, in, out string, n int) (fits bool, first int, err error) {
+// is not, first is how many whole copies the fullest plate took. counts, for a
+// project of several kinds, are the products of each kind instead of n.
+func (m *Manager) arrangeCopies(ctx context.Context, kind, in, out string, n int, counts []int) (fits bool, first int, err error) {
 	src, err := readParts(in)
 	if err != nil {
 		return false, 0, err
@@ -335,7 +410,13 @@ func (m *Manager) arrangeCopies(ctx context.Context, kind, in, out string, n int
 	if s, _ := c["print_sequence"].(string); strings.Contains(s, "object") {
 		return false, 0, fmt.Errorf("the project prints object by object: only layer by layer can be laid out by the farm")
 	}
-	model, plates, err := copyBuild(src.model, src.plates, n)
+	var model, plates []byte
+	if len(counts) > 0 {
+		n = 1
+		model, plates, err = copyKinds(src.model, src.plates, counts)
+	} else {
+		model, plates, err = copyBuild(src.model, src.plates, n)
+	}
 	if err != nil {
 		return false, 0, err
 	}
@@ -409,6 +490,9 @@ func (m *Manager) arrangeCopies(ctx context.Context, kind, in, out string, n int
 		return false, 0, err
 	}
 	change := map[string][]byte{settingsFile: final}
+	if src.mix != nil { // the slicer does not keep it
+		change[mixFile] = src.mix
+	}
 	if area.MinX != 0 || area.MinY != 0 {
 		change[mainModel] = shiftLayout(got.model, got.plates, *bed, *bed, area.MinX, area.MinY)
 		if change[settingsFile], err = shiftSettingsTowers(final, area.MinX, area.MinY, *bed); err != nil {
@@ -419,7 +503,7 @@ func (m *Manager) arrangeCopies(ctx context.Context, kind, in, out string, n int
 }
 
 // checkCopies makes sure that the print files hold every copy, on one plate.
-func checkCopies(outs []Output, f store.ProjectFile, n int) error {
+func checkCopies(outs []Output, f store.ProjectFile, n int, counts []int) error {
 	if len(outs) != 1 || len(outs[0].Meta.GcodePlates) > 1 {
 		return ErrNoRoom
 	}
@@ -428,6 +512,9 @@ func checkCopies(outs []Output, f store.ProjectFile, n int) error {
 		return nil // G-code: every object was on its plate
 	}
 	got, want := len(outs[0].Meta.Plates[0].Objects), n*len(meta.Plates[0].Objects)
+	if len(counts) > 0 && meta.Mix != nil {
+		want = meta.Mix.Objects(counts)
+	}
 	if got > 0 && want > 0 && got < want {
 		return fmt.Errorf("the slicer left out %d of %d objects", want-got, want)
 	}
@@ -442,7 +529,8 @@ const (
 // projectParts are the files of a slicer project a new layout changes.
 type projectParts struct {
 	model, settings, plates []byte
-	layerGcode              bool // has colour changes or pauses at layers
+	mix                     []byte // the kinds of a combined project (mixFile)
+	layerGcode              bool   // has colour changes or pauses at layers
 }
 
 func readParts(file string) (projectParts, error) {
@@ -455,7 +543,7 @@ func readParts(file string) (projectParts, error) {
 	for _, f := range zr.File {
 		var b []byte
 		switch f.Name {
-		case mainModel, settingsFile, platesFile, "Metadata/custom_gcode_per_layer.xml":
+		case mainModel, settingsFile, platesFile, mixFile, "Metadata/custom_gcode_per_layer.xml":
 			if b, err = readZipFile(f); err != nil {
 				return p, err
 			}
@@ -467,6 +555,8 @@ func readParts(file string) (projectParts, error) {
 			p.settings = b
 		case platesFile:
 			p.plates = b
+		case mixFile:
+			p.mix = b
 		case "Metadata/custom_gcode_per_layer.xml":
 			p.layerGcode = strings.Contains(string(b), "<layer ")
 		}
@@ -477,7 +567,7 @@ func readParts(file string) (projectParts, error) {
 	return p, nil
 }
 
-// rewriteZip copies a zip with some files changed.
+// rewriteZip copies a zip with some files changed or added.
 func rewriteZip(in, out string, change map[string][]byte) error {
 	zr, err := zip.OpenReader(in)
 	if err != nil {
@@ -489,7 +579,9 @@ func rewriteZip(in, out string, change map[string][]byte) error {
 		return err
 	}
 	zw := zip.NewWriter(w)
+	have := map[string]bool{}
 	for _, f := range zr.File {
+		have[f.Name] = true
 		b, ok := change[f.Name]
 		if !ok {
 			if err = zw.Copy(f); err != nil {
@@ -505,6 +597,16 @@ func rewriteZip(in, out string, change map[string][]byte) error {
 		if err = cerr; err != nil {
 			break
 		}
+	}
+	for name, b := range change {
+		if have[name] || err != nil {
+			continue
+		}
+		fw, cerr := zw.Create(name)
+		if cerr == nil {
+			_, cerr = fw.Write(b)
+		}
+		err = cerr
 	}
 	if err == nil {
 		err = zw.Close()
