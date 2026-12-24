@@ -211,6 +211,13 @@ func (d *Driver) SetSlot(_ context.Context, s printer.SlotSetting) error {
 	for i := range d.st.Trays {
 		t := &d.st.Trays[i]
 		if t.Unit == s.Unit && t.Slot == s.Slot {
+			if t.SpoolUUID != "" {
+				if d.chips == nil {
+					d.chips = map[[2]int]printer.Tray{}
+				}
+				d.chips[[2]int{s.Unit, s.Slot}] = *t
+				*t = printer.Tray{Unit: t.Unit, Slot: t.Slot, Extruder: t.Extruder, Active: t.Active, RemainPct: -1, RemainG: -1}
+			}
 			t.Type, t.Color, t.ProfileID, t.Empty = s.Type, strings.ToUpper(s.Color), s.ProfileID, false
 			t.NozzleMin, t.NozzleMax = s.NozzleMin, s.NozzleMax
 			found = true
@@ -242,6 +249,11 @@ func (d *Driver) setReading(unit, slot int, on bool) bool {
 	found := false
 	for i := range d.st.Trays {
 		if t := &d.st.Trays[i]; t.Unit == unit && t.Slot == slot {
+			if old, ok := d.chips[[2]int{unit, slot}]; ok && !on {
+				old.Active = t.Active
+				*t = old
+				delete(d.chips, [2]int{unit, slot})
+			}
 			t.Reading, found = on, true
 		}
 	}

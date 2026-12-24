@@ -63,6 +63,9 @@ type Manager struct {
 	// Busy tells whether the farm is doing something else with a printer
 	// (sending a print, checking the plate); may be nil.
 	Busy func(id string) bool
+	// Skip tells whether the farm must not read the chips of a printer by
+	// itself: the slots are described otherwise on purpose (leftovers mode).
+	Skip func(id string) bool
 
 	mu       sync.Mutex
 	online   map[string]bool
@@ -213,7 +216,7 @@ func (m *Manager) onEvent(e printer.Event) bool {
 }
 
 func (m *Manager) add(id string, s Slot) bool {
-	if m.reader(id) == nil {
+	if m.reader(id) == nil || m.Skip != nil && m.Skip(id) {
 		return false
 	}
 	m.mu.Lock()

@@ -240,6 +240,19 @@ func (s *Store) NameSpoolFeeds(ctx context.Context, printerID string, unit, slot
 	return res.RowsAffected()
 }
 
+// AnyColor is the colour of a leftover nobody cares about: what is printed
+// from it is not taken off the stock.
+const AnyColor = "-"
+
+// TellSpoolFeeds records what the parts of prints fed from a slot since a
+// spool was put in it really were printed with.
+func (s *Store) TellSpoolFeeds(ctx context.Context, printerID string, unit, slot, ext int, since time.Time, typ, color string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE spool_feeds SET type = ?, color = ? WHERE unit = ? AND slot = ? AND ext_id = ? AND at >= ?
+		AND (type != ? OR color != ?) AND job_id IN (SELECT id FROM print_jobs WHERE printer_id = ?)`,
+		typ, color, unit, slot, ext, ts(since), typ, color, printerID)
+	return err
+}
+
 // bookFeeds splits what a filament of a print used over the spools it was fed
 // from, by how far the print was at each change. Grams go evenly with the
 // progress: the slicer does not say more.

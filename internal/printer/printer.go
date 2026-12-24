@@ -87,7 +87,7 @@ type Tray struct {
 
 // SlotSpool is the farm's own count of the spool in a slot (package spools).
 type SlotSpool struct {
-	UUID string `json:"uuid"`
+	UUID string `json:"uuid"` // "" = no chip
 	// LeftG is what is left by the farm's count, nil while not known.
 	LeftG *int `json:"left_g,omitempty"`
 	// Guess: counted as new, but an AMS measured much less on it at first.
@@ -96,6 +96,12 @@ type SlotSpool struct {
 	Picked bool `json:"picked,omitempty"`
 	// Empty: it ran out before, and is in a slot again.
 	Empty bool `json:"empty,omitempty"`
+	// Told: the printer was told something else (leftovers mode); these are
+	// what is really in the slot (Color "": a leftover of any colour).
+	Told  bool   `json:"told,omitempty"`
+	Type  string `json:"type,omitempty"`
+	Color string `json:"color,omitempty"`
+	Name  string `json:"name,omitempty"`
 }
 
 // AMSUnit is one automatic material system attached to the printer.

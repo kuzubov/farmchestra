@@ -58,7 +58,7 @@ export interface Tray {
 }
 
 export interface SlotSpool {
-  uuid: string;
+  uuid: string; // '' = no chip
   /** Left by the farm's count; absent while not known. */
   left_g?: number;
   /** Counted as new, but an AMS measured much less on it at first. */
@@ -67,6 +67,11 @@ export interface SlotSpool {
   picked?: boolean;
   /** It ran out before and is in a slot again. */
   empty?: boolean;
+  /** Leftovers mode: the printer was told another colour; this is what is really in the slot (no color: any leftover). */
+  told?: boolean;
+  type?: string;
+  color?: string;
+  name?: string;
 }
 
 export interface AMSUnit {

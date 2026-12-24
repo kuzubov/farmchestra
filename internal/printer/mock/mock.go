@@ -19,6 +19,10 @@ const percentStep = 3
 // Driver simulates a printer cycling through idle -> printing -> finished.
 // It also accepts commands (pause, resume, stop, light).
 type Driver struct {
+	// chips are the spools with a chip whose slots were described otherwise,
+	// by unit and slot: a real AMS forgets the chip too until it reads it again.
+	chips map[[2]int]printer.Tray
+
 	cfg  printer.Config
 	tick time.Duration
 

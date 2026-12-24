@@ -276,7 +276,8 @@ func (s *Store) DeleteFilamentCount(ctx context.Context, id int64) error {
 	return err
 }
 
-// FilamentUse is the filament one print used from one slot.
+// FilamentUse is the filament one print used of one kind for one filament of
+// its file (a leftover nobody cares about has the colour "").
 type FilamentUse struct {
 	JobID    int64
 	At       time.Time // when the print ended
@@ -284,17 +285,20 @@ type FilamentUse struct {
 	Color    string    // #RRGGBB as loaded, else as in the file
 	Brand    string    // sub brand of the spool, "" = unknown
 	Grams    float64
+	Leftover bool // not taken off the stock
 }
 
 // FilamentUses lists the filament used by the prints that ended, oldest
 // first (prints without a known weight are left out).
 func (s *Store) FilamentUses(ctx context.Context) ([]FilamentUse, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.ended_at,
-		CASE WHEN f.loaded_type != '' THEN f.loaded_type ELSE f.type END,
-		CASE WHEN f.loaded_color != '' THEN f.loaded_color ELSE f.color END,
-		f.loaded_brand, f.used_g
+		CASE WHEN p.type != '' THEN p.type WHEN f.loaded_type != '' THEN f.loaded_type ELSE f.type END,
+		CASE WHEN p.color != '' THEN p.color WHEN f.loaded_color != '' THEN f.loaded_color ELSE f.color END,
+		CASE WHEN p.color != '' THEN '' ELSE f.loaded_brand END, p.grams
 		FROM job_filaments f JOIN print_jobs j ON j.id = f.job_id
-		WHERE j.ended_at != '' AND f.used_g > 0 ORDER BY j.ended_at, j.id`)
+		JOIN (SELECT job_id, filament, type, color, SUM(grams) AS grams FROM spool_feeds GROUP BY job_id, filament, type, color) p
+			ON p.job_id = f.job_id AND p.filament = f.filament
+		WHERE j.ended_at != '' AND f.used_g > 0 AND p.grams > 0 ORDER BY j.ended_at, j.id, f.filament, p.type, p.color`)
 	if err != nil {
 		return nil, err
 	}
@@ -308,6 +312,9 @@ func (s *Store) FilamentUses(ctx context.Context) ([]FilamentUse, error) {
 			return nil, err
 		}
 		u.At, u.Color = parseTS(at), color.String
+		if u.Leftover = u.Color == AnyColor; u.Leftover {
+			u.Color = ""
+		}
 		out = append(out, u)
 	}
 	return out, rows.Err()

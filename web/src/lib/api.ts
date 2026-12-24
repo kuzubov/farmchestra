@@ -1680,6 +1680,66 @@ export function editSpool(uuid: string, c: SpoolChange): Promise<{ ok: boolean }
   return call('PATCH', `/api/spools/${encodeURIComponent(uuid)}`, c);
 }
 
+/** What a spool of the leftovers mode really is. */
+export interface LeftFilament {
+  type: string;
+  color: string; // RRGGBB, '-' = a leftover nobody cares about
+  name: string;
+  spool?: string;
+}
+
+export interface LeftoversSlot {
+  unit: number;
+  slot: number;
+  slot_name: string;
+  state: 'feeding' | 'waiting' | 'empty';
+  filament?: LeftFilament;
+  /** A person has to say what was put in. */
+  ask?: boolean;
+  ready: boolean;
+  problem?: string;
+  /** The spool to put in now. */
+  put?: LeftFilament;
+  /** Leave it empty for now, to keep the order. */
+  hold?: boolean;
+}
+
+export interface LeftoversView {
+  printer_id: string;
+  started_at: string;
+  type: string;
+  color: string;
+  ending: boolean;
+  printing: boolean;
+  slots: LeftoversSlot[];
+  next: LeftFilament[];
+  linked: boolean;
+}
+
+type LeftoversContent = { unit: number; slot: number; filament?: LeftFilament };
+
+export function getLeftovers(): Promise<LeftoversView[]> {
+  return call('GET', '/api/leftovers');
+}
+
+export function startLeftovers(
+  printerID: string,
+  b: { type: string; color: string; profile_id: string; slots: LeftoversContent[]; next: LeftFilament[] },
+): Promise<{ ok: boolean }> {
+  return call('POST', `/api/printers/${encodeURIComponent(printerID)}/leftovers`, b);
+}
+
+export function changeLeftovers(
+  printerID: string,
+  b: { next?: LeftFilament[]; slot?: LeftoversContent },
+): Promise<{ ok: boolean }> {
+  return call('PATCH', `/api/printers/${encodeURIComponent(printerID)}/leftovers`, b);
+}
+
+export function endLeftovers(printerID: string): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/printers/${encodeURIComponent(printerID)}/leftovers`);
+}
+
 /** Says which known spool is in a slot whose printer does not read its chip; '' takes it back. */
 export function pickSpool(
   printerID: string,

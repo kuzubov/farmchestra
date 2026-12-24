@@ -12,6 +12,10 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 - When a printer reports that a spool ran out, the farm marks it empty and compares its count with what was on the spool; after
   three spools the count is corrected by it. A spool thrown away before its end can be written off. A table shows the grams
   counted against the label for every spool that ended. For spools without a chip the filament stock shows how many ran out.
+- Leftovers mode (Operator > Leftovers): the ends of many spools of one material go into one print, whatever their colours. The
+  farm tells the printer one colour for all slots, so that it goes on from one spool to the next, and counts each
+  spool as what it really is; chips can stay on the spools. More spools can be planned in order: the page says
+  which one goes into which slot, and which slots to leave empty so that the order is kept. "Any leftover" is not taken off the stock.
 - Slots show a badge for spools with a chip, and the grams left by the farm's count. The check before a print uses that count.
 
 ## [1.2.0] - 2026-12-24

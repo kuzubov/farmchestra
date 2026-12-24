@@ -3,7 +3,7 @@
   // first. Tasks come from the printers' state and go away by themselves when
   // the printer reports the thing done.
   import { onDestroy, onMount } from 'svelte';
-  import { answerSpool, getStock, hidePrinterError, operatorTasks, sendCommand, setSlot, systemFilaments, type StockLine } from '../lib/api';
+  import { answerSpool, getLeftovers, getStock, hidePrinterError, operatorTasks, sendCommand, setSlot, systemFilaments, type LeftoversView, type StockLine } from '../lib/api';
   import { live } from '../lib/live.svelte';
   import { printerHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
@@ -11,6 +11,7 @@
   import { farmState, jobTitle, slotName } from '../lib/format';
   import type { OperatorOverview, OperatorTask, SpoolAsk, Status, SystemFilament, Tray } from '../lib/types';
   import BedClear from '../components/BedClear.svelte';
+  import Leftovers from '../components/Leftovers.svelte';
   import LoadCard from '../components/LoadCard.svelte';
   import ServiceCard from '../components/ServiceCard.svelte';
   import SpoolQuestion from '../components/SpoolQuestion.svelte';
@@ -23,9 +24,19 @@
   // Spools: say what is in every slot, from the filament stock.
   let showSpools = $state(false);
   let stock = $state<StockLine[]>([]);
+  // Leftovers mode: the printers in it are always shown, the button is to start.
+  let showLeft = $state(false);
+  let left = $state<LeftoversView[]>([]);
+  let leftOpen = $state('');
+  async function openLeft() {
+    showLeft = !showLeft;
+    if (showLeft) await loadStock();
+  }
   async function openSpools() {
     showSpools = !showSpools;
-    if (!showSpools) return;
+    if (showSpools) await loadStock();
+  }
+  async function loadStock() {
     try {
       stock = (await getStock()).lines.filter((l) => l.left_g > 0 || l.spools > 0);
     } catch {
@@ -48,7 +59,7 @@
   // drafted or waiting for it: such printers come first and open.
   function needsWord(p: Status): boolean {
     return (
-      p.trays.some((t) => t.unit >= 0 && !t.empty && !t.rfid && (t.unidentified || t.unverified || t.reading)) ||
+      p.trays.some((t) => t.unit >= 0 && !t.empty && !t.rfid && !t.spool?.told && (t.unidentified || t.unverified || t.reading)) ||
       data.tasks.some((t) => t.kind === 'spool' && t.printer_id === p.id) ||
       (data.pending ?? []).some((x) => x.printer_id === p.id) ||
       (drafts[p.id]?.length ?? 0) > 0
@@ -105,7 +116,7 @@
 
   async function load() {
     try {
-      data = await operatorTasks();
+      [data, left] = await Promise.all([operatorTasks(), getLeftovers().catch(() => [])]);
     } catch {
       /* server not reachable: keep what is shown */
     }
@@ -113,6 +124,7 @@
 
   onMount(() => {
     void load();
+    void loadStock();
     systemFilaments()
       .then((f) => (filaments = f))
       .catch(() => {});
@@ -316,6 +328,7 @@
       <button class="big" class:on={showSpools} class:blocked={!showSpools && needCount > 0} onclick={openSpools}
         >Spools{needCount ? ` (${needCount} to check)` : ''}</button
       >
+      <button class="big" class:on={showLeft} onclick={openLeft}>Leftovers{left.length ? ` (${left.length} on)` : ''}</button>
       <button class="big" onclick={() => (showDone = !showDone)}>{showDone ? 'Hide' : 'Show'} done ({data.done.length})</button>
     </div>
   </header>
@@ -326,6 +339,33 @@
       <a class="chip {c.cls}" href={printerHref(p.id)}>{p.label} {p.model} - {c.text}</a>
     {/each}
   </div>
+
+  {#each left as v (v.printer_id)}
+    {@const lp = printer(v.printer_id)}
+    {#if lp}
+      <section class="spools">
+        <h3>{name(lp, lp.id)}: leftovers</h3>
+        <Leftovers p={lp} view={v} {stock} {filaments} ondone={load} />
+      </section>
+    {/if}
+  {/each}
+
+  {#if showLeft}
+    <section class="spools">
+      <h3>Print leftovers</h3>
+      {#each live.list.filter((x) => x.online && x.ams.length && !left.some((v) => v.printer_id === x.id)) as lp (lp.id)}
+        <div class="sprinter">
+          <button class="shead" onclick={() => (leftOpen = leftOpen === lp.id ? '' : lp.id)}>
+            <span>{leftOpen === lp.id ? 'v' : '>'} {name(lp, lp.id)}</span>
+            <span class="dim">{farmState(lp) === 'printing' ? 'printing' : ''}</span>
+          </button>
+          {#if leftOpen === lp.id}
+            <Leftovers p={lp} {stock} {filaments} ondone={load} />
+          {/if}
+        </div>
+      {/each}
+    </section>
+  {/if}
 
   {#if showSpools}
     <section class="spools">

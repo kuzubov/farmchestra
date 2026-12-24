@@ -39,6 +39,7 @@
   });
 
   function swatch(t: Tray): string {
+    if (!t.empty && t.spool?.told) return t.spool.color ? `#${t.spool.color}` : '';
     if (t.empty || t.unidentified || !t.color) return '';
     if (t.colors && t.colors.length > 1) return `conic-gradient(${t.colors.map((c) => '#' + c).join(',')})`;
     return `#${t.color}`;
@@ -51,7 +52,7 @@
       {#if !compact}<div class="head dim">{g.head}</div>{/if}
       <div class="slots">
         {#each g.trays as t}
-          {@const unset = (t.empty && t.active) || !!t.unidentified}
+          {@const unset = (t.empty && t.active) || (!!t.unidentified && !t.spool?.told)}
           {@const unsure = trayUnsure(t)}
           {@const name = slotName(p, t)}
           <svelte:element

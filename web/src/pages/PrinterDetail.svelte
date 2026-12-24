@@ -291,7 +291,7 @@
             {slotTray.unverified ? '(not confirmed)' : ''}
           </div>
         {/if}
-        {#if p.brand === 'bambu' && slotTray.unit >= 0 && !slotTray.empty && !isActive(p)}
+        {#if p.brand === 'bambu' && slotTray.unit >= 0 && !slotTray.empty && !slotTray.spool?.told && !isActive(p)}
           <div class="chip">
             <button onclick={doReadChip} disabled={chipBusy || slotTray.reading}>
               {chipBusy || slotTray.reading ? 'Reading the chip...' : 'Read chip'}
@@ -299,7 +299,7 @@
             <span class="dim">For a spool with a Bambu chip: the AMS turns it for about half a minute.</span>
           </div>
         {/if}
-        {#if !slotTray.empty && !slotTray.rfid}
+        {#if !slotTray.empty && !slotTray.rfid && !slotTray.spool?.told}
           <KnownSpools {p} tray={slotTray} ondone={() => (slotSel = null)} />
         {/if}
         {#if slotTray.unit < 0}
@@ -307,6 +307,12 @@
           <button onclick={() => (slotSel = null)}>Close</button>
         {:else if slotTray.empty}
           <span class="note">{where} is empty: put the spool in first.</span>
+          <button onclick={() => (slotSel = null)}>Close</button>
+        {:else if slotTray.spool?.told}
+          <span class="note"
+            >Leftovers mode: the slot really holds {slotTray.spool.name || slotTray.spool.type}. Change it at
+            <a href="#/operator">Operator &gt; Leftovers</a>.</span
+          >
           <button onclick={() => (slotSel = null)}>Close</button>
         {:else if slotTray.rfid}
           <span class="note">The spool in {where} has a chip: the printer reads what it is.</span>

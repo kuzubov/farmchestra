@@ -403,7 +403,7 @@ func (h *Hub) attachSpools(s *printer.Status) {
 		t.Spool = nil
 		x, ok := h.spools[s.ID][SlotRef{t.Unit, t.Slot, t.ExtID}]
 		// A slot emptied or read as another spool: what was known is over.
-		if ok && !t.Empty && (t.SpoolUUID == "" || t.SpoolUUID == x.UUID) {
+		if ok && !t.Empty && (t.SpoolUUID == "" || x.UUID == "" || t.SpoolUUID == x.UUID) {
 			t.Spool = &x
 		}
 	}

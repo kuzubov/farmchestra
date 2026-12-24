@@ -53,6 +53,8 @@ type Service struct {
 	drivers   Drivers
 	filaments map[string]presets.SystemFilament
 
+	planned func(printerID string, unit, slot int) bool
+
 	mu         sync.Mutex
 	since      map[string]since
 	lastActive map[string]slotRef          // the slot that fed the print last, per printer
@@ -227,7 +229,7 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		delete(s.asked, st.ID)
 	}
 	ref, haveRef := s.lastActive[st.ID]
-	needRunout := st.State == printer.StatePaused && Runout(st) && haveRef && !s.asked[st.ID]
+	needRunout := st.State == printer.StatePaused && Runout(st) && haveRef && !s.asked[st.ID] && !s.isPlanned(st.ID, ref)
 	if needRunout {
 		s.asked[st.ID] = true
 	}
@@ -282,6 +284,14 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 	}
 }
 
+// UsePlanned sets who knows what goes into a slot already (leftovers mode):
+// no question is asked about those.
+func (s *Service) UsePlanned(f func(printerID string, unit, slot int) bool) { s.planned = f }
+
+func (s *Service) isPlanned(id string, r slotRef) bool {
+	return s.planned != nil && r.ext == 0 && r.unit >= 0 && s.planned(id, r.unit, r.slot)
+}
+
 func (s *Service) onEvent(ctx context.Context, e printer.Event) {
 	if e.Kind != "spool_inserted" {
 		return
@@ -293,6 +303,9 @@ func (s *Service) onEvent(ctx context.Context, e printer.Event) {
 	ref := slotRef{unit, slot, ext}
 	st, ok := s.hub.Get(e.PrinterID)
 	if !ok {
+		return
+	}
+	if s.isPlanned(e.PrinterID, ref) {
 		return
 	}
 	tr, _ := tray(st, ref)

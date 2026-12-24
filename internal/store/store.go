@@ -622,6 +622,11 @@ var migrations = []string{
 	`ALTER TABLE spool_runouts ADD COLUMN by_person INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE spool_runouts ADD COLUMN over_g REAL NOT NULL DEFAULT -1;
 	UPDATE spools SET start_src = 'full' WHERE start_src = 'guess';`,
+	// What really fed a part of a print when the printer was told something
+	// else (leftovers mode): '' = as the printer said; color '-' = nobody
+	// cares, not taken off the stock.
+	`ALTER TABLE spool_feeds ADD COLUMN type TEXT NOT NULL DEFAULT '';
+	ALTER TABLE spool_feeds ADD COLUMN color TEXT NOT NULL DEFAULT '';`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

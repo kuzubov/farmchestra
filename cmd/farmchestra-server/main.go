@@ -468,12 +468,16 @@ func run(cfgPath string, log *slog.Logger, out *logWriter) (string, power.Action
 	plateMgr.BeforeAuto = wait
 	ops.UseChips(wait)
 	sender.UseChips(chipMgr.Settle)
-	go chipMgr.Run(ctx)
 	api.UseChips(chipMgr)
 	// Filament counted by spool, for spools with a chip.
 	spoolMgr := spools.New(log, h, st)
+	spoolMgr.UseSlots(api.SpoolSlots(func(id string) bool { return sender.Sending(id) || plateMgr.Reading(id) }))
+	leftovers := func(id string) bool { return spoolMgr.LeftoversOn(id, 0, -1) }
+	chipMgr.Skip = leftovers
+	ops.UsePlanned(spoolMgr.LeftoversOn)
 	spoolMgr.Load(ctx)
 	go spoolMgr.Run(ctx)
+	go chipMgr.Run(ctx)
 	api.UseSpools(spoolMgr)
 	sender.UseSettings(st.Setting)
 	go sender.Run(ctx)

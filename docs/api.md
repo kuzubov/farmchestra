@@ -121,6 +121,10 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `GET /api/spools/{uuid}/uses` | the prints made from a spool, with the grams of each |
 | `PATCH /api/spools/{uuid}` | `{"left_g", "note", "empty", "over_g", "new"}`, each optional: the filament on it now (the count starts anew), a note, written off or not, what was left on it then, "it was new" |
 | `PUT /api/printers/{id}/slots/spool` | `{"unit", "slot", "ext_id", "spool"}`: which known spool is in a slot whose printer does not read its chip; `""` takes it back; 409 = empty slot, the chip was read, or the spool is in another slot |
+| `GET /api/leftovers` | Printers in leftovers mode: what is really in each slot (`filament`), its `state` (feeding / waiting / empty), the spool to `put` in now, `hold` = leave empty for now, `ask` = a person has to say what was put in; `next` = the plan |
+| `POST /api/printers/{id}/leftovers` | Turns the mode on: `{"type", "color", "profile_id", "slots": [{"unit", "slot", "filament"}], "next": [filament]}`; `color` is what the printer is told of every slot, a filament is `{"type", "color", "name", "spool"}` with color `-` for a leftover not taken off the stock; slots whose chip was read need no filament; 409 = the printer is printing |
+| `PATCH /api/printers/{id}/leftovers` | `{"next": [...]}` replaces the plan, `{"slot": {"unit", "slot", "filament"}}` corrects what is in a slot |
+| `DELETE /api/printers/{id}/leftovers` | Turns the mode off; the slots get their real filament back when the printer is free |
 | `GET`, `PUT /api/chips/auto` | `{"on"}`: whether the farm asks for the chips by itself after power-on and after a print with a new spool |
 | `POST /api/manage/stock/cover` | `{"needs": [{"key", "material", "color", "g"}]}`: the stock lines the needs go to (matched as prints are counted) with the grams they take; `color` "" = any colour |
 | `POST /api/manage/stock/counts` | `{"material", "color", "color_name", "grams", "note"}`: filament of this material and colour on the shelf now; `DELETE /api/manage/stock/counts/{id}` |

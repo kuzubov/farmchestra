@@ -255,6 +255,9 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 	unmatched := map[string]*Unmatched{}
 	var unmatchedKeys []string
 	for _, u := range uses {
+		if u.Leftover {
+			continue
+		}
 		mat, col := Material(u.Material), colorlab.Hex(u.Color)
 		if l := find(mat, col, useColor); l != nil {
 			l.events = append(l.events, stockEvent{at: u.At, kind: 2, grams: u.Grams, n: int(u.JobID)})

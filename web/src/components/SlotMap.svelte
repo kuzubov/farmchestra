@@ -42,9 +42,15 @@
   // fresh: a spool is in, but the printer does not know it yet.
   const fresh = (t: Tray) => !t.empty && (t.unidentified || t.unverified || t.reading);
 
+  function drawn(t: Tray): string | undefined {
+    const c = t.spool?.told ? t.spool.color : t.unidentified ? '' : t.color;
+    return !t.empty && c ? '#' + c : undefined;
+  }
+
   function text(t: Tray): string {
     if (t.empty) return 'empty';
     if (t.reading) return 'reading...';
+    if (t.spool?.told) return t.spool.name || t.spool.type || '?';
     if (t.unidentified) return 'spool in';
     return t.brand || t.type || '?';
   }
@@ -76,15 +82,15 @@
               <span
                 class="spool"
                 class:none={t.empty}
-                class:unknown={t.unidentified}
-                style:background={!t.empty && !t.unidentified && t.color ? '#' + t.color : undefined}
+                class:unknown={t.unidentified && !t.spool?.told}
+                style:background={drawn(t)}
               ></span>
             {/if}
             <span class="what">{text(t)}</span>
             {#if t.linked}<span class="link" class:l2={t.linked % 2 === 0} title={linkText(p, t)}
                 ><Icon name="link" size={13} />{t.linked}</span
               >{/if}
-            {#if !t.empty && (t.rfid || t.spool)}
+            {#if !t.empty && (t.rfid || t.spool?.uuid)}
               <span class="chip" title={t.rfid ? 'Spool with a chip' : 'The spool a person picked'}
                 >{#if t.rfid}<Icon name="nfc" size={13} />{/if}{trayLeft(t)}</span
               >

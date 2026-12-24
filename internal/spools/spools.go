@@ -63,6 +63,12 @@ type stay struct {
 	Picked bool   `json:"picked,omitempty"`
 	Type   string `json:"type,omitempty"`
 	Color  string `json:"color,omitempty"`
+	// True is what is really in the slot when the printer was told something
+	// else (leftovers mode), for the prints since TrueFrom; Ask: a person has
+	// to say it.
+	True     *Filament `json:"true,omitempty"`
+	TrueFrom time.Time `json:"true_from,omitzero"`
+	Ask      bool      `json:"ask,omitempty"`
 }
 
 // gone is the spool that left a slot during a print, while its tail may still
@@ -81,7 +87,8 @@ type printerState struct {
 	Slots map[string]*stay `json:"slots"`
 	Gone  map[string]*gone `json:"gone,omitempty"`
 	// Active is the slot that fed last.
-	Active string `json:"active,omitempty"`
+	Active string     `json:"active,omitempty"`
+	Run    *Leftovers `json:"run,omitempty"`
 
 	watched bool
 	codes   map[string]bool
@@ -94,6 +101,7 @@ type Service struct {
 	hub   *hub.Hub
 	store *store.Store
 	now   func() time.Time
+	slots Slots
 
 	mu       sync.Mutex
 	printers map[string]*printerState
@@ -252,6 +260,7 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 			if !cur.In {
 				continue
 			}
+			s.tell(ctx, st.ID, k, cur)
 			if p.watched && printing {
 				p.Gone[k] = &gone{stay: *cur, At: now, Fed: p.Active == k}
 			}
@@ -259,13 +268,20 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 			changed = true
 			continue
 		case !cur.In:
+			var plan *Filament
+			if p.Run.has(k) {
+				plan = p.Run.take(p, k, printing)
+			}
 			*cur = stay{Since: now, In: true}
 			changed = true
 			if p.watched && printing {
 				s.nextFeed(ctx, openFeeds(), k, k, progress, now)
 				haveFeeds = false
 			}
-		case !p.watched && t.SpoolUUID == "" && cur.Spool != "" && !cur.Picked:
+			if p.Run.has(k) {
+				s.putIn(ctx, st.ID, p, k, plan)
+			}
+		case !p.watched && t.SpoolUUID == "" && cur.Spool != "" && !cur.Picked && cur.True == nil:
 			// Not seen for a while and not read yet: may be another spool.
 			*cur = stay{Since: now, In: true}
 			changed = true
@@ -295,7 +311,8 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 				continue
 			}
 			for from, g := range p.Gone {
-				if from == k || !g.Fed || p.Slots[k] == nil || !alike(g.Type, g.Color, t.Type, t.Color) {
+				if from == k || !g.Fed || p.Slots[k] == nil ||
+					!(p.Run.has(from) && p.Run.has(k)) && !alike(g.Type, g.Color, t.Type, t.Color) {
 					continue
 				}
 				if s.nextFeed(ctx, openFeeds(), from, k, progress, now) {
@@ -306,6 +323,7 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 			}
 			if p.Active != k {
 				p.Active, changed = k, true
+				p.Run.release()
 			}
 		}
 	}
@@ -429,6 +447,12 @@ func (s *Service) usedUp(ctx context.Context, st printer.Status, k string, g *go
 	r := refOf(k)
 	x := &store.SpoolRunout{At: now, PrinterID: st.ID, Unit: r.Unit, Slot: r.Slot, Spool: g.Spool, Type: g.Type,
 		Color: g.Color, CountedG: -1, StartG: -1, OverG: -1}
+	if g.True != nil {
+		x.Type, x.Color = g.True.Type, g.True.Color
+		if x.Color == store.AnyColor {
+			x.Color = ""
+		}
+	}
 	if j, err := s.store.OpenJob(ctx, st.ID); err == nil && j != nil {
 		x.JobID = j.ID
 	}
@@ -499,7 +523,14 @@ func (s *Service) read(ctx context.Context, st printer.Status, t printer.Tray, c
 			s.name(ctx, st.ID, t.Unit, t.Slot, t.ExtID, cur.Since, was, sp.UUID)
 		}
 		cur.Spool, cur.Picked = sp.UUID, false
+		if cur.True != nil && cur.True.Spool != sp.UUID {
+			// The chip knows better than what was planned or said.
+			cur.True = &Filament{Type: t.Type, Color: t.Color, Name: t.Brand, Spool: sp.UUID}
+		}
+		cur.Ask = false
 		s.log.Info("spool read", "printer", st.ID, "slot", key(t.Unit, t.Slot, t.ExtID), "spool", sp.UUID, "type", t.Type, "color", t.Color)
+	} else if cur.Picked {
+		cur.Picked = false // the chip says so itself now
 	}
 	if fresh || sp.PrinterID != st.ID || sp.Unit != t.Unit || sp.Slot != t.Slot || sp.ExtID != t.ExtID {
 		sp.PrinterID, sp.Unit, sp.Slot, sp.ExtID, sp.SeenAt = st.ID, t.Unit, t.Slot, t.ExtID, now
@@ -619,6 +650,14 @@ func (s *Service) Refresh(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, p := range s.printers {
+		for k, c := range p.Slots {
+			s.tell(ctx, id, k, c)
+		}
+		if p.Run != nil {
+			if st, ok := s.hub.Get(id); ok {
+				s.paint(id, p, st)
+			}
+		}
 		s.show(ctx, id, p)
 	}
 }
@@ -629,6 +668,11 @@ func (s *Service) show(ctx context.Context, id string, p *printerState) {
 	k := -1.0
 	for slot, c := range p.Slots {
 		if !c.In || c.Spool == "" {
+			if c.In && c.True != nil {
+				var x printer.SlotSpool
+				c.told(&x)
+				out[refOf(slot)] = x
+			}
 			continue
 		}
 		sp, err := s.store.SpoolByID(ctx, c.Spool)
@@ -646,6 +690,7 @@ func (s *Service) show(ctx context.Context, id string, p *printerState) {
 		if used, err := s.used(ctx, sp.UUID); err == nil {
 			x.LeftG = left(sp, used, k)
 		}
+		c.told(&x)
 		out[refOf(slot)] = x
 	}
 	if same(p.shown, out) {
@@ -662,6 +707,7 @@ func same(a, b map[hub.SlotRef]printer.SlotSpool) bool {
 	for k, x := range a {
 		y, ok := b[k]
 		if !ok || x.UUID != y.UUID || x.Guess != y.Guess || x.Picked != y.Picked || x.Empty != y.Empty ||
+			x.Told != y.Told || x.Type != y.Type || x.Color != y.Color || x.Name != y.Name ||
 			(x.LeftG == nil) != (y.LeftG == nil) || (x.LeftG != nil && *x.LeftG != *y.LeftG) {
 			return false
 		}

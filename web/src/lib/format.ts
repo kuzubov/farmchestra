@@ -148,6 +148,7 @@ export function hasError(p: Status): boolean {
 
 /** A slot holding filament the printer cannot name, or a changed spool nobody named yet. */
 export function trayUnsure(t: Tray): boolean {
+  if (t.spool?.told && !t.empty) return false;
   return (t.empty && t.active) || !!t.unidentified || !!t.unverified;
 }
 
@@ -195,6 +196,9 @@ export function trayTitle(p: Status, t: Tray): string {
   const name = slotName(p, t);
   if (t.empty && t.active) return `${name}: loaded, filament type not set`;
   if (t.empty) return `${name}: empty`;
+  if (t.spool?.told) {
+    return `${name}: ${t.spool.name || t.spool.type}${t.spool.color ? ' #' + t.spool.color : ''} (leftovers mode: the printer was told another colour)`;
+  }
   if (t.unidentified) return `${name}: filament in, but the printer does not know what it is`;
   return [
     `${name}: ${t.brand || t.type} #${t.color}${t.rfid ? ' (spool with a chip)' : ''}`,

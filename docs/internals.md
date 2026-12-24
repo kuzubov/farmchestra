@@ -282,6 +282,13 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   it reports them now (a spool taken out leaves its group at once). The printer's note "ran out and
   automatically switched to the slot with the same filament" is info, not a task; a runout with
   nothing to switch to still stops the print.
+- Leftovers mode (Operator > Leftovers, `internal/spools/leftovers.go`): an AMS goes on by itself only with a slot of the same preset
+  and colour, so the farm tells the printer one made-up colour for all slots of a nozzle and keeps what is really in them. Slots
+  with a chip take it too (tried on an A2L): the printer forgets the chip until it reads it again, so automatic chip reading
+  is off meanwhile and the chips are read at the end. Parts of prints carry the real type and colour (`spool_feeds.type`,
+  `color`; `-` = not taken off the stock), which stock, costs and reports use. After a runout the AMS goes to the lowest filled
+  slot; to keep the order an emptied slot is to be filled only when no spool waits in a higher one. Slots are described
+  only while the printer is free; spools put in during a print are taken as planned.
 - Filament by spool (Manager > Spools, package `spools`): a spool with a Bambu chip has an id, so what the prints take is
   counted per spool in any slot of any printer. The farm counts by itself: a spool first seen holds what its chip says
   (usually 1000 g), and the prints are taken off. What an AMS measures is rough (an AMS Lite measures nothing) and only shown
