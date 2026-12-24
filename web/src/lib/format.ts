@@ -170,7 +170,7 @@ export function linkText(p: Status, t: Tray): string {
   return `Linked ${t.linked} with ${others.join(', ')}: when one runs out the printer goes on with the next`;
 }
 
-/** What is left on a spool by the farm's count; '?' marks a count from a full spool nobody measured. */
+/** What is left on a spool by the farm's count; '?' marks a spool counted as new that may have been used before. */
 export function spoolGrams(s: { left_g: number | null; start_src: string }): string {
   return s.left_g === null ? '' : `${s.left_g} g${s.start_src === 'guess' ? '?' : ''}`;
 }

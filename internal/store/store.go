@@ -617,6 +617,11 @@ var migrations = []string{
 		start_g REAL NOT NULL,
 		start_src TEXT NOT NULL
 	);`,
+	// Spools a person took out of use, with what was left on them (-1 = not
+	// said); a new spool counts from the weight in its chip.
+	`ALTER TABLE spool_runouts ADD COLUMN by_person INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE spool_runouts ADD COLUMN over_g REAL NOT NULL DEFAULT -1;
+	UPDATE spools SET start_src = 'full' WHERE start_src = 'guess';`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

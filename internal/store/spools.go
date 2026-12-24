@@ -9,10 +9,10 @@ import (
 
 // Where the amount a spool's count starts from (Spool.StartG) comes from.
 const (
-	SpoolFull    = "full"    // the AMS measured it full
-	SpoolPrinter = "printer" // the AMS measured what was left
+	SpoolFull    = "full"    // new when first seen: the weight in the chip
 	SpoolPerson  = "person"  // a person said how much is on it
-	SpoolGuess   = "guess"   // taken as full: this AMS does not measure (AMS Lite)
+	SpoolGuess   = "guess"   // as SpoolFull, but an AMS measured much less: used before?
+	SpoolPrinter = "printer" // what an AMS measured (spools used before the farm counted by spool)
 )
 
 // Spool is one spool with a chip that has an id of its own. The farm counts
@@ -60,7 +60,8 @@ type SpoolFeed struct {
 	Grams    float64   `json:"grams"` // -1 until the print is over
 }
 
-// SpoolRunout is a spool the printer used up.
+// SpoolRunout is the end of a spool: the printer used it up, or a person took
+// it out of use.
 type SpoolRunout struct {
 	ID        int64     `json:"id"`
 	At        time.Time `json:"at"`
@@ -76,6 +77,9 @@ type SpoolRunout struct {
 	CountedG float64 `json:"counted_g"`
 	StartG   float64 `json:"start_g"`
 	StartSrc string  `json:"start_src,omitempty"`
+	// ByPerson: written off by a person, with OverG left on it (-1 = not said).
+	ByPerson bool    `json:"by_person,omitempty"`
+	OverG    float64 `json:"over_g"`
 }
 
 func tsOrEmpty(t time.Time) string {
@@ -298,13 +302,13 @@ func splitFeeds(from []float64, end, grams float64) []float64 {
 	return out
 }
 
-const runoutCols = `id, at, printer_id, unit, slot, spool, type, color, job_id, counted_g, start_g, start_src`
+const runoutCols = `id, at, printer_id, unit, slot, spool, type, color, job_id, counted_g, start_g, start_src, by_person, over_g`
 
-// AddSpoolRunout records a spool the printer used up.
+// AddSpoolRunout records the end of a spool.
 func (s *Store) AddSpoolRunout(ctx context.Context, r *SpoolRunout) error {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO spool_runouts (at, printer_id, unit, slot, spool, type, color, job_id, counted_g, start_g, start_src)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ts(r.At), r.PrinterID, r.Unit, r.Slot, r.Spool, r.Type, r.Color, r.JobID,
-		r.CountedG, r.StartG, r.StartSrc)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO spool_runouts (at, printer_id, unit, slot, spool, type, color, job_id, counted_g, start_g, start_src, by_person, over_g)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ts(r.At), r.PrinterID, r.Unit, r.Slot, r.Spool, r.Type, r.Color, r.JobID,
+		r.CountedG, r.StartG, r.StartSrc, r.ByPerson, r.OverG)
 	if err != nil {
 		return err
 	}
@@ -312,7 +316,7 @@ func (s *Store) AddSpoolRunout(ctx context.Context, r *SpoolRunout) error {
 	return err
 }
 
-// SpoolRunouts lists the spools used up, newest first.
+// SpoolRunouts lists the spools that ended, newest first.
 func (s *Store) SpoolRunouts(ctx context.Context) ([]SpoolRunout, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+runoutCols+` FROM spool_runouts ORDER BY id DESC`)
 	if err != nil {
@@ -324,7 +328,7 @@ func (s *Store) SpoolRunouts(ctx context.Context) ([]SpoolRunout, error) {
 		var r SpoolRunout
 		var at string
 		if err := rows.Scan(&r.ID, &at, &r.PrinterID, &r.Unit, &r.Slot, &r.Spool, &r.Type, &r.Color, &r.JobID,
-			&r.CountedG, &r.StartG, &r.StartSrc); err != nil {
+			&r.CountedG, &r.StartG, &r.StartSrc, &r.ByPerson, &r.OverG); err != nil {
 			return nil, err
 		}
 		r.At = parseTS(at)

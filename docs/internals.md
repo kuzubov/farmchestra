@@ -283,13 +283,13 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   automatically switched to the slot with the same filament" is info, not a task; a runout with
   nothing to switch to still stops the print.
 - Filament by spool (Manager > Spools, package `spools`): a spool with a Bambu chip has an id, so what the prints take is
-  counted per spool in any slot of any printer. The count starts from what the AMS measured when it first read the
-  spool (an AMS Lite measures nothing and says 100 %: the spool is taken as full, shown with a "?", until a better AMS measures
-  it or a person enters the weight). A print is booked in parts (`spool_feeds`), one per spool that fed it, split by the
+  counted per spool in any slot of any printer. The farm counts by itself: a spool first seen holds what its chip says
+  (usually 1000 g), and the prints are taken off. What an AMS measures is rough (an AMS Lite measures nothing) and only shown
+  beside the count; when the first measurement is far below it, the page asks whether the spool was used before. A print is booked in parts (`spool_feeds`), one per spool that fed it, split by the
   progress at the change. What was printed before the chip of a spool put in during a print was read is booked to it
   afterwards. A slot goes empty up to 8 minutes before the printer reports the runout (the tail still feeds, a new spool may
   be in the slot by then), so the end belongs to the spool that left the slot. At that moment the count is compared with what
-  was on the spool; from 3 spools followed from full to the end the middle ratio corrects the count. In the slots of a
+  was on the spool. A person can write a spool off before its end, with the grams left on it if known. From 3 spools followed from new to the end the middle ratio corrects the count. In the slots of a
   printer that cannot read the chip (Creality CFS) a person picks the spool from the known ones; the choice ends when the slot
   goes empty. Spools without a chip cannot be told apart: only their runouts are counted, by material and colour, as a check
   of the stock. Prints the farm did not send have no known filament use and are not counted.

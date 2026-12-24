@@ -119,7 +119,7 @@ const LINK_ICON = '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" str
   'stroke-linecap="round" stroke-linejoin="round"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/>' +
   '<path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/></svg>';
 
-// What is left by the farm's own count (spools with a chip); "?": from a full spool nobody measured.
+// What is left by the farm's own count (spools with a chip); "?": counted as new, may have been used before.
 function farmLeft(t) {
   const s = t.spool;
   return s && s.left_g !== undefined && !s.empty ? `${s.left_g} g${s.guess ? "?" : ""}` : "";

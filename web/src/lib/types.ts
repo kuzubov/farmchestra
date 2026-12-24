@@ -61,7 +61,7 @@ export interface SlotSpool {
   uuid: string;
   /** Left by the farm's count; absent while not known. */
   left_g?: number;
-  /** The count started from a full spool nobody measured. */
+  /** Counted as new, but an AMS measured much less on it at first. */
   guess?: boolean;
   /** A person said which spool it is. */
   picked?: boolean;

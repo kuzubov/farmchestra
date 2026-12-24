@@ -1617,12 +1617,29 @@ export interface SpoolInfo {
   prints: number;
   here: boolean;
   picked: boolean;
-  runout?: { at: string; counted_g: number; start_g: number };
+  runout?: SpoolEnd;
+}
+
+/** The end of a spool: used up by the printer, or written off by a person. */
+export interface SpoolEnd {
+  id: number;
+  at: string;
+  spool?: string;
+  type: string;
+  color: string;
+  /** Counted by the farm, of start_g (-1 = not known). */
+  counted_g: number;
+  start_g: number;
+  start_src?: string;
+  by_person?: boolean;
+  /** What was left on a spool written off; -1 = not said. */
+  over_g: number;
 }
 
 export interface SpoolList {
   spools: SpoolInfo[];
   factor: { k: number; spools: number; need: number };
+  runouts: SpoolEnd[];
 }
 
 export interface SpoolUse {
@@ -1649,7 +1666,17 @@ export function getSpoolUses(uuid: string): Promise<SpoolUse[]> {
   return call('GET', `/api/spools/${encodeURIComponent(uuid)}/uses`);
 }
 
-export function editSpool(uuid: string, c: { left_g?: number; note?: string; empty?: boolean }): Promise<{ ok: boolean }> {
+export interface SpoolChange {
+  left_g?: number;
+  note?: string;
+  empty?: boolean;
+  /** What is left on a spool written off (with empty). */
+  over_g?: number;
+  /** It was new when first seen, whatever the AMS measured. */
+  new?: boolean;
+}
+
+export function editSpool(uuid: string, c: SpoolChange): Promise<{ ok: boolean }> {
   return call('PATCH', `/api/spools/${encodeURIComponent(uuid)}`, c);
 }
 

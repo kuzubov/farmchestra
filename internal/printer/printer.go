@@ -90,7 +90,7 @@ type SlotSpool struct {
 	UUID string `json:"uuid"`
 	// LeftG is what is left by the farm's count, nil while not known.
 	LeftG *int `json:"left_g,omitempty"`
-	// Guess: the count started from a full spool nobody measured.
+	// Guess: counted as new, but an AMS measured much less on it at first.
 	Guess bool `json:"guess,omitempty"`
 	// Picked: a person said which spool it is; the printer did not read it.
 	Picked bool `json:"picked,omitempty"`

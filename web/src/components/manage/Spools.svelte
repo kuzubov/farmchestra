@@ -2,7 +2,7 @@
   // The spools with a chip one by one: where each is and what is left on it by
   // the farm's count, which goes on in any slot of any printer.
   import { onMount } from 'svelte';
-  import { editSpool, getSpoolUses, getSpools, type SpoolInfo, type SpoolList, type SpoolUse } from '../../lib/api';
+  import { editSpool, getSpoolUses, getSpools, type SpoolChange, type SpoolEnd, type SpoolInfo, type SpoolList, type SpoolUse } from '../../lib/api';
   import { slotName, spoolGrams } from '../../lib/format';
   import { live } from '../../lib/live.svelte';
   import { toast } from '../../lib/toasts.svelte';
@@ -13,6 +13,7 @@
   let open = $state(''); // the spool whose prints are shown
   let uses = $state<SpoolUse[]>([]);
   let form = $state<{ uuid: string; left: number | null; note: string } | null>(null);
+  let off = $state<{ uuid: string; over: number | null } | null>(null); // being written off
   let saving = $state(false);
 
   async function load() {
@@ -32,6 +33,14 @@
   const inUse = $derived((list?.spools ?? []).filter((s) => !s.emptied_at || s.here));
   const empty = $derived((list?.spools ?? []).filter((s) => s.emptied_at && !s.here));
 
+  // The spools followed from a known amount to the end: the count against the label.
+  const ended = $derived(
+    (list?.runouts ?? []).filter((r) => r.spool && r.start_g > 0 && (r.start_src === 'full' || r.start_src === 'person')),
+  );
+  const nameOf = (r: SpoolEnd) => list?.spools.find((s) => s.uuid === r.spool)?.name || r.type;
+  /** Counted and left over, less what was on it by the label. */
+  const diff = (r: SpoolEnd) => Math.round(r.counted_g + Math.max(r.over_g, 0) - r.start_g);
+
   const day = (t?: string) => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
 
   function place(s: SpoolInfo): string {
@@ -43,22 +52,23 @@
     const g = `${Math.round(s.start_g)} g`;
     switch (s.start_src) {
       case 'full':
-        return `full, ${g}, ${day(s.started_at)}`;
+        return `new, ${g} by the chip, ${day(s.started_at)}`;
       case 'printer':
-        return `${g} measured by the AMS, ${day(s.started_at)}`;
+        return `${g} by the AMS, ${day(s.started_at)}`;
       case 'person':
         return `${g} entered, ${day(s.started_at)}`;
       case 'guess':
-        return `taken as full (${g}): this AMS does not measure`;
+        return `new, ${g} by the chip`;
     }
-    return 'not measured yet';
+    return 'the chip gives no weight: enter it';
   }
 
-  async function change(s: SpoolInfo, c: { left_g?: number; note?: string; empty?: boolean }) {
+  async function change(s: SpoolInfo, c: SpoolChange) {
     saving = true;
     try {
       await editSpool(s.uuid, c);
       form = null;
+      off = null;
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -70,7 +80,7 @@
   function save(e: Event, s: SpoolInfo) {
     e.preventDefault();
     if (!form) return;
-    const c: { left_g?: number; note?: string } = {};
+    const c: SpoolChange = {};
     // An amount left as it was is not a new measurement.
     if (form.left !== null && form.left !== s.left_g) c.left_g = form.left;
     if (form.note.trim() !== (s.note ?? '')) c.note = form.note;
@@ -119,18 +129,44 @@
     </td>
     <td class="acts">
       {#if !s.emptied_at}
-        <button onclick={() => (form = { uuid: s.uuid, left: s.left_g, note: s.note ?? '' })}>Correct</button>
-        <button disabled={saving} onclick={() => change(s, { empty: true })}>Empty</button>
+        <button onclick={() => ((off = null), (form = { uuid: s.uuid, left: s.left_g, note: s.note ?? '' }))}>Correct</button>
+        <button onclick={() => ((form = null), (off = { uuid: s.uuid, over: null }))}>Write off</button>
       {/if}
     </td>
   </tr>
   {#if s.emptied_at}
     <tr class="sub">
       <td colspan="7">
-        Ran out {day(s.emptied_at)}{#if s.runout && s.runout.start_g > 0 && s.runout.at === s.emptied_at}: the farm had counted {Math.round(s.runout.counted_g)} g of {Math.round(s.runout.start_g)} g{/if}.
+        {s.runout?.by_person && s.runout.at === s.emptied_at ? 'Written off' : 'Ran out'} {day(s.emptied_at)}.
         {#if s.here}<strong>It is in {place(s)} now.</strong>{/if}
         <button disabled={saving} onclick={() => change(s, { left_g: s.weight_g || 1000 })}>Refilled, full</button>
         <button disabled={saving} onclick={() => change(s, { empty: false })}>It is not empty</button>
+      </td>
+    </tr>
+  {/if}
+  {#if s.start_src === 'guess' && !s.emptied_at}
+    <tr class="sub">
+      <td colspan="7">
+        <span class="warn">Counted as new, but the AMS measured much less on it. Was it used before?</span>
+        <button disabled={saving} onclick={() => change(s, { new: true })}>It was new</button>
+        <button onclick={() => ((off = null), (form = { uuid: s.uuid, left: null, note: s.note ?? '' }))}>Enter what is on it</button>
+      </td>
+    </tr>
+  {/if}
+  {#if off?.uuid === s.uuid}
+    <tr class="sub">
+      <td colspan="7">
+        <form
+          onsubmit={(e) => {
+            e.preventDefault();
+            void change(s, { empty: true, ...(typeof off?.over === 'number' ? { over_g: off.over } : {}) });
+          }}
+        >
+          <label>Left on it, about <input type="number" min="0" max="20000" step="1" bind:value={off.over} class="w-g" /> g (if you know)</label>
+          <button class="primary" disabled={saving}>Write off</button>
+          <button type="button" onclick={() => (off = null)}>Cancel</button>
+          <span class="dim small">For a spool you throw away or finish without its chip.</span>
+        </form>
       </td>
     </tr>
   {/if}
@@ -191,7 +227,8 @@
       <p class="dim">None yet: a spool appears here when a printer reads its chip.</p>
     {/if}
     <p class="dim note">
-      The chip tells one spool from another, so its count goes on in any slot. Spools without a chip look all the same: they are
+      A new spool holds what its chip says; the farm takes off what the prints use, in any printer. What the AMS says is rough and
+      only shown to compare. Spools without a chip look all the same: they are
       counted by material and colour in <a href="#/manager/stock">Filament stock</a>. Prints started outside the farm are not counted.
     </p>
     <p class="dim note">
@@ -199,11 +236,44 @@
         Learned from {list.factor.spools} spools used up: they gave {list.factor.k > 1 ? 'more' : 'less'} than counted, so what prints
         take is counted {Math.abs(Math.round((list.factor.k - 1) * 1000) / 10)}% {list.factor.k > 1 ? 'higher' : 'lower'}.
       {:else}
-        When a spool runs out, its count is compared with what was on it. After {list.factor.need} spools followed from full to the
-        end the count is corrected by them (now {list.factor.spools}).
+        After {list.factor.need} spools followed from new to the end the count is corrected by them (now {list.factor.spools}).
       {/if}
     </p>
   </section>
+  {#if ended.length}
+    <section class="panel">
+      <h3>Counted against the label</h3>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr><th>Spool</th><th>End</th><th class="num">Was on it</th><th class="num">Counted</th><th class="num">Left over</th><th class="num">Difference</th></tr>
+          </thead>
+          <tbody>
+            {#each ended as r (r.id)}
+              <tr>
+                <td>
+                  <span class="swatch" style:background={'#' + r.color}></span>
+                  <strong>{nameOf(r)}</strong> <span class="dim mono small">{r.spool?.slice(0, 6)}</span>
+                </td>
+                <td class="dim">{r.by_person ? 'written off' : 'ran out'} {day(r.at)}</td>
+                <td class="num">{Math.round(r.start_g)} g</td>
+                <td class="num">{Math.round(r.counted_g)} g</td>
+                <td class="num">{r.by_person ? (r.over_g < 0 ? '?' : `${Math.round(r.over_g)} g`) : ''}</td>
+                <td class="num left">
+                  {#if r.by_person && r.over_g < 0}<span class="dim">?</span>
+                  {:else}{diff(r) > 0 ? '+' : ''}{diff(r)} g ({((diff(r) / r.start_g) * 100).toFixed(1)}%){/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <p class="dim note">
+        Less counted than was on it: the prints took more than the slicer said, or some were not started by the farm.
+        More counted: there was more on the spool than the label says, or a stopped print was counted too high.
+      </p>
+    </section>
+  {/if}
   {#if empty.length}
     <button class="link" onclick={() => (showEmpty = !showEmpty)}>{showEmpty ? 'Hide' : 'Show'} the empty spools ({empty.length})</button>
     {#if showEmpty}<section class="panel">{@render table(empty)}</section>{/if}
@@ -259,6 +329,9 @@
     height: 100%;
     border-radius: 2px;
     background: var(--accent);
+  }
+  .warn {
+    color: var(--warn);
   }
   .small {
     font-size: 12px;

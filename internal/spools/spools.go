@@ -7,6 +7,10 @@
 // Every print is booked in parts, one per spool that fed it: a new part starts
 // when the printer goes on with the next spool. The end of a spool is the one
 // moment its true weight is known: the count is compared with it there.
+//
+// The farm counts by itself: a spool seen for the first time holds what its
+// chip says, and the prints are taken off. What an AMS measures is rough (an
+// AMS Lite measures nothing), it only tells when a "new" spool was not new.
 package spools
 
 import (
@@ -45,6 +49,9 @@ const (
 	learnTop = 1.35
 	// minStart: a spool followed from less than this says little.
 	minStart = 300
+	// usedBefore: an AMS that first measures this share of a spool less than
+	// counted says it was not new. Its readings are rough.
+	usedBefore = 0.2
 )
 
 // stay is what is in one slot, since when.
@@ -421,18 +428,17 @@ func (s *Service) usedUp(ctx context.Context, st printer.Status, k string, g *go
 	g.Out = true
 	r := refOf(k)
 	x := &store.SpoolRunout{At: now, PrinterID: st.ID, Unit: r.Unit, Slot: r.Slot, Spool: g.Spool, Type: g.Type,
-		Color: g.Color, CountedG: -1, StartG: -1}
+		Color: g.Color, CountedG: -1, StartG: -1, OverG: -1}
 	if j, err := s.store.OpenJob(ctx, st.ID); err == nil && j != nil {
 		x.JobID = j.ID
 	}
 	if g.Spool != "" {
 		sp, err := s.store.SpoolByID(ctx, g.Spool)
 		if err == nil && sp != nil {
-			if sp.StartG >= 0 {
-				if used, err := s.used(ctx, sp.UUID); err == nil {
-					x.CountedG, x.StartG, x.StartSrc = used-sp.BaseG, sp.StartG, sp.StartSrc
-				}
+			if !sp.EmptiedAt.IsZero() {
+				return // written off before
 			}
+			s.compare(ctx, sp, x)
 			sp.EmptiedAt = now
 			if err := s.store.SaveSpool(ctx, sp); err != nil {
 				s.log.Error("spools: used up", "spool", sp.UUID, "err", err)
@@ -445,6 +451,16 @@ func (s *Service) usedUp(ctx context.Context, st printer.Status, k string, g *go
 	}
 	s.log.Info("spool used up", "printer", st.ID, "slot", k, "spool", g.Spool, "type", g.Type, "color", g.Color,
 		"counted_g", x.CountedG, "start_g", x.StartG)
+}
+
+// compare notes what was counted from a spool that ends, and from what.
+func (s *Service) compare(ctx context.Context, sp *store.Spool, x *store.SpoolRunout) {
+	if sp.StartG < 0 {
+		return
+	}
+	if used, err := s.used(ctx, sp.UUID); err == nil {
+		x.CountedG, x.StartG, x.StartSrc = used-sp.BaseG, sp.StartG, sp.StartSrc
+	}
 }
 
 // measures tells whether an AMS measures what is left on a spool with a chip:
@@ -502,23 +518,18 @@ func (s *Service) read(ctx context.Context, st printer.Status, t printer.Tray, c
 	if t.WeightG > 0 && sp.WeightG != t.WeightG {
 		sp.WeightG, save = t.WeightG, true
 	}
-	switch {
-	case measures(st, t.Unit) && t.RemainPct >= 0 && t.RemainG >= 0:
-		if sp.PrinterG != t.RemainG {
-			sp.PrinterG, sp.PrinterAt, save = t.RemainG, now, true
-		}
-		if sp.StartG < 0 || sp.StartSrc == store.SpoolGuess {
-			src := store.SpoolPrinter
-			if t.RemainPct >= 100 {
-				src = store.SpoolFull
-			}
-			if s.start(ctx, sp, float64(t.RemainG), src, now) {
-				save = true
+	if sp.StartG < 0 && sp.WeightG > 0 {
+		// Everything printed from it counts, also before the chip was read.
+		sp.StartG, sp.StartSrc, sp.StartedAt, save = float64(sp.WeightG), store.SpoolFull, cur.Since, true
+	}
+	if measures(st, t.Unit) && t.RemainPct >= 0 && t.RemainG >= 0 && sp.PrinterG != t.RemainG {
+		if sp.PrinterG < 0 && sp.StartSrc == store.SpoolFull {
+			used, err := s.used(ctx, sp.UUID)
+			if err == nil && sp.StartG-(used-sp.BaseG)-float64(t.RemainG) > usedBefore*sp.StartG {
+				sp.StartSrc = store.SpoolGuess
 			}
 		}
-	case !measures(st, t.Unit) && sp.StartG < 0 && sp.WeightG > 0:
-		// Counted from when it was put in, as if it was full then.
-		sp.StartG, sp.StartSrc, sp.StartedAt, save = float64(sp.WeightG), store.SpoolGuess, cur.Since, true
+		sp.PrinterG, sp.PrinterAt, save = t.RemainG, now, true
 	}
 	if save {
 		if err := s.store.SaveSpool(ctx, sp); err != nil {
@@ -698,7 +709,14 @@ func learn(list []store.SpoolRunout) Factor {
 		if r.CountedG <= 0 || r.StartG < minStart || (r.StartSrc != store.SpoolFull && r.StartSrc != store.SpoolPerson) {
 			continue
 		}
-		if k := r.StartG / r.CountedG; k >= learnLow && k <= learnTop {
+		over := 0.0
+		if r.ByPerson {
+			if r.OverG < 0 {
+				continue // nobody said how much was left
+			}
+			over = r.OverG
+		}
+		if k := (r.StartG - over) / r.CountedG; k >= learnLow && k <= learnTop {
 			ks = append(ks, k)
 		}
 	}
@@ -776,14 +794,20 @@ func (s *Service) Pick(ctx context.Context, printerID string, unit, slot, ext in
 	return nil
 }
 
-// Change is what a person corrects of a spool; nil = as it is.
+// Change is what a person says of a spool; nil = as it is.
 type Change struct {
 	LeftG *float64 `json:"left_g"` // weighed or guessed: the count starts anew from it
 	Note  *string  `json:"note"`
 	// Empty: true = it is used up, false = it is not (or it was refilled:
 	// give LeftG with it).
 	Empty *bool `json:"empty"`
+	// OverG is what was left on a spool written off (with Empty true).
+	OverG *float64 `json:"over_g"`
+	// New: it was new when first seen, whatever the AMS measured.
+	New bool `json:"new"`
 }
+
+func badGrams(g *float64) bool { return g != nil && (*g < 0 || *g > 20000 || math.IsNaN(*g)) }
 
 // Edit corrects a spool.
 func (s *Service) Edit(ctx context.Context, uuid string, c Change) error {
@@ -796,7 +820,7 @@ func (s *Service) Edit(ctx context.Context, uuid string, c Change) error {
 	if sp == nil {
 		return ErrNoSpool
 	}
-	if c.LeftG == nil && c.Note == nil && c.Empty == nil || c.LeftG != nil && (*c.LeftG < 0 || *c.LeftG > 20000 || math.IsNaN(*c.LeftG)) {
+	if c.LeftG == nil && c.Note == nil && c.Empty == nil && !c.New || badGrams(c.LeftG) || badGrams(c.OverG) {
 		return ErrBad
 	}
 	now := s.now()
@@ -810,7 +834,18 @@ func (s *Service) Edit(ctx context.Context, uuid string, c Change) error {
 		}
 		sp.EmptiedAt = time.Time{}
 	case c.Empty != nil && *c.Empty && sp.EmptiedAt.IsZero():
+		x := &store.SpoolRunout{At: now, PrinterID: sp.PrinterID, Unit: sp.Unit, Slot: sp.Slot, Spool: uuid, Type: sp.Type,
+			Color: sp.Color, CountedG: -1, StartG: -1, ByPerson: true, OverG: -1}
+		if c.OverG != nil {
+			x.OverG = *c.OverG
+		}
+		s.compare(ctx, sp, x)
+		if err := s.store.AddSpoolRunout(ctx, x); err != nil {
+			return err
+		}
 		sp.EmptiedAt = now
+	case c.New && sp.StartSrc == store.SpoolGuess:
+		sp.StartSrc = store.SpoolFull
 	case c.Empty != nil && !*c.Empty && !sp.EmptiedAt.IsZero():
 		// It had not run out: the comparison made then was wrong.
 		list, err := s.store.SpoolRunouts(ctx)

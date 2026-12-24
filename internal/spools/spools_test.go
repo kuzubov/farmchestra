@@ -136,10 +136,11 @@ func TestCountFollowsSpool(t *testing.T) {
 	f := setup(t)
 	idle := printer.StateIdle
 	f.see("h2", idle, 0, nil, chip(0, "A", -1))
-	if x := f.spool("A"); x.LeftG != nil || !x.Here {
-		t.Fatalf("nothing measured yet: %+v", x)
+	f.wantLeft("A", 1000)                       // what the chip says, before anything is measured
+	f.see("h2", idle, 0, nil, chip(0, "A", 90)) // about full: a rough measure
+	if x := f.spool("A"); x.StartSrc != store.SpoolFull || !x.Here {
+		t.Fatalf("%+v", x)
 	}
-	f.see("h2", idle, 0, nil, chip(0, "A", 100))
 	f.wantLeft("A", 1000)
 	j := f.begin("h2", 200, chip(0, "A", 100))
 	f.see("h2", printer.StatePrinting, 50, nil, on(chip(0, "A", 100)))
@@ -164,19 +165,26 @@ func TestCountFollowsSpool(t *testing.T) {
 	}
 }
 
-// On an AMS Lite a new spool is taken as full until a better AMS measures it.
-func TestGuess(t *testing.T) {
+// A spool first seen half used counts as new, but the farm says it doubts it.
+func TestUsedBefore(t *testing.T) {
 	f := setup(t)
 	lite := chip(1, "B", 100)
 	lite.Unit = 16
 	f.see("a2l", printer.StateIdle, 0, nil, lite)
-	if x := f.spool("B"); x.StartSrc != store.SpoolGuess || x.LeftG == nil || *x.LeftG != 1000 {
+	if x := f.spool("B"); x.StartSrc != store.SpoolFull || x.LeftG == nil || *x.LeftG != 1000 {
 		t.Fatalf("%+v", x)
 	}
 	f.see("a2l", printer.StateIdle, 0, nil, none(1))
 	f.see("h2", printer.StateIdle, 0, nil, chip(1, "B", 13))
-	if x := f.spool("B"); x.StartSrc != store.SpoolPrinter || *x.LeftG != 130 {
+	if x := f.spool("B"); x.StartSrc != store.SpoolGuess || *x.LeftG != 1000 || x.PrinterG != 130 {
 		t.Fatalf("%+v", x)
+	}
+	if err := f.s.Edit(f.ctx, "B", Change{New: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.see("h2", printer.StateIdle, 0, nil, chip(1, "B", 12))
+	if x := f.spool("B"); x.StartSrc != store.SpoolFull {
+		t.Fatalf("asked again: %+v", x)
 	}
 }
 
@@ -240,7 +248,7 @@ func TestSwitch(t *testing.T) {
 		t.Fatalf("A %+v B %+v", a, b)
 	}
 	f.wantLeft("A", 0)
-	f.wantLeft("B", 250) // measured after the print: what it used is in that already
+	f.wantLeft("B", 300) // from the chip, with what it gave before the chip was read
 	if l, _ := f.st.SpoolRunouts(f.ctx); len(l) != 1 {
 		t.Fatalf("runouts %+v", l)
 	}
@@ -256,7 +264,7 @@ func TestChangedByHand(t *testing.T) {
 	f.see("h2", printer.StatePaused, 40, nil, plain(0))
 	f.see("h2", printer.StatePrinting, 41, nil, on(plain(0)))
 	f.finish("h2", j, 100)
-	f.wantLeft("A", 460)
+	f.wantLeft("A", 960)
 	if l, _ := f.st.SpoolRunouts(f.ctx); len(l) != 0 {
 		t.Fatalf("runouts %+v", l)
 	}
@@ -322,6 +330,37 @@ func TestWeighed(t *testing.T) {
 	f.wantLeft("A", 350)
 }
 
+// A person throws a spool away before its end.
+func TestWriteOff(t *testing.T) {
+	f := setup(t)
+	f.see("h2", printer.StateIdle, 0, nil, chip(0, "A", 100))
+	j := f.begin("h2", 950, chip(0, "A", 100))
+	f.finish("h2", j, 950)
+	yes, over := true, 20.0
+	if err := f.s.Edit(f.ctx, "A", Change{Empty: &yes, OverG: &over}); err != nil {
+		t.Fatal(err)
+	}
+	f.wantLeft("A", 0)
+	l, _ := f.st.SpoolRunouts(f.ctx)
+	if len(l) != 1 || !l[0].ByPerson || l[0].OverG != 20 || !near(l[0].CountedG, 950) || l[0].StartG != 1000 || l[0].Type != "PLA" {
+		t.Fatalf("%+v", l)
+	}
+	// Its end reported by the printer later is no second one.
+	f.see("h2", printer.StatePrinting, 10, nil, on(chip(0, "A", 100)))
+	f.see("h2", printer.StatePrinting, 11, []string{"0700_2000_0003_0001"}, on(none(0)))
+	if l, _ = f.st.SpoolRunouts(f.ctx); len(l) != 1 {
+		t.Fatalf("%+v", l)
+	}
+	no := false
+	if err := f.s.Edit(f.ctx, "A", Change{Empty: &no}); err != nil {
+		t.Fatal(err)
+	}
+	f.wantLeft("A", 50)
+	if l, _ = f.st.SpoolRunouts(f.ctx); len(l) != 0 {
+		t.Fatalf("%+v", l)
+	}
+}
+
 func TestLearn(t *testing.T) {
 	r := func(start, counted float64, src string) store.SpoolRunout {
 		return store.SpoolRunout{StartG: start, CountedG: counted, StartSrc: src}
@@ -331,6 +370,9 @@ func TestLearn(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	all := append(two, r(1000, 960, store.SpoolPerson), r(1000, 300, store.SpoolFull), r(1000, 800, store.SpoolGuess), r(100, 90, store.SpoolFull))
+	off := r(1000, 700, store.SpoolFull)
+	off.ByPerson, off.OverG = true, -1 // nobody said what was left
+	all = append(all, off)
 	if f := learn(all); f.Spools != 3 || !near(f.K, 1000.0/950) {
 		t.Fatalf("%+v", f)
 	}
