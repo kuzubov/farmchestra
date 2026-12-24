@@ -1,0 +1,66 @@
+title: Series production - Farmchestra
+<h1>Series production</h1>
+<p class="lead">"Sixty phone stands by Friday noon." On the Production page you say how many good products you need. The farm
+works out how many fit on a plate, shares them between the printers, counts the good ones and prints again
+what came out bad.</p>
+<p><a href="img/production.png"><img class="shot" src="img/production.png" alt="Production page: three series, one of them with a due time that will be missed and an offer to put it first in the queue" width="1440" height="680"></a></p>
+<p>The screenshots show a demo farm of six printers.</p>
+
+<h2>A series</h2>
+<p>A series is one or more products from the <a href="projects.html">catalog</a>, with the number of good ones you want of
+each. Its plates go into the same <a href="queue.html">print queue</a> as everything else, with the same checks before
+every start, and a person starts each plate.</p>
+<ul>
+  <li>The page shows how many good products are done and how many are printing now.</li>
+  <li>The number can be changed at any time; a series can be paused, and repeated later with the same settings.</li>
+  <li>A series can be limited to the printers you choose.</li>
+</ul>
+
+<h2>The farm lays out the plate</h2>
+<p>Make a slicer project with one product on the plate. The farm finds out how many fit on the plate of each
+printer model, since a big bed takes more than a small one, and lays them out itself when a print starts.
+The last plate takes only what is still missing.</p>
+<p><a href="img/production-form.png"><img class="shot" src="img/production-form.png" alt="New series: 60 phone stands, and a table that compares 1, 2, 4 and as many as fit on a plate by the time they are ready" width="800" height="1050"></a></p>
+<p>More on a plate is not always better: one full plate can take days, while a few on each printer are ready tonight.
+So the form compares the choices before you decide: when all would be ready, how many plates somebody has to
+start, and how long the longest print is. This forecast assumes the series starts now; once it is added, its card counts
+what waits before it in the queue.</p>
+<p>If you laid out the plate yourself, keep it: the farm then prints it exactly as it is and only counts the products.</p>
+
+<h2>Good ones count</h2>
+<p>When a plate is done, the operator says how many came out good. All of them is the default, so usually it is one
+tap. Bad ones are printed again until the number is reached. If you know that some always fail, give a spare in
+percent and that many more are printed from the start.</p>
+<p><a href="img/production-bed.png"><img class="shot" src="img/production-bed.png" alt="Operator page: a finished plate, with the number of good products to confirm" width="1440" height="470"></a></p>
+
+<h2>Several products on one plate</h2>
+<p>Twenty cable clips and ten phone stands for the same market? Choose "Together", and the farm puts both on common
+plates in the shares you need, so that they are ready at about the same time. The good ones are counted for each
+product. "Separate" keeps one product per plate.</p>
+<p>The products share a plate when their projects were made for the same printer model, in the same slicer, with the same
+nozzle and layer height. If something else does not match, the farm says what. Products whose colours do not fit into one
+printer go on separate plates.</p>
+
+<h2>Working hours</h2>
+<p><a href="img/production-hours.png"><img class="shot" src="img/production-hours.png" alt="Settings: working hours for every day of the week with a break, and the quiet hours" width="1440" height="615"></a></p>
+<p>A printer that ends at midnight waits until somebody comes in the morning. Tell the farm when people are there,
+day by day, with a break and days off, in Settings &gt; Print queue. Then it plans new plates only for those hours, and
+for a series it lays out, it picks the size of each plate to fit: smaller ones during the day, a big one before you go home.</p>
+
+<h2>Ready by a time</h2>
+<p>Give a series a due time and the plan makes as many products as it can by then. If not all can be ready, you see how
+many will be. If other tasks in the queue are the reason, the farm says how many would be ready if this series were first,
+and offers to put it there. It never changes the order by itself.</p>
+<p><a href="img/production-plan.png"><img class="shot" src="img/production-plan.png" alt="The series in the queue: the plan for every printer, when each is free, how many products it prints and when it is done" width="1440" height="875"></a></p>
+
+<h2>Quiet nights</h2>
+<p>Printers next to a bedroom? Mark the series "No printing in the quiet hours". Only plates that end before the quiet
+hours are offered, and a print that would run into them is refused.</p>
+
+<h2>Good to know</h2>
+<ul>
+  <li>The automatic layout is for projects with one plate, printed layer by layer. Projects with several plates are printed
+  as they are.</li>
+  <li>Plates with several products have no table of choices, and their size is not fitted to the working hours; only the start times are.</li>
+  <li>Times are estimates: the slicer's time, corrected by how fast each of your printers really is.</li>
+</ul>

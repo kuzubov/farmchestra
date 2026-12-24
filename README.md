@@ -32,6 +32,8 @@ A simulated printer is built in for trying Farmchestra without hardware.
   Projects can also be sent straight from other programs (generators, OrcaSlicer plugin) over a documented API.
 - **Print queue:** tasks of plates and copies, colour rules (exact, any colour, same colours on every plate,
   one spool), a plan over all printers with end times, filament needed versus stock.
+- **Series production:** say how many good products you need and by when; the farm fills the plates for each printer
+  model, plans around your working hours, counts the good ones and prints the bad ones again.
 - **Send with confidence:** before a print starts, Farmchestra checks model, nozzle, filament and build plate,
   slices fresh for that printer (Bambu Studio or OrcaSlicer, even switching a project to another printer
   model), shows a picture of what was sliced in the loaded spool colours, and asks you to confirm.

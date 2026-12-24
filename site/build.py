@@ -15,6 +15,7 @@ NAV = [
     ("install.html", "Install"),
     ("start.html", "Getting started"),
     ("queue.html", "Print queue"),
+    ("production.html", "Series production"),
     ("projects.html", "Projects"),
     ("statistics.html", "Statistics"),
     ("maintenance.html", "Parts and service"),
