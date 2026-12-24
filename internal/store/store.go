@@ -561,6 +561,62 @@ var migrations = []string{
 	// The due time of serial tasks, and no printing in the quiet hours.
 	`ALTER TABLE tasks ADD COLUMN due_at TEXT NOT NULL DEFAULT '';
 	ALTER TABLE tasks ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;`,
+	// Filament counted by spool (see spools.go): the spools with a chip, the
+	// parts of prints fed from each spool, the spools used up.
+	`CREATE TABLE spools (
+		uuid TEXT PRIMARY KEY,
+		type TEXT NOT NULL,
+		name TEXT NOT NULL,
+		color TEXT NOT NULL,
+		profile_id TEXT NOT NULL,
+		product_id TEXT NOT NULL,
+		weight_g INTEGER NOT NULL,
+		start_g REAL NOT NULL,
+		start_src TEXT NOT NULL,
+		base_g REAL NOT NULL,
+		started_at TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		printer_id TEXT NOT NULL,
+		unit INTEGER NOT NULL,
+		slot INTEGER NOT NULL,
+		ext_id INTEGER NOT NULL,
+		seen_at TEXT NOT NULL,
+		printer_g INTEGER NOT NULL,
+		printer_at TEXT NOT NULL,
+		emptied_at TEXT NOT NULL,
+		note TEXT NOT NULL
+	);
+	CREATE TABLE spool_feeds (
+		job_id INTEGER NOT NULL,
+		filament INTEGER NOT NULL,
+		seq INTEGER NOT NULL,
+		unit INTEGER NOT NULL,
+		slot INTEGER NOT NULL,
+		ext_id INTEGER NOT NULL,
+		spool TEXT NOT NULL,
+		from_pct REAL NOT NULL,
+		at TEXT NOT NULL,
+		grams REAL NOT NULL,
+		PRIMARY KEY (job_id, filament, seq)
+	);
+	CREATE INDEX idx_spool_feeds_spool ON spool_feeds(spool);
+	INSERT INTO spool_feeds (job_id, filament, seq, unit, slot, ext_id, spool, from_pct, at, grams)
+		SELECT f.job_id, f.filament, 0, f.unit, f.slot, f.ext_id, f.spool, 0, j.started_at, f.used_g
+		FROM job_filaments f JOIN print_jobs j ON j.id = f.job_id;
+	CREATE TABLE spool_runouts (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		at TEXT NOT NULL,
+		printer_id TEXT NOT NULL,
+		unit INTEGER NOT NULL,
+		slot INTEGER NOT NULL,
+		spool TEXT NOT NULL,
+		type TEXT NOT NULL,
+		color TEXT NOT NULL,
+		job_id INTEGER NOT NULL,
+		counted_g REAL NOT NULL,
+		start_g REAL NOT NULL,
+		start_src TEXT NOT NULL
+	);`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

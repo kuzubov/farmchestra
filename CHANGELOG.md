@@ -4,6 +4,14 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Filament counted by spool, for spools with a chip: Manager > Spools shows where each is, how many grams are left and what
+  was printed from it. The count goes on in any printer, also on an AMS Lite, which does not measure. When the AMS goes on
+  with the next spool during a print, the grams are split between the two. In a Creality CFS, which cannot read these chips,
+  pick the spool from the list of known ones.
+- When a printer reports that a spool ran out, the farm marks it empty and compares its count with what was on the spool; after
+  three spools the count is corrected by it. For spools without a chip the filament stock shows how many ran out.
+- Slots show a badge for spools with a chip, and the grams left by the farm's count. The check before a print uses that count.
+
 ## [1.2.0] - 2026-12-24
 
 - Series: several products together on one plate. Every product is a slicer project of its own with one finished product; the

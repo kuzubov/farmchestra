@@ -155,8 +155,8 @@ func busy(st printer.State) bool {
 	return st == printer.StatePrinting || st == printer.StatePaused || st == printer.StatePreparing
 }
 
-// runout tells whether a paused printer stopped because filament ran out.
-func runout(st printer.Status) bool {
+// Runout tells whether a paused printer stopped because filament ran out.
+func Runout(st printer.Status) bool {
 	texts := []string{st.PrintErrorText}
 	for _, e := range st.Errors {
 		texts = append(texts, e.Text)
@@ -227,7 +227,7 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		delete(s.asked, st.ID)
 	}
 	ref, haveRef := s.lastActive[st.ID]
-	needRunout := st.State == printer.StatePaused && runout(st) && haveRef && !s.asked[st.ID]
+	needRunout := st.State == printer.StatePaused && Runout(st) && haveRef && !s.asked[st.ID]
 	if needRunout {
 		s.asked[st.ID] = true
 	}

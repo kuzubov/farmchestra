@@ -2,7 +2,7 @@
   // Every slot of a printer drawn big (for a phone at the printer): what each
   // slot holds, and the slot a person has to put a spool in.
   import Icon from './Icon.svelte';
-  import { linkText, slotName } from '../lib/format';
+  import { linkText, slotName, trayLeft } from '../lib/format';
   import type { Status, Tray } from '../lib/types';
 
   let {
@@ -84,6 +84,11 @@
             {#if t.linked}<span class="link" class:l2={t.linked % 2 === 0} title={linkText(p, t)}
                 ><Icon name="link" size={13} />{t.linked}</span
               >{/if}
+            {#if !t.empty && (t.rfid || t.spool)}
+              <span class="chip" title={t.rfid ? 'Spool with a chip' : 'The spool a person picked'}
+                >{#if t.rfid}<Icon name="nfc" size={13} />{/if}{trayLeft(t)}</span
+              >
+            {/if}
             {#if hit && !onpick}<span class="here">{fresh(t) ? 'IN' : 'PUT HERE'}</span>{/if}
             {#if marks[`${t.unit}:${t.slot}`]}<span class="mark">{marks[`${t.unit}:${t.slot}`]}</span>{/if}
           </svelte:element>
@@ -124,6 +129,14 @@
   }
   .link.l2 {
     background: #8e5bd8;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #5eead4;
   }
   .slot {
     display: flex;

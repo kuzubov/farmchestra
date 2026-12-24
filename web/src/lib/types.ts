@@ -53,6 +53,20 @@ export interface Tray {
   diameter?: number;
   nozzle_min?: number;
   nozzle_max?: number;
+  /** What the farm itself knows of the spool in the slot; absent for a spool without a chip that nobody named. */
+  spool?: SlotSpool;
+}
+
+export interface SlotSpool {
+  uuid: string;
+  /** Left by the farm's count; absent while not known. */
+  left_g?: number;
+  /** The count started from a full spool nobody measured. */
+  guess?: boolean;
+  /** A person said which spool it is. */
+  picked?: boolean;
+  /** It ran out before and is in a slot again. */
+  empty?: boolean;
 }
 
 export interface AMSUnit {

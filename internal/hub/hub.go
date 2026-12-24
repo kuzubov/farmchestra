@@ -45,7 +45,8 @@ type Hub struct {
 	rate     map[string]int64                 // measured storage transfer speed per printer
 	bed      map[string]*printer.BedJob       // prints waiting to be taken off the bed
 	jobPlate map[string]*printer.JobPlate     // the plate each running print is
-	plate    map[string]*printer.PlateState   // build plate on each printer, when known
+	spools   map[string]map[SlotRef]printer.SlotSpool
+	plate    map[string]*printer.PlateState // build plate on each printer, when known
 
 	// connected is the last recorded online/offline event per printer, so a server
 	// restart does not log "printer connected" again for printers that never left.
@@ -62,6 +63,9 @@ type Rule struct {
 	Level hms.Level
 	Note  string
 }
+
+// SlotRef names a slot of a printer.
+type SlotRef struct{ Unit, Slot, ExtID int }
 
 // meta is user-editable printer data the drivers do not know about.
 type meta struct{ label, name string }
@@ -368,6 +372,53 @@ func (h *Hub) SetJobPlate(id string, p *printer.JobPlate) {
 	}
 }
 
+// SetSpools attaches what the farm knows of the spools in the slots of a
+// printer (see SlotSpool), by slot.
+func (h *Hub) SetSpools(id string, spools map[SlotRef]printer.SlotSpool) {
+	h.mu.Lock()
+	if h.spools == nil {
+		h.spools = map[string]map[SlotRef]printer.SlotSpool{}
+	}
+	h.spools[id] = spools
+	s, ok := h.status[id]
+	if ok {
+		h.attachSpools(&s)
+		h.status[id] = s
+	}
+	h.mu.Unlock()
+	if ok {
+		h.broadcast(Message{Type: "status", Printer: &s})
+	}
+}
+
+// attachSpools sets Tray.Spool of a status; the trays are copied, others may
+// be reading them. Caller holds h.mu.
+func (h *Hub) attachSpools(s *printer.Status) {
+	if len(s.Trays) == 0 || len(h.spools[s.ID]) == 0 && !anySpool(s.Trays) {
+		return
+	}
+	trays := append([]printer.Tray(nil), s.Trays...)
+	for i := range trays {
+		t := &trays[i]
+		t.Spool = nil
+		x, ok := h.spools[s.ID][SlotRef{t.Unit, t.Slot, t.ExtID}]
+		// A slot emptied or read as another spool: what was known is over.
+		if ok && !t.Empty && (t.SpoolUUID == "" || t.SpoolUUID == x.UUID) {
+			t.Spool = &x
+		}
+	}
+	s.Trays = trays
+}
+
+func anySpool(trays []printer.Tray) bool {
+	for i := range trays {
+		if trays[i].Spool != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // SetPlate records the build plate on a printer (nil = unknown).
 func (h *Hub) SetPlate(id string, p *printer.PlateState) {
 	h.mu.Lock()
@@ -502,6 +553,7 @@ func (h *Hub) UpdateStatus(s printer.Status) {
 	prev, had := h.status[s.ID]
 	events := append(h.dropRepeatedConnectivity(s.ID, diff(prev, s, had)), h.hmsEvents(s)...)
 	events = append(events, h.spoolEvents(prev, &s, had)...)
+	h.attachSpools(&s)
 	if !s.Online {
 		s.OfflineSince = h.offSince[s.ID]
 	}

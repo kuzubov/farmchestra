@@ -48,6 +48,7 @@ import (
 	"github.com/kuzubov/farmchestra/internal/rawlog"
 	"github.com/kuzubov/farmchestra/internal/recording"
 	"github.com/kuzubov/farmchestra/internal/slicer"
+	"github.com/kuzubov/farmchestra/internal/spools"
 	"github.com/kuzubov/farmchestra/internal/storage"
 	"github.com/kuzubov/farmchestra/internal/store"
 	"github.com/kuzubov/farmchestra/internal/uptime"
@@ -469,6 +470,11 @@ func run(cfgPath string, log *slog.Logger, out *logWriter) (string, power.Action
 	sender.UseChips(chipMgr.Settle)
 	go chipMgr.Run(ctx)
 	api.UseChips(chipMgr)
+	// Filament counted by spool, for spools with a chip.
+	spoolMgr := spools.New(log, h, st)
+	spoolMgr.Load(ctx)
+	go spoolMgr.Run(ctx)
+	api.UseSpools(spoolMgr)
 	sender.UseSettings(st.Setting)
 	go sender.Run(ctx)
 	api.UsePlates(plateMgr)

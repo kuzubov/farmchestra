@@ -23,6 +23,9 @@ export const icons = {
     '<path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" />' +
     '<path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" />' +
     '<circle cx="12" cy="12" r="3" /><path d="m16 16-1.9-1.9" />',
+  nfc:
+    '<path d="M6 8.32a7.43 7.43 0 0 1 0 7.36" /><path d="M9.46 6.21a11.76 11.76 0 0 1 0 11.58" />' +
+    '<path d="M12.91 4.1a15.91 15.91 0 0 1 .01 15.8" /><path d="M16.37 2a20.16 20.16 0 0 1 0 20" />',
   'loader-circle': '<path d="M21 12a9 9 0 1 1-6.219-8.56" />',
   'chevron-right': '<path d="m9 18 6-6-6-6" />',
   'chevron-down': '<path d="m6 9 6 6 6-6" />',

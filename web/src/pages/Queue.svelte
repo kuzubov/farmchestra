@@ -46,7 +46,7 @@
   import Icon from '../components/Icon.svelte';
   import ProgressBar from '../components/ProgressBar.svelte';
   import type { Tray } from '../lib/types';
-  import { dayTime, fmtMinutes, slotName } from '../lib/format';
+  import { dayTime, fmtMinutes, slotName, trayGrams } from '../lib/format';
   import { failTone, sentTone, soundOn, unlockSound } from '../lib/chime';
   import { live } from '../lib/live.svelte';
   import { printerHref, projectHref } from '../lib/router.svelte';
@@ -566,11 +566,11 @@
 
   function trayLabel(printerID: string, t: Tray): string {
     const p = live.printers[printerID];
-    const left = t.rfid && t.remain_g >= 0 ? ` (${t.remain_g} g left)` : '';
+    const left = trayGrams(t) >= 0 ? ` (${trayGrams(t)} g left)` : '';
     return `${p ? slotName(p, t) : `${t.unit}/${t.slot}`} ${t.type ?? '?'} #${t.color ?? ''}${left}`;
   }
 
-  // lowFilament warns when a chosen slot (spools with a tag only) holds less
+  // lowFilament warns when a chosen slot (spools with a chip only) holds less
   // filament than the plate takes from it; filaments fed from one slot add up.
   function lowFilament(t: QueueTask, c: TaskPrinter, pc: PlateCheck): string[] {
     const need = new Map<string, { tray: Tray; used: number; nums: number[] }>();
@@ -578,7 +578,7 @@
       const v = slotValue(t, c, pc, f.slot);
       if (!v || !f.used_g) continue;
       const tray = loadedTrays(c.printer_id).find((x) => trayKey({ unit: x.unit, slot: x.slot, ext_id: x.ext_id }) === v);
-      if (!tray || !tray.rfid || tray.remain_g < 0) continue;
+      if (!tray || trayGrams(tray) < 0) continue;
       const n = need.get(v) ?? { tray, used: 0, nums: [] };
       n.used += f.used_g;
       n.nums.push(f.slot);
@@ -586,12 +586,12 @@
     }
     const out: string[] = [];
     for (const n of need.values()) {
-      if (n.tray.remain_g >= n.used) continue;
+      if (trayGrams(n.tray) >= n.used) continue;
       const p = live.printers[c.printer_id];
       const name = p ? slotName(p, n.tray) : `${n.tray.unit}/${n.tray.slot}`;
       const what = n.nums.length > 1 ? `filaments ${n.nums.join(', ')}` : `filament ${n.nums[0]}`;
       out.push(
-        `Not enough filament in ${name}: about ${n.tray.remain_g} g left, the print needs ${Math.round(n.used)} g (${what}).`,
+        `Not enough filament in ${name}: about ${trayGrams(n.tray)} g left, the print needs ${Math.round(n.used)} g (${what}).`,
       );
     }
     return out;

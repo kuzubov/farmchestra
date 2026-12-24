@@ -1,11 +1,12 @@
 <script lang="ts">
   // The owner's side of the farm: reports on the work done, what was bought,
-  // the filament left on the shelf, the build plates one by one, the nozzles, the other parts that wear,
+  // the filament left on the shelf, the spools with a chip, the build plates one by one, the nozzles, the other parts that wear,
   // the service of the printers.
   import type { ManagerTab } from '../lib/router.svelte';
   import Reports from '../components/manage/ReportsPage.svelte';
   import Purchases from '../components/manage/Purchases.svelte';
   import FilamentStock from '../components/manage/FilamentStock.svelte';
+  import Spools from '../components/manage/Spools.svelte';
   import BuildPlates from '../components/manage/BuildPlates.svelte';
   import Nozzles from '../components/manage/Nozzles.svelte';
   import Consumables from '../components/manage/Consumables.svelte';
@@ -17,6 +18,7 @@
     { id: 'reports', label: 'Reports' },
     { id: 'purchases', label: 'Purchases' },
     { id: 'stock', label: 'Filament stock' },
+    { id: 'spools', label: 'Spools' },
     { id: 'plates', label: 'Build plates' },
     { id: 'nozzles', label: 'Nozzles' },
     { id: 'parts', label: 'Consumables' },
@@ -34,6 +36,8 @@
   <Purchases />
 {:else if tab === 'stock'}
   <FilamentStock />
+{:else if tab === 'spools'}
+  <Spools />
 {:else if tab === 'plates'}
   <BuildPlates />
 {:else if tab === 'nozzles'}

@@ -7,7 +7,7 @@
 // colour is the stock line's nearest colour of the material (the stock is the
 // one source of colours), else the file's.
 import type { CheckResult, LoadItem, StockLine } from './api';
-import { slotName } from './format';
+import { slotName, trayGrams } from './format';
 import type { Status, Tray } from './types';
 
 function rgb(hex: string): [number, number, number] {
@@ -30,7 +30,7 @@ export function planLoad(p: Status, check: CheckResult, stock: StockLine[], wear
   const used = new Set(check.filaments.filter((f) => f.match !== 'none' && f.tray).map((f) => key(f.tray!)));
   // Empty first, then unknown spools, then plain ones; spools linked as backups (on purpose) last.
   const rank = (t: Tray) => (t.empty ? 0 : t.unidentified || t.unverified ? 1 : t.linked ? 3 : 2);
-  const left = (t: Tray) => (t.rfid && t.remain_g >= 0 ? t.remain_g : 1e9);
+  const left = (t: Tray) => (trayGrams(t) >= 0 ? trayGrams(t) : 1e9);
   const free = p.trays
     .filter((t) => t.unit >= 0 && !used.has(key(t)))
     .sort(

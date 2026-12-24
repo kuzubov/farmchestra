@@ -1586,6 +1586,85 @@ export interface StockLine {
   used_g: number;
   left_g: number;
   prints: number;
+  /** Spools of it the printers used up since then. */
+  ran_out: number;
+  /** What can be left at most if all of them were bought here; -1 = not known. */
+  max_g: number;
+}
+
+/** A spool with a chip, counted by the farm wherever it goes. */
+export interface SpoolInfo {
+  uuid: string;
+  type: string;
+  name: string;
+  color: string; // RRGGBB
+  profile_id?: string;
+  weight_g: number;
+  start_g: number;
+  start_src: '' | 'full' | 'printer' | 'person' | 'guess';
+  started_at?: string;
+  printer_id?: string;
+  unit: number;
+  slot: number;
+  ext_id?: number;
+  seen_at?: string;
+  printer_g: number;
+  printer_at?: string;
+  emptied_at?: string;
+  note?: string;
+  left_g: number | null;
+  used_g: number;
+  prints: number;
+  here: boolean;
+  picked: boolean;
+  runout?: { at: string; counted_g: number; start_g: number };
+}
+
+export interface SpoolList {
+  spools: SpoolInfo[];
+  factor: { k: number; spools: number; need: number };
+}
+
+export interface SpoolUse {
+  job_id: number;
+  filament: number;
+  seq: number;
+  printer_id: string;
+  unit: number;
+  slot: number;
+  ext_id?: number;
+  name: string;
+  result: string;
+  started_at: string;
+  from_pct: number;
+  grams: number;
+  open?: boolean;
+}
+
+export function getSpools(): Promise<SpoolList> {
+  return call('GET', '/api/spools');
+}
+
+export function getSpoolUses(uuid: string): Promise<SpoolUse[]> {
+  return call('GET', `/api/spools/${encodeURIComponent(uuid)}/uses`);
+}
+
+export function editSpool(uuid: string, c: { left_g?: number; note?: string; empty?: boolean }): Promise<{ ok: boolean }> {
+  return call('PATCH', `/api/spools/${encodeURIComponent(uuid)}`, c);
+}
+
+/** Says which known spool is in a slot whose printer does not read its chip; '' takes it back. */
+export function pickSpool(
+  printerID: string,
+  t: { unit: number; slot: number; ext_id?: number },
+  spool: string,
+): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/printers/${encodeURIComponent(printerID)}/slots/spool`, {
+    unit: t.unit,
+    slot: t.slot,
+    ext_id: t.ext_id ?? 0,
+    spool,
+  });
 }
 
 export interface Stock {

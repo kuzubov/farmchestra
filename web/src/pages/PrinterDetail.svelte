@@ -4,7 +4,8 @@
   import { displayName, eta, eventLevel, fmtMinutes, isActive, jobTitle, temp } from '../lib/format';
   import { toast } from '../lib/toasts.svelte';
   import type { FarmEvent, Tray } from '../lib/types';
-  import { slotName } from '../lib/format';
+  import { slotName, trayLeft } from '../lib/format';
+  import KnownSpools from '../components/KnownSpools.svelte';
   import FilamentPicker, { type Choice } from '../components/FilamentPicker.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import BedClear from '../components/BedClear.svelte';
@@ -298,6 +299,9 @@
             <span class="dim">For a spool with a Bambu chip: the AMS turns it for about half a minute.</span>
           </div>
         {/if}
+        {#if !slotTray.empty && !slotTray.rfid}
+          <KnownSpools {p} tray={slotTray} ondone={() => (slotSel = null)} />
+        {/if}
         {#if slotTray.unit < 0}
           <span class="note">The external spool is set on the printer screen; the farm can set AMS / CFS slots only.</span>
           <button onclick={() => (slotSel = null)}>Close</button>
@@ -305,7 +309,10 @@
           <span class="note">{where} is empty: put the spool in first.</span>
           <button onclick={() => (slotSel = null)}>Close</button>
         {:else if slotTray.rfid}
-          <span class="note">The spool in {where} has a tag: the printer reads what it is.</span>
+          <span class="note">The spool in {where} has a chip: the printer reads what it is.</span>
+          {#if trayLeft(slotTray)}
+            <span>Left: <strong>{trayLeft(slotTray)}</strong>. <a href="#/manager/spools">All spools with a chip</a></span>
+          {/if}
           <button onclick={() => (slotSel = null)}>Close</button>
         {:else}
           {#if isActive(p)}

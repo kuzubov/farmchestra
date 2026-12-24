@@ -99,7 +99,7 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		switch {
 		case st.State == printer.StatePaused:
 			t := Task{ID: "stopped:" + st.ID, Kind: KindStopped, Level: LevelCritical, PrinterID: st.ID, Since: at,
-				Reason: reason(st), Runout: runout(st)}
+				Reason: reason(st), Runout: Runout(st)}
 			// The runout question belongs to this task.
 			for i, a := range asks {
 				if a.Reason == ReasonRunout {

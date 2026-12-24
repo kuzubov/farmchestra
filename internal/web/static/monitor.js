@@ -119,6 +119,12 @@ const LINK_ICON = '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" str
   'stroke-linecap="round" stroke-linejoin="round"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/>' +
   '<path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/></svg>';
 
+// What is left by the farm's own count (spools with a chip); "?": from a full spool nobody measured.
+function farmLeft(t) {
+  const s = t.spool;
+  return s && s.left_g !== undefined && !s.empty ? `${s.left_g} g${s.guess ? "?" : ""}` : "";
+}
+
 function trayEl(t, label) {
   // A slot without filament info that is feeding an extruder: spool loaded, type not set on the printer.
   // An unidentified slot: filament sensed, the printer does not know what it is.
@@ -131,10 +137,11 @@ function trayEl(t, label) {
     : t.unidentified ? `${label}: filament in, but the printer does not know what it is`
     : t.empty ? `${label}: empty`
     : [
-        `${label}: ${t.brand || t.type} #${t.color}${t.rfid ? " (RFID)" : ""}`,
+        `${label}: ${t.brand || t.type} #${t.color}${t.rfid ? " (spool with a chip)" : ""}`,
         t.unverified && "Spool changed, not confirmed: the printer may show the old spool",
         t.linked && `Linked ${t.linked}: when one runs out the printer goes on with the next`,
-        t.remain_g >= 0 && `Left: ~${t.remain_g} g of ${t.weight_g} g`,
+        farmLeft(t) && `Left by the farm's count: ${farmLeft(t)}`,
+        t.remain_g >= 0 && `Left by the printer: ~${t.remain_g} g of ${t.weight_g} g`,
         t.profile_id && `Profile: ${t.profile_id}${t.product_id ? " / " + t.product_id : ""}`,
         t.nozzle_min && `Nozzle: ${t.nozzle_min}-${t.nozzle_max}\u00b0`,
         t.spool_uuid && `Spool: ${t.spool_uuid}`,
@@ -145,7 +152,7 @@ function trayEl(t, label) {
     sw.style.background = t.colors && t.colors.length > 1
       ? `conic-gradient(${t.colors.map(c => "#" + c).join(",")})` : `#${t.color}`;
   }
-  const rem = unset ? "?" : t.empty ? "-" : (t.remain_pct >= 0 ? `${t.remain_pct}%` : "?");
+  const rem = unset ? "?" : t.empty ? "-" : farmLeft(t) || (t.remain_pct >= 0 ? `${t.remain_pct}%` : "?");
   if (t.linked) {
     // Linked spools: the printer switches to the next of the group when one runs out.
     const l = document.createElement("span");

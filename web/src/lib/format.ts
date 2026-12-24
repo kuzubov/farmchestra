@@ -170,16 +170,42 @@ export function linkText(p: Status, t: Tray): string {
   return `Linked ${t.linked} with ${others.join(', ')}: when one runs out the printer goes on with the next`;
 }
 
+/** What is left on a spool by the farm's count; '?' marks a count from a full spool nobody measured. */
+export function spoolGrams(s: { left_g: number | null; start_src: string }): string {
+  return s.left_g === null ? '' : `${s.left_g} g${s.start_src === 'guess' ? '?' : ''}`;
+}
+
+/** Grams left in a slot as far as known: the farm's count, else what the printer read; -1 = not known. */
+export function trayGrams(t: Tray): number {
+  const s = t.spool;
+  if (s?.left_g !== undefined && !s.guess && !s.empty) return s.left_g;
+  return t.rfid ? t.remain_g : -1;
+}
+
+/** What is left in a slot: the farm's count, else the printer's percent, else ''. */
+export function trayLeft(t: Tray): string {
+  if (t.empty) return '';
+  if (t.spool?.left_g !== undefined && !t.spool.empty) {
+    return spoolGrams({ left_g: t.spool.left_g, start_src: t.spool.guess ? 'guess' : '' });
+  }
+  return t.remain_pct >= 0 ? `${t.remain_pct}%` : '';
+}
+
 export function trayTitle(p: Status, t: Tray): string {
   const name = slotName(p, t);
   if (t.empty && t.active) return `${name}: loaded, filament type not set`;
   if (t.empty) return `${name}: empty`;
   if (t.unidentified) return `${name}: filament in, but the printer does not know what it is`;
   return [
-    `${name}: ${t.brand || t.type} #${t.color}${t.rfid ? ' (RFID)' : ''}`,
+    `${name}: ${t.brand || t.type} #${t.color}${t.rfid ? ' (spool with a chip)' : ''}`,
     t.unverified ? 'Spool changed, not confirmed: the printer may show the old spool' : '',
     linkText(p, t),
-    t.remain_g >= 0 ? `Left: ~${t.remain_g} g of ${t.weight_g} g` : '',
+    t.spool?.empty ? 'This spool ran out before: see Manager > Spools' : '',
+    t.spool?.left_g !== undefined && !t.spool.empty
+      ? `Left by the farm's count: ${spoolGrams({ left_g: t.spool.left_g, start_src: t.spool.guess ? 'guess' : '' })}`
+      : '',
+    t.spool?.picked ? 'Which spool it is was said by a person' : '',
+    t.remain_g >= 0 ? `Left by the printer: ~${t.remain_g} g of ${t.weight_g} g` : '',
     t.profile_id ? `Profile: ${t.profile_id}${t.product_id ? ' / ' + t.product_id : ''}` : '',
     t.nozzle_min ? `Nozzle: ${t.nozzle_min}-${t.nozzle_max}\u00b0` : '',
     t.spool_uuid ? `Spool: ${t.spool_uuid}` : '',

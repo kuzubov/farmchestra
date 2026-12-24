@@ -145,8 +145,10 @@ func (s *Store) SetJobPlan(ctx context.Context, jobID int64, p JobPlan) error {
 		p.Slicer, p.MachinePreset, p.ProcessPreset, p.LayerHeight, p.SliceBed, p.BuildPlate, p.PlateUnit, p.PlateSide, jobID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM job_filaments WHERE job_id = ?`, jobID); err != nil {
-		return err
+	for _, t := range []string{"job_filaments", "spool_feeds"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE job_id = ?`, jobID); err != nil {
+			return err
+		}
 	}
 	for _, f := range p.Filaments {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO job_filaments (job_id, filament, type, color, est_g, est_m,
@@ -156,6 +158,11 @@ func (s *Store) SetJobPlan(ctx context.Context, jobID int64, p JobPlan) error {
 			jobID, f.Filament, f.Type, f.Color, f.EstG, f.EstM, f.Unit, f.Slot, f.ExtID, f.Extruder, f.Spool,
 			f.LoadedType, f.LoadedColor, f.LoadedBrand, f.LoadedProfile, f.LoadedProduct,
 			f.Preset, f.NozzleDiameter, f.NozzleType, f.RemainStartG, f.RemainStartPct); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO spool_feeds (job_id, filament, seq, unit, slot, ext_id, spool, from_pct, at, grams)
+			SELECT id, ?, 0, ?, ?, ?, ?, 0, started_at, -1 FROM print_jobs WHERE id = ?`,
+			f.Filament, f.Unit, f.Slot, f.ExtID, f.Spool, jobID); err != nil {
 			return err
 		}
 	}
@@ -178,6 +185,9 @@ func (s *Store) SetJobOutcome(ctx context.Context, jobID int64, printerTimeS int
 	for _, f := range used {
 		if _, err := tx.ExecContext(ctx, `UPDATE job_filaments SET used_g = ?, used_m = ?, used_source = ?, remain_end_g = ?, remain_end_pct = ?
 			WHERE job_id = ? AND filament = ?`, f.UsedG, f.UsedM, f.UsedSource, f.RemainEndG, f.RemainEndPct, jobID, f.Filament); err != nil {
+			return err
+		}
+		if err := bookFeeds(ctx, tx, jobID, f, endProgress); err != nil {
 			return err
 		}
 	}

@@ -145,6 +145,11 @@ type StockLine struct {
 	UsedG     float64   `json:"used_g"`   // by prints since Since
 	LeftG     float64   `json:"left_g"`
 	Prints    int       `json:"prints"`
+	// RanOut is how many spools of it the printers used up since Since. MaxG
+	// (-1 = not known) is what can be left at most if all of them were of the
+	// spools bought here: a check of LeftG, which is only counted.
+	RanOut int     `json:"ran_out"`
+	MaxG   float64 `json:"max_g"`
 }
 
 // Unmatched is filament prints used that is in no stock line: nothing of
@@ -186,6 +191,10 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 		return nil, err
 	}
 	uses, err := m.store.FilamentUses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	runouts, err := m.store.SpoolRunouts(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -261,6 +270,12 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 		x.UsedG += u.Grams
 		x.Prints++
 	}
+	ranOut := map[*line][]time.Time{}
+	for _, r := range runouts {
+		if l := find(Material(r.Type), colorlab.Hex(r.Color), useColor); l != nil && r.Type != "" {
+			ranOut[l] = append(ranOut[l], r.At)
+		}
+	}
 
 	out := &Stock{Lines: []StockLine{}, Unmatched: []Unmatched{}, Counts: counts}
 	for _, l := range lines {
@@ -302,6 +317,15 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 		}
 		l.LeftG = math.Round(l.LeftG)
 		l.UsedG = math.Round(l.UsedG)
+		for _, at := range ranOut[l] {
+			if started && at.After(l.Since) {
+				l.RanOut++
+			}
+		}
+		l.MaxG = -1
+		if l.Spools > 0 && l.LastCount.IsZero() {
+			l.MaxG = math.Round(max(l.BoughtG-float64(l.RanOut)*l.BoughtG/float64(l.Spools), 0))
+		}
 		out.Lines = append(out.Lines, l.StockLine)
 	}
 	sort.SliceStable(out.Lines, func(i, j int) bool {

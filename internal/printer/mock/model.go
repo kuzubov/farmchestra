@@ -2,6 +2,8 @@ package mock
 
 import (
 	"context"
+	"crypto/md5"
+	"fmt"
 	"io"
 	"math"
 	"math/rand/v2"
@@ -58,8 +60,14 @@ func modelSetup(st *printer.Status, model string) {
 	for u := 0; u < units; u++ {
 		st.AMS = append(st.AMS, printer.AMSUnit{ID: u, Name: amsName, Extruder: u, Humidity: 15 + rand.IntN(10)})
 		for s := 0; s < 4; s++ {
-			st.Trays = append(st.Trays, printer.Tray{Unit: u, Slot: s, Extruder: u, Type: "PLA",
-				Color: colors[(u*4+s)%len(colors)], RemainPct: 40 + rand.IntN(60), RemainG: -1})
+			t := printer.Tray{Unit: u, Slot: s, Extruder: u, Type: "PLA",
+				Color: colors[(u*4+s)%len(colors)], RemainPct: 40 + rand.IntN(60), RemainG: -1}
+			if s == 0 && st.Brand == "bambu" { // a spool with a chip
+				t.RFID, t.Brand, t.WeightG = true, "PLA Basic", 1000
+				t.RemainG = t.RemainPct * 10
+				t.SpoolUUID = fmt.Sprintf("%X", md5.Sum([]byte(fmt.Sprintf("%s-%d-%d", st.ID, u, s))))
+			}
+			st.Trays = append(st.Trays, t)
 		}
 	}
 	st.Light = "off"
@@ -95,6 +103,9 @@ func (d *Driver) modelTick() {
 				if st.Trays[i].Active {
 					st.Trays[i].Active = false
 					st.Trays[i].RemainPct = max(st.Trays[i].RemainPct-3, 1)
+					if st.Trays[i].RFID {
+						st.Trays[i].RemainG = st.Trays[i].RemainPct * 10
+					}
 				}
 			}
 		}

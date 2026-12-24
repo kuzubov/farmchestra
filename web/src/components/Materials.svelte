@@ -1,7 +1,7 @@
 <script lang="ts">
   // Filament slots grouped by AMS/CFS unit plus external spools.
   import Icon from './Icon.svelte';
-  import { slotName, trayTitle, trayUnsure } from '../lib/format';
+  import { slotName, trayLeft, trayTitle, trayUnsure } from '../lib/format';
   import type { Status, Tray } from '../lib/types';
 
   let {
@@ -70,10 +70,11 @@
               {#if t.linked}<span class="link" class:l2={t.linked % 2 === 0}
                   ><Icon name="link" size={compact ? 8 : 11} />{#if !compact}{t.linked}{/if}</span
                 >{/if}
+              {#if t.rfid && !t.empty}<span class="chip" title="Spool with a chip"><Icon name="nfc" size={compact ? 8 : 11} /></span>{/if}
             </div>
             {#if !compact}
               <span class="type">{unset ? `${name}?` : t.empty ? name : `${t.type || name}${t.unverified ? '?' : ''}`}</span>
-              <span class="rem dim">{unset ? '?' : t.empty ? '-' : t.remain_pct >= 0 ? `${t.remain_pct}%` : '?'}</span>
+              <span class="rem dim">{unset ? '?' : t.empty ? '-' : trayLeft(t) || '?'}</span>
             {/if}
           </svelte:element>
         {/each}
@@ -159,6 +160,21 @@
   }
   .link.l2 {
     background: #8e5bd8;
+  }
+  /* A spool with a chip: the printer reads what it is, the farm counts it by itself. */
+  .chip {
+    position: absolute;
+    left: -6px;
+    bottom: -3px;
+    display: inline-flex;
+    padding: 1px;
+    border-radius: 50%;
+    color: #fff;
+    background: #0f766e;
+  }
+  .compact .chip {
+    left: -4px;
+    bottom: -4px;
   }
   .compact .link {
     right: -4px;

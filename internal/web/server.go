@@ -42,6 +42,7 @@ import (
 	"github.com/kuzubov/farmchestra/internal/projects"
 	"github.com/kuzubov/farmchestra/internal/queue"
 	"github.com/kuzubov/farmchestra/internal/recording"
+	"github.com/kuzubov/farmchestra/internal/spools"
 	"github.com/kuzubov/farmchestra/internal/storage"
 	"github.com/kuzubov/farmchestra/internal/store"
 )
@@ -79,6 +80,7 @@ type Server struct {
 	camera     *camera.Manager
 	plates     *plates.Manager
 	chips      *chips.Manager
+	spools     *spools.Service
 	catalog    *hms.Catalog
 	intake     *intake.Service
 	presets    *presets.Store
@@ -107,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/printers/{id}/slots", s.handleSetSlot)
 	mux.HandleFunc("DELETE /api/printers/{id}/slots/pending", s.handleDropPendingSlot)
 	s.chipRoutes(mux)
+	s.spoolRoutes(mux)
 	mux.HandleFunc("GET /api/filaments", s.handleFilaments)
 	mux.HandleFunc("GET /api/printers/{id}/files", s.handleListFiles)
 	mux.HandleFunc("POST /api/printers/{id}/files/delete", s.handleDeleteFiles)

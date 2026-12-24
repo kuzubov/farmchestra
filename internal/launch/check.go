@@ -551,8 +551,13 @@ func slotMatch(fm FilamentMatch, t *printer.Tray, st printer.Status, match strin
 }
 
 // leftG is the filament left on a spool with a tag; nil when unknown (spools
-// without a tag report no real amount).
+// without a tag report no real amount). The farm's own count comes first: it
+// goes on where the printer does not measure (AMS Lite, CFS).
 func leftG(t printer.Tray) *int {
+	if t.Spool != nil && t.Spool.LeftG != nil && !t.Spool.Guess && !t.Spool.Empty {
+		g := *t.Spool.LeftG
+		return &g
+	}
 	if !t.RFID || t.RemainG < 0 {
 		return nil
 	}

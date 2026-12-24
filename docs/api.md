@@ -114,9 +114,13 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `PUT /api/queue/order` | `{"ids"}`: these tasks first, in this order |
 | `GET /api/manage/purchases` | orders of filament, nozzles, build plates, parts: date, shop, link, bundle, price, currency, items (an item's `used`: plates or nozzles recorded from it) |
 | `POST /api/manage/purchases`, `PUT /api/manage/purchases/{id}`, `DELETE ...` | add, replace, remove an order (on replace, items sent with their `id` keep it, so plates and nozzles stay linked; a line taken out is unlinked) |
-| `GET /api/manage/stock` | filament left by material and colour (last shelf count or first purchase, plus purchases, minus prints since), filament printed that is in no line, the counts made |
+| `GET /api/manage/stock` | filament left by material and colour (last shelf count or first purchase, plus purchases, minus prints since), filament printed that is in no line, the counts made; `ran_out`: spools of a line the printers used up since, `max_g`: what can be left at most if they were all bought here (-1 = not known) |
 | `DELETE /api/printers/{id}/slots/pending?unit=&slot=` | forget a slot setting kept for after the print |
 | `POST /api/printers/{id}/slots/read` | `{"unit", "slot"}`: have a Bambu AMS read the chip of the spool; answers after up to half a minute with the slot as it is then (`tray`, `rfid` = a chip was found); 409 = busy, empty, or filament loaded in the head |
+| `GET /api/spools` | the spools with a chip: where each is (`here`: in that slot now), `left_g` by the farm's count (null = not known), what the count started from (`start_g`, `start_src`: `full`, `printer`, `person`, `guess`), `used_g`, what an AMS measured last (`printer_g`), `emptied_at`, the comparison at its end (`runout`); `factor`: the correction learned from used up spools; `runouts`: all spools used up, also those without a chip |
+| `GET /api/spools/{uuid}/uses` | the prints made from a spool, with the grams of each |
+| `PATCH /api/spools/{uuid}` | `{"left_g", "note", "empty"}`, each optional: the filament on it now (the count starts anew), a note, whether it is used up |
+| `PUT /api/printers/{id}/slots/spool` | `{"unit", "slot", "ext_id", "spool"}`: which known spool is in a slot whose printer does not read its chip; `""` takes it back; 409 = empty slot, the chip was read, or the spool is in another slot |
 | `GET`, `PUT /api/chips/auto` | `{"on"}`: whether the farm asks for the chips by itself after power-on and after a print with a new spool |
 | `POST /api/manage/stock/cover` | `{"needs": [{"key", "material", "color", "g"}]}`: the stock lines the needs go to (matched as prints are counted) with the grams they take; `color` "" = any colour |
 | `POST /api/manage/stock/counts` | `{"material", "color", "color_name", "grams", "note"}`: filament of this material and colour on the shelf now; `DELETE /api/manage/stock/counts/{id}` |

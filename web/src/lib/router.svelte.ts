@@ -11,7 +11,7 @@ export type Route =
   | { name: 'manager'; tab: ManagerTab; report?: string }
   | { name: 'settings'; item?: string };
 
-export type ManagerTab = 'reports' | 'purchases' | 'stock' | 'plates' | 'nozzles' | 'parts' | 'service';
+export type ManagerTab = 'reports' | 'purchases' | 'stock' | 'spools' | 'plates' | 'nozzles' | 'parts' | 'service';
 
 function parse(hash: string): Route {
   const [rawPath, query = ''] = hash.replace(/^#/, '').split('?');
@@ -28,7 +28,7 @@ function parse(hash: string): Route {
     if (path === '/production') return { name: 'production', project, variant };
     return { name: 'queue', project, variant, task: Number(q.get('task')) || undefined };
   }
-  const mm = path.match(/^\/manager(?:\/(reports|purchases|stock|plates|nozzles|parts|service)(?:\/([a-z-]+))?)?$/);
+  const mm = path.match(/^\/manager(?:\/(reports|purchases|stock|spools|plates|nozzles|parts|service)(?:\/([a-z-]+))?)?$/);
   if (mm) return { name: 'manager', tab: (mm[1] as ManagerTab) || 'reports', report: mm[2] };
   const sm = path.match(/^\/settings(?:\/([a-z-]+))?$/);
   if (sm) return { name: 'settings', item: sm[1] };

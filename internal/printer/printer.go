@@ -79,6 +79,23 @@ type Tray struct {
 	Diameter  float64  `json:"diameter,omitempty"` // mm
 	NozzleMin int      `json:"nozzle_min,omitempty"`
 	NozzleMax int      `json:"nozzle_max,omitempty"`
+
+	// Spool is what the farm itself knows of the spool in the slot; nil for a
+	// spool without a chip that nobody named. Set by the farm, not the driver.
+	Spool *SlotSpool `json:"spool,omitempty"`
+}
+
+// SlotSpool is the farm's own count of the spool in a slot (package spools).
+type SlotSpool struct {
+	UUID string `json:"uuid"`
+	// LeftG is what is left by the farm's count, nil while not known.
+	LeftG *int `json:"left_g,omitempty"`
+	// Guess: the count started from a full spool nobody measured.
+	Guess bool `json:"guess,omitempty"`
+	// Picked: a person said which spool it is; the printer did not read it.
+	Picked bool `json:"picked,omitempty"`
+	// Empty: it ran out before, and is in a slot again.
+	Empty bool `json:"empty,omitempty"`
 }
 
 // AMSUnit is one automatic material system attached to the printer.

@@ -4,6 +4,7 @@
   // only make drafts; the page sends all drafts at once (Confirm).
   import type { StockLine } from '../lib/api';
   import type { PendingSlot, Status, SystemFilament, Tray } from '../lib/types';
+  import KnownSpools from './KnownSpools.svelte';
   import SlotMap from './SlotMap.svelte';
   import { slotName as slotNameOf } from '../lib/format';
   import { slotProfile } from '../lib/filament';
@@ -71,7 +72,7 @@
   {:else if tray?.empty}
     <span class="warn">{slotName(sel)} is empty: put the spool in first.</span>
   {:else if tray?.rfid}
-    <span class="dim">{slotName(sel)} holds a spool with a tag: the printer reads what it is.</span>
+    <span class="dim">{slotName(sel)} holds a spool with a chip: the printer reads what it is.</span>
   {:else}
     <span class="ask">What is in {slotName(sel)}?</span>
     {#if !stock.length}
@@ -85,6 +86,7 @@
         </button>
       {/each}
     </div>
+    {#if tray}{#key `${tray.unit}:${tray.slot}`}<KnownSpools {p} {tray} />{/key}{/if}
     {#if draft && chosen}
       {#if bambu}
         <label class="prof"
