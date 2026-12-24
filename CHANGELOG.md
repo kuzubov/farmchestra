@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
 - Series: several products together on one plate. Every product is a slicer project of its own with one finished product; the
   farm puts them on a common plate in the shares needed, so that all are ready at about the same time. The last plates take only
   what is still missing of each. At "Bed is clear" the good ones are counted per product. "Separate" in the form
@@ -137,6 +139,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.2.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.0
 [1.1.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.1.1
 [1.1.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.1.0
 [1.0.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.0.0
