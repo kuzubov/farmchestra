@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { getReport } from '../../lib/api';
   import type { Report, Spend, Work } from '../../lib/api';
+  import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
 
   let month = $state('');
@@ -82,6 +83,7 @@
 </div>
 
 {#if report}
+  {@const rep = report}
   {@const t = report.total}
   <div class="tiles">
     <div class="tile">
@@ -113,90 +115,105 @@
     </div>
   </div>
 
-  <div class="grid">
-    <section class="panel">
-      <h3>Printers</h3>
-      <table>
-        <thead>
-          <tr><th>Printer</th><th class="num">Prints</th><th>Outcome</th><th class="num">Hours</th><th>Utilization</th><th class="num">Filament</th></tr>
-        </thead>
-        <tbody>
-          {#each report.printers as p (p.id)}
-            <tr>
-              <td><span class="label-chip">{p.label}</span> {p.name || p.model}</td>
-              <td class="num">{p.prints}</td>
-              <td class="dim">{outcome(p)}</td>
-              <td class="num">{hours(p.hours)}</td>
-              <td>
-                <div class="util" title={`${p.utilization.toFixed(2)}% of ${Math.round(report.hours)} h`}>
-                  <div class="track"><div class="fill" style:width={`${Math.min(100, p.utilization)}%`}></div></div>
-                  <span class="num">{p.utilization.toFixed(1)}%</span>
-                </div>
-              </td>
-              <td class="num">{kg(p.filament_g)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-      <p class="dim note">
-        Utilization: hours printed of all hours of the month so far (1 hour a day = 4.2%). Prints count in the month they
-        ended; hours count where they ran. Filament is what the slicer planned (a failed print: the part printed).
-      </p>
-    </section>
+    <Blocks
+      page="report-month"
+      blocks={[
+        { id: 'printers', title: 'Printers', width: 2 },
+        { id: 'filament', title: 'Filament used', width: 1 },
+        { id: 'months', title: 'Last 12 months', width: 3 },
+      ]}
+    >
+      {#snippet children(id)}
+        {#if id === 'printers'}
+          <section class="panel">
+            <h3>Printers</h3>
+            <table>
+              <thead>
+                <tr><th>Printer</th><th class="num">Prints</th><th>Outcome</th><th class="num">Hours</th><th>Utilization</th><th class="num">Filament</th></tr>
+              </thead>
+              <tbody>
+                {#each rep.printers as p (p.id)}
+                  <tr>
+                    <td><span class="label-chip">{p.label}</span> {p.name || p.model}</td>
+                    <td class="num">{p.prints}</td>
+                    <td class="dim">{outcome(p)}</td>
+                    <td class="num">{hours(p.hours)}</td>
+                    <td>
+                      <div class="util" title={`${p.utilization.toFixed(2)}% of ${Math.round(rep.hours)} h`}>
+                        <div class="track"><div class="fill" style:width={`${Math.min(100, p.utilization)}%`}></div></div>
+                        <span class="num">{p.utilization.toFixed(1)}%</span>
+                      </div>
+                    </td>
+                    <td class="num">{kg(p.filament_g)}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+            <p class="dim note">
+              Utilization: hours printed of all hours of the month so far (1 hour a day = 4.2%). Prints count in the month they
+              ended; hours count where they ran. Filament is what the slicer planned (a failed print: the part printed).
+            </p>
+          </section>
+        {:else if id === 'filament'}
+          <section class="panel">
+            <h3>Filament used</h3>
+            {#if rep.materials.length}
+              <table>
+                <tbody>
+                  {#each rep.materials as m (m.material + m.color)}
+                    <tr>
+                      <td><span class="swatch" style:background={m.color || 'transparent'} title={m.color}></span> {m.material}</td>
+                      <td class="dim mono">{m.color}</td>
+                      <td class="num">{kg(m.grams)}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            {:else}
+              <p class="dim">No filament used this month.</p>
+            {/if}
+          </section>
+        {:else if id === 'months'}
+          <section class="panel months">
+            <h3>Last 12 months</h3>
+            <table>
+              <thead>
+                <tr><th>Month</th><th class="num">Tasks</th><th class="num">Prints</th><th>Outcome</th><th class="num">Hours</th><th class="num">Utilization</th><th class="num">Filament</th><th class="num">Bought</th></tr>
+              </thead>
+              <tbody>
+                {#each rep.months as m (m.month)}
+                  <tr class:current={m.month === rep.month}>
+                    <td>
+                      <button
+                        class="link"
+                        onclick={() => {
+                          month = m.month;
+                          void load();
+                        }}>{monthName(m.month)}</button
+                      >
+                    </td>
+                    <td class="num">{m.tasks_done || ''}</td>
+                    <td class="num">{m.work.prints || ''}</td>
+                    <td class="dim">{m.work.prints ? outcome(m.work) : ''}</td>
+                    <td class="num">{m.work.hours ? hours(m.work.hours) : ''}</td>
+                    <td class="num">{m.work.hours ? `${m.work.utilization.toFixed(1)}%` : ''}</td>
+                    <td class="num">{m.work.filament_g ? kg(m.work.filament_g) : ''}</td>
+                    <td class="num">{m.spend.length ? money(m.spend) : ''}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </section>
+        {/if}
+      {/snippet}
+    </Blocks>
 
-    <section class="panel">
-      <h3>Filament used</h3>
-      {#if report.materials.length}
-        <table>
-          <tbody>
-            {#each report.materials as m (m.material + m.color)}
-              <tr>
-                <td><span class="swatch" style:background={m.color || 'transparent'} title={m.color}></span> {m.material}</td>
-                <td class="dim mono">{m.color}</td>
-                <td class="num">{kg(m.grams)}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      {:else}
-        <p class="dim">No filament used this month.</p>
-      {/if}
-    </section>
-  </div>
-
-  <section class="panel months">
-    <h3>Last 12 months</h3>
-    <table>
-      <thead>
-        <tr><th>Month</th><th class="num">Tasks</th><th class="num">Prints</th><th>Outcome</th><th class="num">Hours</th><th class="num">Utilization</th><th class="num">Filament</th><th class="num">Bought</th></tr>
-      </thead>
-      <tbody>
-        {#each report.months as m (m.month)}
-          <tr class:current={m.month === report.month}>
-            <td>
-              <button
-                class="link"
-                onclick={() => {
-                  month = m.month;
-                  void load();
-                }}>{monthName(m.month)}</button
-              >
-            </td>
-            <td class="num">{m.tasks_done || ''}</td>
-            <td class="num">{m.work.prints || ''}</td>
-            <td class="dim">{m.work.prints ? outcome(m.work) : ''}</td>
-            <td class="num">{m.work.hours ? hours(m.work.hours) : ''}</td>
-            <td class="num">{m.work.hours ? `${m.work.utilization.toFixed(1)}%` : ''}</td>
-            <td class="num">{m.work.filament_g ? kg(m.work.filament_g) : ''}</td>
-            <td class="num">{m.spend.length ? money(m.spend) : ''}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </section>
 {/if}
 
 <style>
+  section {
+    overflow-x: auto;
+  }
   .bar {
     display: flex;
     align-items: center;
@@ -242,17 +259,6 @@
   .tile .s {
     font-size: 12px;
     margin-top: 2px;
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: var(--gap);
-    margin-bottom: var(--gap);
-  }
-  @media (max-width: 900px) {
-    .grid {
-      grid-template-columns: 1fr;
-    }
   }
   table {
     width: 100%;

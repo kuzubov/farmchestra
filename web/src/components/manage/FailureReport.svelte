@@ -6,6 +6,7 @@
   import type { FailSum, FailureReport } from '../../lib/api';
   import { periods, periodRange, savedPeriod } from '../../lib/period';
   import type { Period } from '../../lib/period';
+  import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
 
   const key = 'reports.failures.period';
@@ -55,7 +56,7 @@
   const projects = $derived(report ? (allProjects ? report.projects : report.projects.slice(0, 10)) : []);
 </script>
 
-{#snippet groupTable(title: string, list: FailSum[], label: string)}
+{#snippet groupTable(title: string, list: FailSum[], label: string, more = 0)}
   <section class="panel">
     <h3>{title}</h3>
     {#if !list.length}
@@ -92,6 +93,11 @@
         </tbody>
       </table>
     {/if}
+    {#if more > 10}
+      <button class="small no-print more" onclick={() => (allProjects = !allProjects)}
+        >{allProjects ? 'Show the first 10' : `Show all ${more}`}</button
+      >
+    {/if}
   </section>
 {/snippet}
 
@@ -114,6 +120,7 @@
 </div>
 
 {#if report}
+  {@const rep = report}
   {@const t = report.total}
   <div class="tiles">
     <div class="tile">
@@ -138,77 +145,86 @@
     </div>
   </div>
 
-  <section class="panel">
-    <h3>Reasons</h3>
-    {#if !report.reasons.length}
-      <p class="dim">No bad prints in this period.</p>
-    {:else}
-      {@const max = Math.max(1, ...report.reasons.map((r) => r.bad))}
-      <div class="reasons" role="list">
-        {#each report.reasons as r (r.name)}
-          <div class="rrow" role="listitem" title={`${kg(r.waste_g)}, ${hours(r.waste_h)} lost`}>
-            <div class="rname" class:dim={r.name === 'no reason given'}>{r.name}</div>
-            <div class="track">
-              <div class="fill bad" style:width={`${(r.bad / max) * 100}%`}></div>
-              <span class="tval">{r.bad}</span>
+  <Blocks
+    page="report-failures"
+    blocks={[
+      { id: 'reasons', title: 'Reasons', width: 3 },
+      { id: 'printers', title: 'By printer', width: 2 },
+      { id: 'materials', title: 'By material', width: 1 },
+      { id: 'products', title: 'By product', width: 3 },
+      { id: 'bad', title: 'Bad prints', width: 3, show: report.list.length > 0 },
+    ]}
+  >
+    {#snippet children(id)}
+      {#if id === 'reasons'}
+        <section class="panel">
+          <h3>Reasons</h3>
+          {#if !rep.reasons.length}
+            <p class="dim">No bad prints in this period.</p>
+          {:else}
+            {@const max = Math.max(1, ...rep.reasons.map((r) => r.bad))}
+            <div class="reasons" role="list">
+              {#each rep.reasons as r (r.name)}
+                <div class="rrow" role="listitem" title={`${kg(r.waste_g)}, ${hours(r.waste_h)} lost`}>
+                  <div class="rname" class:dim={r.name === 'no reason given'}>{r.name}</div>
+                  <div class="track">
+                    <div class="fill bad" style:width={`${(r.bad / max) * 100}%`}></div>
+                    <span class="tval">{r.bad}</span>
+                  </div>
+                  <div class="dim small num">{kg(r.waste_g)} &middot; {hours(r.waste_h)}</div>
+                </div>
+              {/each}
             </div>
-            <div class="dim small num">{kg(r.waste_g)} &middot; {hours(r.waste_h)}</div>
-          </div>
-        {/each}
-      </div>
-    {/if}
-  </section>
+          {/if}
+        </section>
+      {:else if id === 'printers'}
+        {@render groupTable('By printer', rep.printers, 'Printer')}
+      {:else if id === 'materials'}
+        {@render groupTable('By material', rep.materials, 'Material')}
+      {:else if id === 'products'}
+        {@render groupTable('By product', projects, 'Product', rep.projects.length)}
+      {:else if id === 'bad'}
+        <section class="panel">
+          <h3>Bad prints <span class="dim count">newest first</span></h3>
+          <table>
+            <thead>
+              <tr>
+                <th></th>
+                <th>Ended</th>
+                <th>Printer</th>
+                <th>Print</th>
+                <th>What</th>
+                <th>Reason</th>
+                <th class="num">Lost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each rep.list as f (f.job_id)}
+                <tr>
+                  <td class="ph">
+                    {#if f.photo_id}
+                      <a href={photo(f.photo_id)} target="_blank" rel="noopener"><img src={photo(f.photo_id)} alt="" loading="lazy" /></a>
+                    {/if}
+                  </td>
+                  <td class="dim nowrap">{when(f.end)}</td>
+                  <td><b>{f.label}</b></td>
+                  <td>
+                    {f.project === 'Not sent by the farm' ? f.name : f.project}{#if f.plate}{' '}<span class="dim small">{f.plate}</span>{/if}
+                  </td>
+                  <td class="nowrap">
+                    {kindText[f.kind] ?? f.kind}{#if f.kind !== 'rejected' && f.progress >= 0}{' '}<span class="dim small">at {f.progress}%</span>{/if}
+                  </td>
+                  <td class:dim={f.reason === 'no reason given'}>{f.reason}</td>
+                  <td class="num">{kg(f.grams)}, {hours(f.hours)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {/if}
+    {/snippet}
+  </Blocks>
 
-  <div class="two">
-    {@render groupTable('By printer', report.printers, 'Printer')}
-    {@render groupTable('By material', report.materials, 'Material')}
-  </div>
-  {@render groupTable('By product', projects, 'Product')}
-  {#if report.projects.length > 10}
-    <button class="small no-print more" onclick={() => (allProjects = !allProjects)}
-      >{allProjects ? 'Show the first 10' : `Show all ${report.projects.length}`}</button
-    >
-  {/if}
-
-  {#if report.list.length}
-    <section class="panel">
-      <h3>Bad prints <span class="dim count">newest first</span></h3>
-      <table>
-        <thead>
-          <tr>
-            <th></th>
-            <th>Ended</th>
-            <th>Printer</th>
-            <th>Print</th>
-            <th>What</th>
-            <th>Reason</th>
-            <th class="num">Lost</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each report.list as f (f.job_id)}
-            <tr>
-              <td class="ph">
-                {#if f.photo_id}
-                  <a href={photo(f.photo_id)} target="_blank" rel="noopener"><img src={photo(f.photo_id)} alt="" loading="lazy" /></a>
-                {/if}
-              </td>
-              <td class="dim nowrap">{when(f.end)}</td>
-              <td><b>{f.label}</b></td>
-              <td>
-                {f.project === 'Not sent by the farm' ? f.name : f.project}{#if f.plate}{' '}<span class="dim small">{f.plate}</span>{/if}
-              </td>
-              <td class="nowrap">
-                {kindText[f.kind] ?? f.kind}{#if f.kind !== 'rejected' && f.progress >= 0}{' '}<span class="dim small">at {f.progress}%</span>{/if}
-              </td>
-              <td class:dim={f.reason === 'no reason given'}>{f.reason}</td>
-              <td class="num">{kg(f.grams)}, {hours(f.hours)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </section>
-  {/if}
   <p class="note dim no-print">
     Bad = failed, stopped (canceled) after printing started, or finished and marked "came out bad". Filament lost is
     what the printer measured, else the slicer's figure (part of it for a print stopped midway); time lost is start to
@@ -272,6 +288,7 @@
   }
   section {
     margin-bottom: var(--gap);
+    overflow-x: auto;
   }
   h3 .count {
     font-weight: 400;
@@ -335,16 +352,6 @@
     grid-template-columns: minmax(180px, 2fr) 3fr minmax(110px, auto);
     gap: 10px;
     align-items: center;
-  }
-  .two {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--gap);
-  }
-  @media (max-width: 900px) {
-    .two {
-      grid-template-columns: 1fr;
-    }
   }
   .ph img {
     width: 48px;

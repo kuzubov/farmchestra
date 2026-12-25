@@ -86,6 +86,9 @@ func TestQualityReports(t *testing.T) {
 	if d.ByHour[10] != 0.5 || d.Longest[0].JobID == 0 {
 		t.Fatalf("by hour %v, longest %+v", d.ByHour, d.Longest)
 	}
+	if none, err := m.Downtime(ctx, from.AddDate(-1, 0, 0), to.AddDate(-1, 0, 0)); err != nil || none.Longest == nil {
+		t.Fatalf("no waits: longest %v, %v: the page needs a list", none, err)
+	}
 
 	f, err := m.Failures(ctx, from, to)
 	if err != nil {

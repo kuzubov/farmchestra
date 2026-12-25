@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { filamentReport } from '../../lib/api';
   import type { FilamentLine, FilamentReport } from '../../lib/api';
+  import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
 
   const choices = [8, 12, 26, 52];
@@ -95,6 +96,7 @@
 </div>
 
 {#if report}
+  {@const rep = report}
   {@const t = report.total}
   {@const low = report.lines.filter((l) => l.low)}
   <div class="tiles">
@@ -119,101 +121,117 @@
     </div>
   </div>
 
-  <section class="panel">
-    <h3>Grams per week, all filament</h3>
-    <svg viewBox={`0 0 ${W} ${H}`} class="chart" role="img" aria-label="Filament used per week">
-      {#each ticks as v (v)}
-        <line x1={padL} x2={W} y1={y(v)} y2={y(v)} class="grid" />
-        <text x={padL - 6} y={y(v) + 4} class="axis" text-anchor="end">{v >= 1000 ? `${v / 1000} kg` : `${v} g`}</text>
-      {/each}
-      {#each report.weeks as w, i (w)}
-        {@const g = t.weekly[i]}
-        {@const x = padL + i * slot}
-        <!-- hit target: the whole week column -->
-        <rect
-          x={x}
-          y={padT}
-          width={slot}
-          height={H - padT - padB}
-          class="hit"
-          role="presentation"
-          onmouseenter={() => (hover = i)}
-          onmouseleave={() => (hover = null)}
-        />
-        {#if g > 0}
-          <path d={bar(x + slot * 0.18, slot * 0.64, y(g), y(0))} class="mark" class:dim-mark={hover !== null && hover !== i} />
-        {/if}
-        {#if report.weeks.length <= 13 || i % Math.ceil(report.weeks.length / 12) === 0}
-          <text x={x + slot / 2} y={H - 6} class="axis" text-anchor="middle">{weekLabel(w)}</text>
-        {/if}
-      {/each}
-      <line x1={padL} x2={W} y1={y(0)} y2={y(0)} class="base" />
-      {#if hover !== null}
-        {@const hx = padL + hover * slot + slot / 2}
-        {@const tx = Math.min(Math.max(hx, padL + 70), W - 70)}
-        <g class="tip" transform={`translate(${tx},${padT + 4})`}>
-          <rect x="-68" y="0" width="136" height="36" rx="5" />
-          <text x="0" y="15" text-anchor="middle" class="tip-k">week of {weekLabel(report.weeks[hover])}</text>
-          <text x="0" y="30" text-anchor="middle" class="tip-v">{kg(t.weekly[hover])}</text>
-        </g>
+  <Blocks
+    page="report-filament"
+    blocks={[
+      { id: 'weeks', title: 'Grams per week', width: 3 },
+      { id: 'lines', title: 'By material and colour', width: 3 },
+    ]}
+  >
+    {#snippet children(id)}
+      {#if id === 'weeks'}
+        <section class="panel">
+          <h3>Grams per week, all filament</h3>
+          <svg viewBox={`0 0 ${W} ${H}`} class="chart" role="img" aria-label="Filament used per week">
+            {#each ticks as v (v)}
+              <line x1={padL} x2={W} y1={y(v)} y2={y(v)} class="grid" />
+              <text x={padL - 6} y={y(v) + 4} class="axis" text-anchor="end">{v >= 1000 ? `${v / 1000} kg` : `${v} g`}</text>
+            {/each}
+            {#each rep.weeks as w, i (w)}
+              {@const g = t.weekly[i]}
+              {@const x = padL + i * slot}
+              <!-- hit target: the whole week column -->
+              <rect
+                x={x}
+                y={padT}
+                width={slot}
+                height={H - padT - padB}
+                class="hit"
+                role="presentation"
+                onmouseenter={() => (hover = i)}
+                onmouseleave={() => (hover = null)}
+              />
+              {#if g > 0}
+                <path d={bar(x + slot * 0.18, slot * 0.64, y(g), y(0))} class="mark" class:dim-mark={hover !== null && hover !== i} />
+              {/if}
+              {#if rep.weeks.length <= 13 || i % Math.ceil(rep.weeks.length / 12) === 0}
+                <text x={x + slot / 2} y={H - 6} class="axis" text-anchor="middle">{weekLabel(w)}</text>
+              {/if}
+            {/each}
+            <line x1={padL} x2={W} y1={y(0)} y2={y(0)} class="base" />
+            {#if hover !== null}
+              {@const hx = padL + hover * slot + slot / 2}
+              {@const tx = Math.min(Math.max(hx, padL + 70), W - 70)}
+              <g class="tip" transform={`translate(${tx},${padT + 4})`}>
+                <rect x="-68" y="0" width="136" height="36" rx="5" />
+                <text x="0" y="15" text-anchor="middle" class="tip-k">week of {weekLabel(rep.weeks[hover])}</text>
+                <text x="0" y="30" text-anchor="middle" class="tip-v">{kg(t.weekly[hover])}</text>
+              </g>
+            {/if}
+          </svg>
+        </section>
+      {:else if id === 'lines'}
+        <section class="panel lines">
+          <h3>By material and colour</h3>
+          {#if !rep.lines.length}
+            <p class="dim">No filament bought, counted or used yet.</p>
+          {:else}
+            <table>
+              <thead>
+                <tr>
+                  <th>Filament</th>
+                  <th>Last {rep.weeks.length} weeks</th>
+                  <th class="num">7 days</th>
+                  <th class="num">{rep.pace_days} days</th>
+                  <th class="num">A day</th>
+                  <th class="num">Left</th>
+                  <th>Lasts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each rep.lines as l (l.material + l.color)}
+                  {@const lm = lineMax(l)}
+                  <tr class:low={l.low}>
+                    <td class="nowrap"><span class="swatch" style:background={l.color}></span> {name(l)}</td>
+                    <td>
+                      <div class="spark" title={l.weekly.map((g, i) => `${weekLabel(report!.weeks[i])}: ${kg(g)}`).join('\n')}>
+                        {#each l.weekly as g, i (i)}
+                          <span class="sb" style:height={`${g > 0 ? Math.max(2, (g / lm) * 22) : 0}px`}></span>
+                        {/each}
+                      </div>
+                    </td>
+                    <td class="num">{kg(l.last7)}</td>
+                    <td class="num">{kg(l.last30)}</td>
+                    <td class="num">{l.per_day ? `${Math.round(l.per_day)} g` : '-'}</td>
+                    <td class="num">{l.in_stock ? kg(l.left_g) : '-'}</td>
+                    <td class="nowrap">
+                      {#if l.low}<span class="flag" aria-hidden="true">!</span>{/if}
+                      <span class:warn={l.low} class:dim={!l.in_stock}>{days(l)}</span>
+                      {#if l.run_out}<span class="dim small"> (until {runOut(l)})</span>{/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+            <p class="note dim">
+              Use is what the slicer planned for each print (a failed print counts the part printed), not weighed. "Lasts" is
+              what is left divided by the use of the last {rep.pace_days} days. Stock comes from Purchases and shelf
+              counts (Manager > Filament stock); colours never bought show as "not in stock".
+            </p>
+          {/if}
+        </section>
       {/if}
-    </svg>
-  </section>
+    {/snippet}
+  </Blocks>
 
-  <section class="panel">
-    <h3>By material and colour</h3>
-    {#if !report.lines.length}
-      <p class="dim">No filament bought, counted or used yet.</p>
-    {:else}
-      <table>
-        <thead>
-          <tr>
-            <th>Filament</th>
-            <th>Last {report.weeks.length} weeks</th>
-            <th class="num">7 days</th>
-            <th class="num">{report.pace_days} days</th>
-            <th class="num">A day</th>
-            <th class="num">Left</th>
-            <th>Lasts</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each report.lines as l (l.material + l.color)}
-            {@const lm = lineMax(l)}
-            <tr class:low={l.low}>
-              <td class="nowrap"><span class="swatch" style:background={l.color}></span> {name(l)}</td>
-              <td>
-                <div class="spark" title={l.weekly.map((g, i) => `${weekLabel(report!.weeks[i])}: ${kg(g)}`).join('\n')}>
-                  {#each l.weekly as g, i (i)}
-                    <span class="sb" style:height={`${g > 0 ? Math.max(2, (g / lm) * 22) : 0}px`}></span>
-                  {/each}
-                </div>
-              </td>
-              <td class="num">{kg(l.last7)}</td>
-              <td class="num">{kg(l.last30)}</td>
-              <td class="num">{l.per_day ? `${Math.round(l.per_day)} g` : '-'}</td>
-              <td class="num">{l.in_stock ? kg(l.left_g) : '-'}</td>
-              <td class="nowrap">
-                {#if l.low}<span class="flag" aria-hidden="true">!</span>{/if}
-                <span class:warn={l.low} class:dim={!l.in_stock}>{days(l)}</span>
-                {#if l.run_out}<span class="dim small"> (until {runOut(l)})</span>{/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-      <p class="note dim">
-        Use is what the slicer planned for each print (a failed print counts the part printed), not weighed. "Lasts" is
-        what is left divided by the use of the last {report.pace_days} days. Stock comes from Purchases and shelf
-        counts (Manager > Filament stock); colours never bought show as "not in stock".
-      </p>
-    {/if}
-  </section>
 {:else}
   <p class="dim">Loading...</p>
 {/if}
 
 <style>
+  .lines {
+    overflow-x: auto;
+  }
   .bar {
     display: flex;
     flex-wrap: wrap;

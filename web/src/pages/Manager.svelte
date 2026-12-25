@@ -3,6 +3,7 @@
   // the filament left on the shelf, the spools with a chip, the build plates one by one, the nozzles, the other parts that wear,
   // the service of the printers.
   import type { ManagerTab } from '../lib/router.svelte';
+  import ArrangeButton from '../components/ArrangeButton.svelte';
   import Reports from '../components/manage/ReportsPage.svelte';
   import Purchases from '../components/manage/Purchases.svelte';
   import FilamentStock from '../components/manage/FilamentStock.svelte';
@@ -30,6 +31,7 @@
   {#each tabs as t (t.id)}
     <a href={`#/manager/${t.id}`} class:active={tab === t.id}>{t.label}</a>
   {/each}
+  <span class="arrange"><ArrangeButton /></span>
 </nav>
 
 {#if tab === 'purchases'}
@@ -52,10 +54,15 @@
 
 <style>
   .tabs {
+    flex-wrap: wrap;
     display: flex;
     gap: 4px;
     margin-bottom: 14px;
     border-bottom: 1px solid var(--border);
+  }
+  .arrange {
+    margin-left: auto;
+    padding-bottom: 4px;
   }
   .tabs a {
     padding: 6px 14px;

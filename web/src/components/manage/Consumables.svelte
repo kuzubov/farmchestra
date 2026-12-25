@@ -7,6 +7,7 @@
   import { slotName } from '../../lib/format';
   import { live } from '../../lib/live.svelte';
   import { printerHref } from '../../lib/router.svelte';
+  import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
 
   let list = $state<Consumable[]>([]);
@@ -58,65 +59,75 @@
   in "Slots and PTFE tubes", other parts in "Consumables".
 </p>
 
-<section class="panel">
-  <h3>On the printers ({on.length})</h3>
-  {#if !loaded}
-    <p class="dim">Loading...</p>
-  {:else if !on.length}
-    <p class="dim">No parts recorded yet.</p>
-  {:else}
-    <table>
-      <thead>
-        <tr>
-          <th>Printer</th>
-          <th>Part</th>
-          <th class="num">Prints</th>
-          <th class="num">Hours</th>
-          <th class="num">Filament, kg</th>
-          <th>Left to the limit</th>
-          <th>Since</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each on as c (c.id)}
-          {@const w = consumableWear(c)}
-          <tr>
-            <td><a href={printerHref(c.printer_id)}>{printer(c.printer_id)}</a></td>
-            <td>{part(c)}{#if c.note}<div class="dim small">{c.note}</div>{/if}</td>
-            <td class="num">{c.prints}</td>
-            <td class="num">{hours(c.print_s)}</td>
-            <td class="num">{kg(c.used_g)}</td>
-            <td class:warn={w >= 0.8 && w < 1} class:bad={w >= 1}>{w >= 1 ? 'time to change' : consumableLeft(c) || '-'}</td>
-            <td class="small">{day(c.installed_at)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  {/if}
-</section>
-
-{#if life.length}
-  <section class="panel">
-    <h3>How long parts last</h3>
-    <table>
-      <thead>
-        <tr><th>Part</th><th class="num">Replaced</th><th class="num">Hours</th><th class="num">Filament, kg</th><th class="num">Days</th></tr>
-      </thead>
-      <tbody>
-        {#each life as l (l.name)}
-          <tr>
-            <td>{l.name}</td>
-            <td class="num">{l.n}</td>
-            <td class="num">{(l.h / l.n).toFixed(0)}</td>
-            <td class="num">{(l.kg / l.n).toFixed(2)}</td>
-            <td class="num">{(l.d / l.n).toFixed(0)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-    <p class="dim small">Averages per part taken off.</p>
-  </section>
-{/if}
+<Blocks
+  page="consumables"
+  blocks={[
+    { id: 'on', title: 'On the printers', width: 3 },
+    { id: 'life', title: 'How long parts last', width: 3, show: life.length > 0 },
+  ]}
+>
+  {#snippet children(id)}
+    {#if id === 'on'}
+      <section class="panel">
+        <h3>On the printers ({on.length})</h3>
+        {#if !loaded}
+          <p class="dim">Loading...</p>
+        {:else if !on.length}
+          <p class="dim">No parts recorded yet.</p>
+        {:else}
+          <table>
+            <thead>
+              <tr>
+                <th>Printer</th>
+                <th>Part</th>
+                <th class="num">Prints</th>
+                <th class="num">Hours</th>
+                <th class="num">Filament, kg</th>
+                <th>Left to the limit</th>
+                <th>Since</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each on as c (c.id)}
+                {@const w = consumableWear(c)}
+                <tr>
+                  <td><a href={printerHref(c.printer_id)}>{printer(c.printer_id)}</a></td>
+                  <td>{part(c)}{#if c.note}<div class="dim small">{c.note}</div>{/if}</td>
+                  <td class="num">{c.prints}</td>
+                  <td class="num">{hours(c.print_s)}</td>
+                  <td class="num">{kg(c.used_g)}</td>
+                  <td class:warn={w >= 0.8 && w < 1} class:bad={w >= 1}>{w >= 1 ? 'time to change' : consumableLeft(c) || '-'}</td>
+                  <td class="small">{day(c.installed_at)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      </section>
+    {:else if id === 'life'}
+      <section class="panel">
+        <h3>How long parts last</h3>
+        <table>
+          <thead>
+            <tr><th>Part</th><th class="num">Replaced</th><th class="num">Hours</th><th class="num">Filament, kg</th><th class="num">Days</th></tr>
+          </thead>
+          <tbody>
+            {#each life as l (l.name)}
+              <tr>
+                <td>{l.name}</td>
+                <td class="num">{l.n}</td>
+                <td class="num">{(l.h / l.n).toFixed(0)}</td>
+                <td class="num">{(l.kg / l.n).toFixed(2)}</td>
+                <td class="num">{(l.d / l.n).toFixed(0)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <p class="dim small">Averages per part taken off.</p>
+      </section>
+    {/if}
+  {/snippet}
+</Blocks>
 
 <style>
   .intro {

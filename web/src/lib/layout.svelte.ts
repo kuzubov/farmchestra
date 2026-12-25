@@ -93,9 +93,10 @@ export class PageLayout {
     this.#save(rest);
   }
 
-  step(id: string, by: -1 | 1) {
-    const other = this.blocks[this.blocks.findIndex((x) => x.id === id) + by];
-    if (other) this.place(id, other.id, by > 0);
+  /** Past the next block of those shown now. */
+  step(id: string, by: -1 | 1, shown: string[]) {
+    const other = shown[shown.indexOf(id) + by];
+    if (other) this.place(id, other, by > 0);
   }
 
   reset() {
@@ -104,18 +105,13 @@ export class PageLayout {
   }
 }
 
-/** The page of one printer: rows of three columns. */
-export const printerLayout = new PageLayout('printer', [
-  { id: 'job', width: 2 },
-  { id: 'temperatures', width: 1 },
-  { id: 'filament', width: 1 },
-  { id: 'plate', width: 1 },
-  { id: 'nozzles', width: 1 },
-  { id: 'jobs', width: 2 },
-  { id: 'events', width: 1 },
-  { id: 'slots', width: 1 },
-  { id: 'consumables', width: 1 },
-  { id: 'service', width: 1 },
-  { id: 'storage', width: 2 },
-  { id: 'device', width: 1 },
-]);
+const layouts = new Map<string, PageLayout>();
+
+export function pageLayout(page: string, own: LayoutBlock[]): PageLayout {
+  let l = layouts.get(page);
+  if (!l) layouts.set(page, (l = new PageLayout(page, own)));
+  return l;
+}
+
+/** The layout of the page on the screen, for the Arrange button. */
+export const onScreen = $state<{ layout: PageLayout | null }>({ layout: null });

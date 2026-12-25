@@ -7,6 +7,7 @@
   import type { DowntimeReport, PrinterDowntime } from '../../lib/api';
   import { periods, periodRange, savedPeriod } from '../../lib/period';
   import type { Period } from '../../lib/period';
+  import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
 
   const key = 'reports.downtime.period';
@@ -80,6 +81,7 @@
 </div>
 
 {#if report}
+  {@const rep = report}
   {@const t = report.total}
   <div class="tiles">
     <div class="tile">
@@ -103,95 +105,107 @@
     </div>
   </div>
 
-  <section class="panel">
-    <h3>By printer</h3>
-    <table>
-      <thead>
-        <tr>
-          <th>Printer</th>
-          <th class="num">Waits</th>
-          <th class="num">Waited</th>
-          <th class="num">Usual</th>
-          <th class="num">Longest</th>
-          <th class="num">Printed</th>
-          <th>Share of working time</th>
-          <th>How the waits ended</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each report.printers as p (p.id)}
-          <tr>
-            <td><b>{p.label}</b>{' '}<span class="dim small">{p.name}</span></td>
-            <td class="num">{p.waits}</td>
-            <td class="num">{hours(p.wait_h)}</td>
-            <td class="num">{p.waits ? dur(p.median_min) : '-'}</td>
-            <td class="num">{p.waits ? dur(p.max_min) : '-'}</td>
-            <td class="num dim">{hours(p.print_h)}</td>
-            <td>
-              <div class="track" title={`${pct(p.share)} of printing + waiting`}>
-                <div class="fill wait" style:width={`${(p.share / shareMax) * 100}%`}></div>
-                <span class="tval">{pct(p.share)}</span>
+  <Blocks
+    page="report-downtime"
+    blocks={[
+      { id: 'printers', title: 'By printer', width: 3 },
+      { id: 'hours', title: 'When the waits happen', width: 2 },
+      { id: 'days', title: 'By day of the week', width: 1 },
+      { id: 'longest', title: 'Longest waits', width: 3, show: report.longest.length > 0 },
+    ]}
+  >
+    {#snippet children(id)}
+      {#if id === 'printers'}
+        <section class="panel">
+          <h3>By printer</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Printer</th>
+                <th class="num">Waits</th>
+                <th class="num">Waited</th>
+                <th class="num">Usual</th>
+                <th class="num">Longest</th>
+                <th class="num">Printed</th>
+                <th>Share of working time</th>
+                <th>How the waits ended</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each rep.printers as p (p.id)}
+                <tr>
+                  <td><b>{p.label}</b>{' '}<span class="dim small">{p.name}</span></td>
+                  <td class="num">{p.waits}</td>
+                  <td class="num">{hours(p.wait_h)}</td>
+                  <td class="num">{p.waits ? dur(p.median_min) : '-'}</td>
+                  <td class="num">{p.waits ? dur(p.max_min) : '-'}</td>
+                  <td class="num dim">{hours(p.print_h)}</td>
+                  <td>
+                    <div class="track" title={`${pct(p.share)} of printing + waiting`}>
+                      <div class="fill wait" style:width={`${(p.share / shareMax) * 100}%`}></div>
+                      <span class="tval">{pct(p.share)}</span>
+                    </div>
+                  </td>
+                  <td class="dim small">{hows(p)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {:else if id === 'hours'}
+        <section class="panel">
+          <h3>When the waits happen <span class="dim count">hours of waiting by hour of the day</span></h3>
+          <div class="cols" role="list">
+            {#each rep.by_hour as v, h (h)}
+              <div class="col" role="listitem" title={`${String(h).padStart(2, '0')}:00 - ${hours(v)} waited`}>
+                <div class="colbar"><div class="colfill wait" style:height={`${(v / hourMax) * 100}%`}></div></div>
+                <div class="collabel dim">{h % 3 === 0 ? h : ''}</div>
               </div>
-            </td>
-            <td class="dim small">{hows(p)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </section>
-
-  <div class="two">
-    <section class="panel">
-      <h3>When the waits happen <span class="dim count">hours of waiting by hour of the day</span></h3>
-      <div class="cols" role="list">
-        {#each report.by_hour as v, h (h)}
-          <div class="col" role="listitem" title={`${String(h).padStart(2, '0')}:00 - ${hours(v)} waited`}>
-            <div class="colbar"><div class="colfill wait" style:height={`${(v / hourMax) * 100}%`}></div></div>
-            <div class="collabel dim">{h % 3 === 0 ? h : ''}</div>
+            {/each}
           </div>
-        {/each}
-      </div>
-    </section>
-    <section class="panel">
-      <h3>By day of the week</h3>
-      <div class="cols days" role="list">
-        {#each report.by_weekday as v, d (d)}
-          <div class="col" role="listitem" title={`${weekdays[d]} - ${hours(v)} waited`}>
-            <div class="colbar"><div class="colfill wait" style:height={`${(v / dayMax) * 100}%`}></div></div>
-            <div class="collabel dim">{weekdays[d]}</div>
+        </section>
+      {:else if id === 'days'}
+        <section class="panel">
+          <h3>By day of the week</h3>
+          <div class="cols days" role="list">
+            {#each rep.by_weekday as v, d (d)}
+              <div class="col" role="listitem" title={`${weekdays[d]} - ${hours(v)} waited`}>
+                <div class="colbar"><div class="colfill wait" style:height={`${(v / dayMax) * 100}%`}></div></div>
+                <div class="collabel dim">{weekdays[d]}</div>
+              </div>
+            {/each}
           </div>
-        {/each}
-      </div>
-    </section>
-  </div>
+        </section>
+      {:else if id === 'longest'}
+        <section class="panel">
+          <h3>Longest waits</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Printer</th>
+                <th>Print</th>
+                <th>Print ended</th>
+                <th class="num">Waited</th>
+                <th>Until</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each rep.longest as w (w.job_id)}
+                <tr>
+                  <td><b>{w.label}</b></td>
+                  <td>{w.job}{#if w.result !== 'finished'}<span class="dim small"> ({w.result})</span>{/if}</td>
+                  <td class="dim">{when(w.from)}</td>
+                  <td class="num">{dur(w.minutes)}</td>
+                  <td class="dim small">{howText[w.how] ?? w.how}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {/if}
+    {/snippet}
+  </Blocks>
 
-  {#if report.longest.length}
-    <section class="panel">
-      <h3>Longest waits</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>Printer</th>
-            <th>Print</th>
-            <th>Print ended</th>
-            <th class="num">Waited</th>
-            <th>Until</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each report.longest as w (w.job_id)}
-            <tr>
-              <td><b>{w.label}</b></td>
-              <td>{w.job}{#if w.result !== 'finished'}<span class="dim small"> ({w.result})</span>{/if}</td>
-              <td class="dim">{when(w.from)}</td>
-              <td class="num">{dur(w.minutes)}</td>
-              <td class="dim small">{howText[w.how] ?? w.how}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </section>
-  {/if}
   <p class="note dim no-print">
     A wait starts when a print ends (also a failed one) and ends when "Bed is clear" is pressed, the next print starts,
     the printer is switched off or the farm server stops (the farm then cannot tell). Only time inside the period counts.
@@ -250,6 +264,7 @@
   }
   section {
     margin-bottom: var(--gap);
+    overflow-x: auto;
   }
   h3 .count {
     font-weight: 400;
@@ -298,16 +313,6 @@
     line-height: 16px;
     color: var(--text);
     text-shadow: 0 0 3px var(--bg);
-  }
-  .two {
-    display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: var(--gap);
-  }
-  @media (max-width: 900px) {
-    .two {
-      grid-template-columns: 1fr;
-    }
   }
   .cols {
     display: grid;

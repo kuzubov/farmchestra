@@ -7,8 +7,14 @@ import (
 )
 
 // layoutPages are the pages whose blocks a person can arrange. The layout
-// belongs to the page, not to what it shows: one for all printers.
-var layoutPages = map[string]bool{"printer": true}
+// belongs to the page, not to what it shows: one for all printers,
+// one for all projects. The names are those the pages give to Blocks.svelte.
+var layoutPages = map[string]bool{
+	"printer": true, "project": true,
+	"stock": true, "spools": true, "plates": true, "nozzles": true, "consumables": true, "service": true,
+	"report-month": true, "report-filament": true, "report-calendar": true,
+	"report-downtime": true, "report-failures": true, "report-estimates": true,
+}
 
 const layoutKey = "layout." // + page
 

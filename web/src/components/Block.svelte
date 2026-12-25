@@ -10,12 +10,22 @@
   let {
     layout,
     block,
+    cols,
+    shown,
     title,
     note = '',
     children,
-  }: { layout: PageLayout; block: LayoutBlock; title: string; note?: string; children: Snippet } = $props();
+  }: {
+    layout: PageLayout;
+    block: LayoutBlock;
+    cols: number; // columns of the page now
+    shown: string[]; // the blocks on the page now, in their order
+    title: string;
+    note?: string;
+    children: Snippet;
+  } = $props();
 
-  const at = $derived(layout.blocks.findIndex((b) => b.id === block.id));
+  const at = $derived(shown.indexOf(block.id));
   const mark = $derived(layout.drop?.id === block.id ? (layout.drop.after ? 'after' : 'before') : '');
 
   let y = 0;
@@ -71,7 +81,8 @@
 </script>
 
 <div
-  class="block w{block.width} {mark}"
+  class="block {mark}"
+  style:grid-column="span {Math.min(block.width, cols)}"
   class:closed={block.closed}
   class:arranging={layout.arranging}
   class:dragged={layout.dragged === block.id}
@@ -82,21 +93,23 @@
     <div class="bar" onpointerdown={down} onpointermove={move} onpointerup={() => end(true)} onpointercancel={() => end(false)}>
       <Icon name="grip-vertical" />
       <span class="name">{title}</span>
-      <button title="Move back" aria-label="Move {title} back" disabled={at === 0} onclick={() => layout.step(block.id, -1)}>&lsaquo;</button>
-      <button title="Move on" aria-label="Move {title} on" disabled={at === layout.blocks.length - 1} onclick={() => layout.step(block.id, 1)}
+      <button title="Move back" aria-label="Move {title} back" disabled={at === 0} onclick={() => layout.step(block.id, -1, shown)}>&lsaquo;</button>
+      <button title="Move on" aria-label="Move {title} on" disabled={at === shown.length - 1} onclick={() => layout.step(block.id, 1, shown)}
         >&rsaquo;</button
       >
-      <span class="widths">
-        {#each [1, 2, 3] as n (n)}
-          <button class:on={block.width === n} aria-pressed={block.width === n} title="{n} of 3 columns" onclick={() => layout.width(block.id, n)}
-            >{n}x</button
-          >
-        {/each}
-      </span>
+      {#if cols > 1}
+        <span class="widths">
+          {#each [1, 2, 3] as n (n)}
+            <button class:on={block.width === n} aria-pressed={block.width === n} title="{n} of 3 columns" onclick={() => layout.width(block.id, n)}
+              >{n}x</button
+            >
+          {/each}
+        </span>
+      {/if}
     </div>
   {:else}
     <button
-      class="fold"
+      class="fold no-print"
       aria-expanded={!block.closed}
       aria-label="{block.closed ? 'Open' : 'Close'} {title}"
       title={block.closed ? 'Open' : 'Close'}
@@ -117,12 +130,6 @@
     flex-direction: column;
     min-width: 0;
   }
-  .w2 {
-    grid-column: span 2;
-  }
-  .w3 {
-    grid-column: 1 / -1;
-  }
   .body {
     flex: 1;
     display: flex;
@@ -133,8 +140,9 @@
     display: none;
   }
   .body > :global(.panel) {
-    flex: 1;
+    flex: 1 0 auto;
     min-width: 0;
+    margin: 0;
     overflow-wrap: break-word;
   }
   .closed {
@@ -242,15 +250,16 @@
   .after {
     box-shadow: 7px 0 0 -1px var(--accent);
   }
-  @media (max-width: 1100px) {
-    .w3,
-    .w2 {
-      grid-column: 1 / -1;
+  @media print {
+    .fold {
+      display: none;
     }
-  }
-  @media (max-width: 700px) {
-    .widths {
-      display: none; /* one column: widths are for wide screens */
+    .block {
+      margin-bottom: var(--gap);
+    }
+    .block :global(.panel > h3:first-child),
+    .block :global(.panel > :first-child > h3:first-child) {
+      padding-left: 0 !important;
     }
   }
 </style>

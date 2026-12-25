@@ -6,6 +6,7 @@
   import type { Accuracy, EstimateReport } from '../../lib/api';
   import { periods, periodRange, savedPeriod } from '../../lib/period';
   import type { Period } from '../../lib/period';
+  import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
 
   const key = 'reports.estimates.period';
@@ -112,6 +113,7 @@
 </div>
 
 {#if report}
+  {@const rep = report}
   {@const t = report.total}
   <div class="tiles">
     <div class="tile">
@@ -136,46 +138,57 @@
     </div>
   </div>
 
-  <section class="panel">
-    <h3>By printer</h3>
-    {#if report.printers.length}{@render accTable(report.printers, 'Printer', true)}{:else}<p class="dim">Nothing to compare yet.</p>{/if}
-  </section>
-  {#if report.models.length > 1}
-    <section class="panel">
-      <h3>By printer model</h3>
-      {@render accTable(report.models, 'Model', false)}
-    </section>
-  {/if}
+  <Blocks
+    page="report-estimates"
+    blocks={[
+      { id: 'printers', title: 'By printer', width: 3 },
+      { id: 'models', title: 'By printer model', width: 3, show: report.models.length > 1 },
+      { id: 'prints', title: 'Prints', width: 3, show: report.jobs.length > 0 },
+    ]}
+  >
+    {#snippet children(id)}
+      {#if id === 'printers'}
+        <section class="panel">
+          <h3>By printer</h3>
+          {#if rep.printers.length}{@render accTable(rep.printers, 'Printer', true)}{:else}<p class="dim">Nothing to compare yet.</p>{/if}
+        </section>
+      {:else if id === 'models'}
+        <section class="panel">
+          <h3>By printer model</h3>
+          {@render accTable(rep.models, 'Model', false)}
+        </section>
+      {:else if id === 'prints'}
+        <section class="panel">
+          <h3>Prints <span class="dim count">newest first</span></h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Ended</th>
+                <th>Printer</th>
+                <th>Print</th>
+                <th class="num">Slicer</th>
+                <th class="num">Real</th>
+                <th class="num">Difference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each rep.jobs as j (j.job_id)}
+                <tr>
+                  <td class="dim nowrap">{when(j.end)}</td>
+                  <td><b>{j.label}</b></td>
+                  <td>{j.name}{#if j.plate}{' '}<span class="dim small">{j.plate}</span>{/if}</td>
+                  <td class="num dim">{dur(j.est_min)}</td>
+                  <td class="num">{dur(j.real_min)}</td>
+                  <td class="num" class:long={j.ratio > 1.15}>{diff(j.ratio)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {/if}
+    {/snippet}
+  </Blocks>
 
-  {#if report.jobs.length}
-    <section class="panel">
-      <h3>Prints <span class="dim count">newest first</span></h3>
-      <table>
-        <thead>
-          <tr>
-            <th>Ended</th>
-            <th>Printer</th>
-            <th>Print</th>
-            <th class="num">Slicer</th>
-            <th class="num">Real</th>
-            <th class="num">Difference</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each report.jobs as j (j.job_id)}
-            <tr>
-              <td class="dim nowrap">{when(j.end)}</td>
-              <td><b>{j.label}</b></td>
-              <td>{j.name}{#if j.plate}{' '}<span class="dim small">{j.plate}</span>{/if}</td>
-              <td class="num dim">{dur(j.est_min)}</td>
-              <td class="num">{dur(j.real_min)}</td>
-              <td class="num" class:long={j.ratio > 1.15}>{diff(j.ratio)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </section>
-  {/if}
   <p class="note dim no-print">
     Real time is start to end as the farm saw it, so heating, bed levelling and other checks before printing are in it;
     the slicer's time is printing only. "Printer clock" is the printing time Klipper printers (K2) report themselves.
@@ -237,6 +250,7 @@
   }
   section {
     margin-bottom: var(--gap);
+    overflow-x: auto;
   }
   h3 .count {
     font-weight: 400;

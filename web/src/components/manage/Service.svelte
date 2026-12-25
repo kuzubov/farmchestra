@@ -27,6 +27,7 @@
   import { slotName } from '../../lib/format';
   import { live } from '../../lib/live.svelte';
   import { printerHref } from '../../lib/router.svelte';
+  import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
 
   let jobs = $state<ServiceJob[]>([]);
@@ -199,108 +200,119 @@
   each printer's page; parts with a limit come from "Consumables".
 </p>
 
-<section class="panel">
-  <div class="head">
-    <h3>What is due</h3>
-    <button class="small" onclick={pickDue} disabled={!rows.some((r) => r.due >= 0.8 && !r.order)}>Tick all due</button>
-  </div>
-  {#if !loaded}
-    <p class="dim">Loading...</p>
-  {:else if !rows.length}
-    <p class="dim">No service jobs yet. Add them on each printer's page (Service), e.g. "Oil the rails every 300 h".</p>
-  {:else}
-    <table>
-      <thead>
-        <tr><th></th><th>Printer</th><th>What</th><th>Interval</th><th>Since last</th><th>State</th></tr>
-      </thead>
-      <tbody>
-        {#each rows as r (r.key)}
-          <tr class:off={!!r.order}>
-            <td><input type="checkbox" bind:checked={picked[r.key]} disabled={!!r.order} /></td>
-            <td><a href={printerHref(r.printer)}>{printer(r.printer)}</a></td>
-            <td>{r.name}</td>
-            <td class="small">{r.every}</td>
-            <td class="small">{r.work}</td>
-            <td class:warn={r.due >= 0.8 && r.due < 1} class:bad={r.due >= 1}>
-              {#if r.order}<span class="dim">planned {r.order.day}</span>{:else}{r.left || '-'}{/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  {/if}
-  {#if printersWithout.length && loaded}
-    <p class="dim small">
-      No service jobs on: {#each printersWithout as p, i (p.id)}{i ? ', ' : ''}<a href={printerHref(p.id)}>#{p.label}</a>{/each}
-    </p>
-  {/if}
-
-  {#if chosen.length}
-    <div class="plan">
-      <b>{chosen.length} to do on {chosenPrinters.length} printer{chosenPrinters.length === 1 ? '' : 's'}</b>
-      <label>From <input type="date" bind:value={day} min={today} placeholder={today} /></label>
-      {#if chosenPrinters.length > 1}
-        <label class="radio"><input type="radio" bind:group={spread} value="same" /> all on that day</label>
-        <label class="radio"><input type="radio" bind:group={spread} value="one" /> one printer a day</label>
-      {/if}
-      <label class="grow">Note <input bind:value={note} maxlength="500" placeholder="optional, for the operator" /></label>
-      <button class="primary" disabled={busy} onclick={give}>Give to the operator</button>
-      <div class="days small dim">
-        {#each chosenPrinters as pid, i (pid)}<span>{printer(pid)}: {dayFor(i)}{dayFor(i) === today ? ' (today)' : ''}</span>{/each}
-      </div>
-    </div>
-  {/if}
-</section>
-
-<section class="panel">
-  <h3>Planned services ({open.length})</h3>
-  {#if !open.length}
-    <p class="dim">None planned.</p>
-  {:else}
-    {#each open as o (o.id)}
-      <div class="order">
-        <div class="row">
-          <a href={printerHref(o.printer_id)}><b>{printer(o.printer_id)}</b></a>
-          <input type="date" value={o.day} disabled={busy} onchange={(e) => move(o, e.currentTarget.value)} />
-          {#if o.day <= today}<span class="tag">on the operator page - takes no print</span>{:else}<span class="dim small">waits for its day</span>{/if}
-          <span class="spacer"></span>
-          <button class="small" disabled={busy} onclick={() => finish(o)}>Finish</button>
-          <button class="small" disabled={busy} onclick={() => cancel(o)}>Cancel</button>
+<Blocks
+  page="service"
+  blocks={[
+    { id: 'due', title: 'What is due', width: 3 },
+    { id: 'planned', title: 'Planned services', width: 3 },
+    { id: 'done', title: 'Done in the last 30 days', width: 3, show: done.length > 0 },
+  ]}
+>
+  {#snippet children(id)}
+    {#if id === 'due'}
+      <section class="panel">
+        <div class="head">
+          <h3>What is due</h3>
+          <button class="small" onclick={pickDue} disabled={!rows.some((r) => r.due >= 0.8 && !r.order)}>Tick all due</button>
         </div>
-        {#if o.note}<div class="dim small">{o.note}</div>{/if}
-        <ul>
-          {#each o.items as i (i.id)}
-            <li>
-              <label
-                ><input type="checkbox" checked={!!i.done_at} disabled={busy} onchange={(e) => act(() => tickServiceItem(i.id, e.currentTarget.checked), '')} />
-                {i.name}</label
-              >
-            </li>
-          {/each}
-        </ul>
-      </div>
-    {/each}
-  {/if}
-</section>
+        {#if !loaded}
+          <p class="dim">Loading...</p>
+        {:else if !rows.length}
+          <p class="dim">No service jobs yet. Add them on each printer's page (Service), e.g. "Oil the rails every 300 h".</p>
+        {:else}
+          <table>
+            <thead>
+              <tr><th></th><th>Printer</th><th>What</th><th>Interval</th><th>Since last</th><th>State</th></tr>
+            </thead>
+            <tbody>
+              {#each rows as r (r.key)}
+                <tr class:off={!!r.order}>
+                  <td><input type="checkbox" bind:checked={picked[r.key]} disabled={!!r.order} /></td>
+                  <td><a href={printerHref(r.printer)}>{printer(r.printer)}</a></td>
+                  <td>{r.name}</td>
+                  <td class="small">{r.every}</td>
+                  <td class="small">{r.work}</td>
+                  <td class:warn={r.due >= 0.8 && r.due < 1} class:bad={r.due >= 1}>
+                    {#if r.order}<span class="dim">planned {r.order.day}</span>{:else}{r.left || '-'}{/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+        {#if printersWithout.length && loaded}
+          <p class="dim small">
+            No service jobs on: {#each printersWithout as p, i (p.id)}{i ? ', ' : ''}<a href={printerHref(p.id)}>#{p.label}</a>{/each}
+          </p>
+        {/if}
 
-{#if done.length}
-  <section class="panel">
-    <h3>Done in the last 30 days</h3>
-    <table>
-      <thead><tr><th>Printer</th><th>Finished</th><th>Done</th><th>Not done</th></tr></thead>
-      <tbody>
-        {#each done as o (o.id)}
-          <tr>
-            <td><a href={printerHref(o.printer_id)}>{printer(o.printer_id)}</a></td>
-            <td class="small">{when(o.finished_at ?? '')}</td>
-            <td class="small">{o.items.filter((i) => i.done_at).map((i) => i.name).join(', ') || '-'}</td>
-            <td class="small dim">{o.items.filter((i) => !i.done_at).map((i) => i.name).join(', ') || '-'}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </section>
-{/if}
+        {#if chosen.length}
+          <div class="plan">
+            <b>{chosen.length} to do on {chosenPrinters.length} printer{chosenPrinters.length === 1 ? '' : 's'}</b>
+            <label>From <input type="date" bind:value={day} min={today} placeholder={today} /></label>
+            {#if chosenPrinters.length > 1}
+              <label class="radio"><input type="radio" bind:group={spread} value="same" /> all on that day</label>
+              <label class="radio"><input type="radio" bind:group={spread} value="one" /> one printer a day</label>
+            {/if}
+            <label class="grow">Note <input bind:value={note} maxlength="500" placeholder="optional, for the operator" /></label>
+            <button class="primary" disabled={busy} onclick={give}>Give to the operator</button>
+            <div class="days small dim">
+              {#each chosenPrinters as pid, i (pid)}<span>{printer(pid)}: {dayFor(i)}{dayFor(i) === today ? ' (today)' : ''}</span>{/each}
+            </div>
+          </div>
+        {/if}
+      </section>
+    {:else if id === 'planned'}
+      <section class="panel">
+        <h3>Planned services ({open.length})</h3>
+        {#if !open.length}
+          <p class="dim">None planned.</p>
+        {:else}
+          {#each open as o (o.id)}
+            <div class="order">
+              <div class="row">
+                <a href={printerHref(o.printer_id)}><b>{printer(o.printer_id)}</b></a>
+                <input type="date" value={o.day} disabled={busy} onchange={(e) => move(o, e.currentTarget.value)} />
+                {#if o.day <= today}<span class="tag">on the operator page - takes no print</span>{:else}<span class="dim small">waits for its day</span>{/if}
+                <span class="spacer"></span>
+                <button class="small" disabled={busy} onclick={() => finish(o)}>Finish</button>
+                <button class="small" disabled={busy} onclick={() => cancel(o)}>Cancel</button>
+              </div>
+              {#if o.note}<div class="dim small">{o.note}</div>{/if}
+              <ul>
+                {#each o.items as i (i.id)}
+                  <li>
+                    <label
+                      ><input type="checkbox" checked={!!i.done_at} disabled={busy} onchange={(e) => act(() => tickServiceItem(i.id, e.currentTarget.checked), '')} />
+                      {i.name}</label
+                    >
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/each}
+        {/if}
+      </section>
+    {:else if id === 'done'}
+      <section class="panel">
+        <h3>Done in the last 30 days</h3>
+        <table>
+          <thead><tr><th>Printer</th><th>Finished</th><th>Done</th><th>Not done</th></tr></thead>
+          <tbody>
+            {#each done as o (o.id)}
+              <tr>
+                <td><a href={printerHref(o.printer_id)}>{printer(o.printer_id)}</a></td>
+                <td class="small">{when(o.finished_at ?? '')}</td>
+                <td class="small">{o.items.filter((i) => i.done_at).map((i) => i.name).join(', ') || '-'}</td>
+                <td class="small dim">{o.items.filter((i) => !i.done_at).map((i) => i.name).join(', ') || '-'}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
+    {/if}
+  {/snippet}
+</Blocks>
 
 <style>
   .intro {

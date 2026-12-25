@@ -6,6 +6,7 @@
   import { slotName, spoolGrams } from '../../lib/format';
   import { live } from '../../lib/live.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import Blocks from '../Blocks.svelte';
   import Icon from '../Icon.svelte';
 
   let list = $state<SpoolList | null>(null);
@@ -220,64 +221,81 @@
 {/snippet}
 
 {#if list}
-  <section class="panel">
-    <h3><Icon name="nfc" size={18} /> Spools with a chip</h3>
-    {#if inUse.length}
-      {@render table(inUse)}
-    {:else}
-      <p class="dim">None yet: a spool appears here when a printer reads its chip.</p>
-    {/if}
-    <p class="dim note">
-      A new spool holds what its chip says; the farm takes off what the prints use, in any printer. What the AMS says is rough and
-      only shown to compare. Spools without a chip look all the same: they are
-      counted by material and colour in <a href="#/manager/stock">Filament stock</a>. Prints started outside the farm are not counted.
-    </p>
-    <p class="dim note">
-      {#if list.factor.k !== 1}
-        Learned from {list.factor.spools} spools used up: they gave {list.factor.k > 1 ? 'more' : 'less'} than counted, so what prints
-        take is counted {Math.abs(Math.round((list.factor.k - 1) * 1000) / 10)}% {list.factor.k > 1 ? 'higher' : 'lower'}.
-      {:else}
-        After {list.factor.need} spools followed from new to the end the count is corrected by them (now {list.factor.spools}).
+  {@const all = list}
+  <Blocks
+    page="spools"
+    blocks={[
+      { id: 'chips', title: 'Spools with a chip', width: 3 },
+      { id: 'ended', title: 'Counted against the label', width: 3, show: ended.length > 0 },
+      { id: 'empty', title: 'Empty spools', width: 3, show: showEmpty && empty.length > 0 },
+    ]}
+  >
+    {#snippet children(id)}
+      {#if id === 'chips'}
+        <section class="panel">
+          <h3><Icon name="nfc" size={18} /> Spools with a chip</h3>
+          {#if inUse.length}
+            {@render table(inUse)}
+          {:else}
+            <p class="dim">None yet: a spool appears here when a printer reads its chip.</p>
+          {/if}
+          <p class="dim note">
+            A new spool holds what its chip says; the farm takes off what the prints use, in any printer. What the AMS says is rough and
+            only shown to compare. Spools without a chip look all the same: they are
+            counted by material and colour in <a href="#/manager/stock">Filament stock</a>. Prints started outside the farm are not counted.
+          </p>
+          <p class="dim note">
+            {#if all.factor.k !== 1}
+              Learned from {all.factor.spools} spools used up: they gave {all.factor.k > 1 ? 'more' : 'less'} than counted, so what prints
+              take is counted {Math.abs(Math.round((all.factor.k - 1) * 1000) / 10)}% {all.factor.k > 1 ? 'higher' : 'lower'}.
+            {:else}
+              After {all.factor.need} spools followed from new to the end the count is corrected by them (now {all.factor.spools}).
+            {/if}
+          </p>
+        </section>
+      {:else if id === 'ended'}
+        <section class="panel">
+          <h3>Counted against the label</h3>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr><th>Spool</th><th>End</th><th class="num">Was on it</th><th class="num">Counted</th><th class="num">Left over</th><th class="num">Difference</th></tr>
+              </thead>
+              <tbody>
+                {#each ended as r (r.id)}
+                  <tr>
+                    <td>
+                      <span class="swatch" style:background={'#' + r.color}></span>
+                      <strong>{nameOf(r)}</strong> <span class="dim mono small">{r.spool?.slice(0, 6)}</span>
+                    </td>
+                    <td class="dim">{r.by_person ? 'written off' : 'ran out'} {day(r.at)}</td>
+                    <td class="num">{Math.round(r.start_g)} g</td>
+                    <td class="num">{Math.round(r.counted_g)} g</td>
+                    <td class="num">{r.by_person ? (r.over_g < 0 ? '?' : `${Math.round(r.over_g)} g`) : ''}</td>
+                    <td class="num left">
+                      {#if r.by_person && r.over_g < 0}<span class="dim">?</span>
+                      {:else}{diff(r) > 0 ? '+' : ''}{diff(r)} g ({((diff(r) / r.start_g) * 100).toFixed(1)}%){/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          <p class="dim note">
+            Less counted than was on it: the prints took more than the slicer said, or some were not started by the farm.
+            More counted: there was more on the spool than the label says, or a stopped print was counted too high.
+          </p>
+        </section>
+      {:else if id === 'empty'}
+        <section class="panel">
+          <h3>Empty spools</h3>
+          {@render table(empty)}
+        </section>
       {/if}
-    </p>
-  </section>
-  {#if ended.length}
-    <section class="panel">
-      <h3>Counted against the label</h3>
-      <div class="scroll">
-        <table>
-          <thead>
-            <tr><th>Spool</th><th>End</th><th class="num">Was on it</th><th class="num">Counted</th><th class="num">Left over</th><th class="num">Difference</th></tr>
-          </thead>
-          <tbody>
-            {#each ended as r (r.id)}
-              <tr>
-                <td>
-                  <span class="swatch" style:background={'#' + r.color}></span>
-                  <strong>{nameOf(r)}</strong> <span class="dim mono small">{r.spool?.slice(0, 6)}</span>
-                </td>
-                <td class="dim">{r.by_person ? 'written off' : 'ran out'} {day(r.at)}</td>
-                <td class="num">{Math.round(r.start_g)} g</td>
-                <td class="num">{Math.round(r.counted_g)} g</td>
-                <td class="num">{r.by_person ? (r.over_g < 0 ? '?' : `${Math.round(r.over_g)} g`) : ''}</td>
-                <td class="num left">
-                  {#if r.by_person && r.over_g < 0}<span class="dim">?</span>
-                  {:else}{diff(r) > 0 ? '+' : ''}{diff(r)} g ({((diff(r) / r.start_g) * 100).toFixed(1)}%){/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-      <p class="dim note">
-        Less counted than was on it: the prints took more than the slicer said, or some were not started by the farm.
-        More counted: there was more on the spool than the label says, or a stopped print was counted too high.
-      </p>
-    </section>
-  {/if}
+    {/snippet}
+  </Blocks>
   {#if empty.length}
     <button class="link" onclick={() => (showEmpty = !showEmpty)}>{showEmpty ? 'Hide' : 'Show'} the empty spools ({empty.length})</button>
-    {#if showEmpty}<section class="panel">{@render table(empty)}</section>{/if}
   {/if}
 {/if}
 

@@ -185,6 +185,9 @@
 </section>
 
 <style>
+  section {
+    overflow-x: auto;
+  }
   .parent {
     display: flex;
     align-items: center;

@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { addFilamentCount, deleteFilamentCount, getStock } from '../../lib/api';
   import type { Stock } from '../../lib/api';
+  import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
 
   let stock = $state<Stock | null>(null);
@@ -96,98 +97,111 @@
 {/if}
 
 {#if stock}
-  {#if stock.lines.length}
-    <section class="panel">
-      <table>
-        <thead>
-          <tr>
-            <th>Filament</th><th>Brands</th><th class="num">Left</th><th class="num">Bought</th><th class="num">Used</th><th class="num">Used up</th><th>Counted from</th><th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each stock.lines as l (l.material + l.color)}
-            {@const key = l.material + l.color}
-            <tr>
-              <td>
-                <span class="swatch" style:background={l.color} title={l.color}></span>
-                <strong>{l.material}</strong>
-                {l.color_name || ''}
-                <span class="dim mono small">{l.color}</span>
-              </td>
-              <td class="dim">{l.brands.join(', ')}</td>
-              <td class="num left" class:low={l.left_g < 300} class:neg={l.left_g < 0}>{kg(l.left_g)}</td>
-              <td class="num dim">{l.bought_g ? `${kg(l.bought_g)} (${l.spools} sp.)` : ''}</td>
-              <td class="num dim" title={`${l.prints} prints`}>{l.used_g ? kg(l.used_g) : ''}</td>
-              <td class="num dim">
-                {l.ran_out ? `${l.ran_out} sp.` : ''}
-                {#if l.max_g >= 0 && l.left_g > l.max_g + 50}
-                  <div class="over" title="Bought, less the spools that ended. More than this is only left if some of those spools were older.">
-                    at most {kg(l.max_g)} left
-                  </div>
-                {/if}
-              </td>
-              <td class="dim small">
-                {#if l.last_count}counted {day(l.last_count)}{:else}bought {day(l.since)}{/if}
-              </td>
-              <td><button onclick={() => startCount(key, l.material, l.color, l.color_name, l.left_g)}>Count</button></td>
-            </tr>
-            {#if form?.key === key}
-              <tr class="formrow"><td colspan="8">{@render countForm(form, false)}</td></tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
-      <p class="dim note">
-        Colours that look alike are one line (one material). Used = what the slicer planned for the prints since the count or
-        the first purchase, not weighed: count the shelf now and then to stay close. Used up = spools that ran out in a
-        printer or were written off.
-      </p>
-    </section>
-  {:else}
+  {@const st = stock}
+  {#if !stock.lines.length}
     <p class="dim">Nothing yet: add a purchase with filament or count the filament on the shelf.</p>
   {/if}
 
-  {#if stock.unmatched.length}
-    <section class="panel unmatched">
-      <h3>Printed with filament not in the stock</h3>
-      <table>
-        <tbody>
-          {#each stock.unmatched as u (u.material + u.color)}
-            {@const key = 'u' + u.material + u.color}
-            <tr>
-              <td><span class="swatch" style:background={u.color || 'transparent'}></span> <strong>{u.material}</strong> <span class="dim mono small">{u.color}</span></td>
-              <td class="num dim">{kg(u.used_g)} in {u.prints} prints</td>
-              <td><button onclick={() => startCount(key, u.material, u.color || '#FFFFFF')}>Count it</button></td>
-            </tr>
-            {#if form?.key === key}
-              <tr class="formrow"><td colspan="3">{@render countForm(form, false)}</td></tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
-      <p class="dim note">Nothing of these colours was bought or counted, so their use is not subtracted anywhere.</p>
-    </section>
-  {/if}
+  <Blocks
+    page="stock"
+    blocks={[
+      { id: 'lines', title: 'Filament on the shelf', width: 3, show: stock.lines.length > 0 },
+      { id: 'unmatched', title: 'Printed with filament not in the stock', width: 3, show: stock.unmatched.length > 0 },
+      { id: 'counts', title: 'Counts made', width: 3, show: showCounts && stock.counts.length > 0 },
+    ]}
+  >
+    {#snippet children(id)}
+      {#if id === 'lines'}
+        <section class="panel">
+          <h3>Filament on the shelf</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Filament</th><th>Brands</th><th class="num">Left</th><th class="num">Bought</th><th class="num">Used</th><th class="num">Used up</th><th>Counted from</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each st.lines as l (l.material + l.color)}
+                {@const key = l.material + l.color}
+                <tr>
+                  <td>
+                    <span class="swatch" style:background={l.color} title={l.color}></span>
+                    <strong>{l.material}</strong>
+                    {l.color_name || ''}
+                    <span class="dim mono small">{l.color}</span>
+                  </td>
+                  <td class="dim">{l.brands.join(', ')}</td>
+                  <td class="num left" class:low={l.left_g < 300} class:neg={l.left_g < 0}>{kg(l.left_g)}</td>
+                  <td class="num dim">{l.bought_g ? `${kg(l.bought_g)} (${l.spools} sp.)` : ''}</td>
+                  <td class="num dim" title={`${l.prints} prints`}>{l.used_g ? kg(l.used_g) : ''}</td>
+                  <td class="num dim">
+                    {l.ran_out ? `${l.ran_out} sp.` : ''}
+                    {#if l.max_g >= 0 && l.left_g > l.max_g + 50}
+                      <div class="over" title="Bought, less the spools that ended. More than this is only left if some of those spools were older.">
+                        at most {kg(l.max_g)} left
+                      </div>
+                    {/if}
+                  </td>
+                  <td class="dim small">
+                    {#if l.last_count}counted {day(l.last_count)}{:else}bought {day(l.since)}{/if}
+                  </td>
+                  <td><button onclick={() => startCount(key, l.material, l.color, l.color_name, l.left_g)}>Count</button></td>
+                </tr>
+                {#if form?.key === key}
+                  <tr class="formrow"><td colspan="8">{@render countForm(form, false)}</td></tr>
+                {/if}
+              {/each}
+            </tbody>
+          </table>
+          <p class="dim note">
+            Colours that look alike are one line (one material). Used = what the slicer planned for the prints since the count or
+            the first purchase, not weighed: count the shelf now and then to stay close. Used up = spools that ran out in a
+            printer or were written off.
+          </p>
+        </section>
+      {:else if id === 'unmatched'}
+        <section class="panel unmatched">
+          <h3>Printed with filament not in the stock</h3>
+          <table>
+            <tbody>
+              {#each st.unmatched as u (u.material + u.color)}
+                {@const key = 'u' + u.material + u.color}
+                <tr>
+                  <td><span class="swatch" style:background={u.color || 'transparent'}></span> <strong>{u.material}</strong> <span class="dim mono small">{u.color}</span></td>
+                  <td class="num dim">{kg(u.used_g)} in {u.prints} prints</td>
+                  <td><button onclick={() => startCount(key, u.material, u.color || '#FFFFFF')}>Count it</button></td>
+                </tr>
+                {#if form?.key === key}
+                  <tr class="formrow"><td colspan="3">{@render countForm(form, false)}</td></tr>
+                {/if}
+              {/each}
+            </tbody>
+          </table>
+          <p class="dim note">Nothing of these colours was bought or counted, so their use is not subtracted anywhere.</p>
+        </section>
+      {:else if id === 'counts'}
+        <section class="panel">
+          <h3>Counts made</h3>
+          <table>
+            <tbody>
+              {#each [...st.counts].reverse() as c (c.id)}
+                <tr>
+                  <td class="dim small">{day(c.at)}</td>
+                  <td><span class="swatch" style:background={c.color}></span> {c.material} {c.color_name}</td>
+                  <td class="num">{kg(c.grams)}</td>
+                  <td class="dim">{c.note}</td>
+                  <td><button class="danger" onclick={() => removeCount(c.id)}>Delete</button></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {/if}
+    {/snippet}
+  </Blocks>
 
   {#if stock.counts.length}
     <button class="link" onclick={() => (showCounts = !showCounts)}>{showCounts ? 'Hide' : 'Show'} the counts made ({stock.counts.length})</button>
-    {#if showCounts}
-      <section class="panel">
-        <table>
-          <tbody>
-            {#each [...stock.counts].reverse() as c (c.id)}
-              <tr>
-                <td class="dim small">{day(c.at)}</td>
-                <td><span class="swatch" style:background={c.color}></span> {c.material} {c.color_name}</td>
-                <td class="num">{kg(c.grams)}</td>
-                <td class="dim">{c.note}</td>
-                <td><button class="danger" onclick={() => removeCount(c.id)}>Delete</button></td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </section>
-    {/if}
   {/if}
 {/if}
 
@@ -203,6 +217,7 @@
   }
   section {
     margin-bottom: 12px;
+    overflow-x: auto;
   }
   table {
     width: 100%;

@@ -177,7 +177,7 @@ func (m *Manager) Downtime(ctx context.Context, from, to time.Time) (*DowntimeRe
 	for i := range all {
 		all[i].Job = names[all[i].JobID]
 	}
-	r.Longest = all
+	r.Longest = append(r.Longest, all...) // never null, also with no waits
 	return r, nil
 }
 

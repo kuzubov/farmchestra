@@ -37,6 +37,8 @@
   import { live } from '../lib/live.svelte';
   import { printerHref, queueAddHref, seriesAddHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
+  import ArrangeButton from '../components/ArrangeButton.svelte';
+  import Blocks from '../components/Blocks.svelte';
   import ProductTotals from '../components/ProductTotals.svelte';
 
   let { id }: { id: number } = $props();
@@ -391,7 +393,10 @@
   ondrop={dropped}
 />
 
-<a class="back" href="#/projects">&larr; Projects</a>
+<div class="top">
+  <a class="back" href="#/projects">&larr; Projects</a>
+  <ArrangeButton />
+</div>
 
 {#if notFound}
   <div class="panel"><p class="err">{notFound}</p></div>
@@ -399,6 +404,7 @@
   <p class="dim">Loading...</p>
 {:else}
   {@const p = d.project}
+  {@const det = d}
   <div class="head panel">
     <div class="cover-col">
       <div class="cover">
@@ -497,353 +503,368 @@
     </div>
   </div>
 
-  <ProductTotals project={p} onchange={load} />
-
-  <section class="panel">
-    <h3>Where it may be printed</h3>
-    <div class="sel-row">
-      <span class="sel-label">Allowed:</span>
-      {#each p.allow as s (s)}
-        <span class="chip ok">{selName(s)}<button class="x" onclick={() => removeSel('allow', s)}>&times;</button></span>
-      {:else}
-        <span class="dim">nothing - add a group or a printer</span>
-      {/each}
-      <select bind:value={addAllow} onchange={() => addSel('allow', addAllow)}>
-        <option value="">+ add</option>
-        <optgroup label="Groups">
-          {#each groups as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
-        </optgroup>
-        <optgroup label="Printers">
-          {#each live.list as pr (pr.id)}<option value={pr.id}>#{pr.label} {pr.product_name || pr.model}</option>{/each}
-        </optgroup>
-      </select>
-    </div>
-    <div class="sel-row">
-      <span class="sel-label">Except:</span>
-      {#each p.deny as s (s)}
-        <span class="chip bad">{selName(s)}<button class="x" onclick={() => removeSel('deny', s)}>&times;</button></span>
-      {:else}
-        <span class="dim">none</span>
-      {/each}
-      <select bind:value={addDeny} onchange={() => addSel('deny', addDeny)}>
-        <option value="">+ add</option>
-        <optgroup label="Groups">
-          {#each groups.filter((g) => g.kind !== 'all') as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
-        </optgroup>
-        <optgroup label="Printers">
-          {#each live.list as pr (pr.id)}<option value={pr.id}>#{pr.label} {pr.product_name || pr.model}</option>{/each}
-        </optgroup>
-      </select>
-    </div>
-    <div class="targets">
-      {#each d.targets as t (t.printer_id)}
-        {@const pr = live.printers[t.printer_id]}
-        <a class="target" class:ready={t.ready} href={printerHref(t.printer_id)}>
-          <span class="label-chip">{pr?.label ?? '?'}</span>
-          <span>{t.model}</span>
-          <span class="state">{t.ready ? 'ready' : 'no slicer project'}</span>
-        </a>
-      {:else}
-        <span class="dim">No printer may print this project.</span>
-      {/each}
-    </div>
-    {#if d.targets.length && readyTargets.length === 0}
-      <p class="dim small">
-        Add a slicer project (3MF from Bambu Studio or OrcaSlicer) set up for one of these printer models.
-      </p>
-    {/if}
-  </section>
-
-  <section class="panel">
-    <h3>Variants</h3>
-    <p class="dim small hint">
-      A variant (a size, a font, ...) is a sub-folder of slicer/ with a slicer project for each printer model. Files
-      right in slicer/ are the main variant. Models are shared. A variant's own photos (what it looks like printed) are
-      kept in its folder; the newest one is its picture in the queue. G-code is not kept: the farm slices the project
-      when it prints, so a changed project is printed as it is now.
-    </p>
-    <ul class="variants">
-      {#each d.variants as v (v.name)}
-        {@const cf = coverFile(v)}
-        <li>
-          <div class="vpic">
-            {#if cf}
-              <a href={projectFileURL(id, cf.id, false)} target="_blank" rel="noreferrer" title={cf.path}>
-                <img src={projectThumbURL(id, cf.id, cf.mod_time, 's')} alt="" loading="lazy" />
+  <Blocks
+    page="project"
+    blocks={[
+      { id: 'printed', title: d.project.kind === 'one_off' ? 'Order' : 'Printed', width: 3 },
+      { id: 'where', title: 'Where it may be printed', width: 3 },
+      { id: 'variants', title: 'Variants', width: 3 },
+      { id: 'files', title: 'Files', width: 3 },
+    ]}
+  >
+    {#snippet children(block)}
+      {#if block === 'printed'}
+        <ProductTotals project={p} onchange={load} />
+      {:else if block === 'where'}
+        <section class="panel">
+          <h3>Where it may be printed</h3>
+          <div class="sel-row">
+            <span class="sel-label">Allowed:</span>
+            {#each p.allow as s (s)}
+              <span class="chip ok">{selName(s)}<button class="x" onclick={() => removeSel('allow', s)}>&times;</button></span>
+            {:else}
+              <span class="dim">nothing - add a group or a printer</span>
+            {/each}
+            <select bind:value={addAllow} onchange={() => addSel('allow', addAllow)}>
+              <option value="">+ add</option>
+              <optgroup label="Groups">
+                {#each groups as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
+              </optgroup>
+              <optgroup label="Printers">
+                {#each live.list as pr (pr.id)}<option value={pr.id}>#{pr.label} {pr.product_name || pr.model}</option>{/each}
+              </optgroup>
+            </select>
+          </div>
+          <div class="sel-row">
+            <span class="sel-label">Except:</span>
+            {#each p.deny as s (s)}
+              <span class="chip bad">{selName(s)}<button class="x" onclick={() => removeSel('deny', s)}>&times;</button></span>
+            {:else}
+              <span class="dim">none</span>
+            {/each}
+            <select bind:value={addDeny} onchange={() => addSel('deny', addDeny)}>
+              <option value="">+ add</option>
+              <optgroup label="Groups">
+                {#each groups.filter((g) => g.kind !== 'all') as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
+              </optgroup>
+              <optgroup label="Printers">
+                {#each live.list as pr (pr.id)}<option value={pr.id}>#{pr.label} {pr.product_name || pr.model}</option>{/each}
+              </optgroup>
+            </select>
+          </div>
+          <div class="targets">
+            {#each det.targets as t (t.printer_id)}
+              {@const pr = live.printers[t.printer_id]}
+              <a class="target" class:ready={t.ready} href={printerHref(t.printer_id)}>
+                <span class="label-chip">{pr?.label ?? '?'}</span>
+                <span>{t.model}</span>
+                <span class="state">{t.ready ? 'ready' : 'no slicer project'}</span>
               </a>
-              {#if isRender(cf)}<div class="dim small render" title="Rendered by the program that sent it; a photo replaces it">render</div>{/if}
-            {:else if v.name}
-              <button class="nopic small" title="Add a photo of this variant" onclick={() => photoInto(v.name)} disabled={!!busy}
-                >no photo</button
-              >
-            {/if}
-          </div>
-          <div class="vbody">
-          <div class="vhead">
-            {#if renaming === v.name}
-              <form
-                onsubmit={(e) => {
-                  e.preventDefault();
-                  saveRename(v);
-                }}
-              >
-                <!-- svelte-ignore a11y_autofocus -->
-                <input class="vname-input" bind:value={renameDraft} maxlength="80" autofocus />
-                <button class="primary" type="submit">Save</button>
-                <button type="button" onclick={() => (renaming = null)}>Cancel</button>
-              </form>
             {:else}
-              <b>{v.name || 'Main'}</b>
-              <span class="dim small"
-                >{plural(v.files, 'slicer project')}{v.photos ? `, ${plural(v.photos, 'photo')}` : ''}</span
-              >
-              <span class="spacer"></span>
-              {#if v.models.length}
-                <button title="Add a task to the print queue for this variant" onclick={() => (location.hash = queueAddHref(id, v.name))}>Queue...</button>
-                <button title="Make this variant in numbers: a new series on the Production page" onclick={() => (location.hash = seriesAddHref(id, v.name))}>Series...</button>
-              {/if}
-              <button onclick={() => uploadInto(v.name)} disabled={!!busy}>Add files</button>
-              {#if v.name}
-                <button title="Add photos of the printed variant; the newest one becomes its picture" onclick={() => photoInto(v.name)} disabled={!!busy}
-                  >Add photo</button
-                >
-                {#if confirmVariant === v.name}
-                  <span class="ask">Delete {v.name} with its {v.files + v.photos} file(s)?</span>
-                  <button class="danger solid" onclick={() => removeVariant(v)}>Delete</button>
-                  <button onclick={() => (confirmVariant = null)}>Cancel</button>
-                {:else}
-                  <button
-                    onclick={() => {
-                      renaming = v.name;
-                      renameDraft = v.name;
-                    }}>Rename</button
-                  >
-                  <button class="danger" onclick={() => (confirmVariant = v.name)}>Delete</button>
-                {/if}
-              {/if}
-            {/if}
+              <span class="dim">No printer may print this project.</span>
+            {/each}
           </div>
-          {#each v.models as vm (vm.model)}
-            {#if vm.state === 'cannot'}
-              <div class="vmodel small cannot" title={vm.switch?.text}>
-                <span class="pm">{vm.model}</span>
-                <span class="no">{cannotText(vm)}</span>
-              </div>
-            {:else}
-              <div class="vmodel small">
-                <span class:pm={!!vm.model}>{vm.model || 'printer unknown'}</span>
-                <span>{platesText(vm.plates)}</span>
-                {#if vm.time_s}<span class="dim">{time(vm.time_s)}</span>{/if}
-                {#if vm.weight_g}<span class="dim">{vm.weight_g.toFixed(0)} g</span>{/if}
-                {#if vm.time_s || vm.weight_g}<span class="dim">{plural(vm.changes, 'filament change')}</span>{/if}
-                {#if vm.from}
-                  <span
-                    class="switched"
-                    title={`Made for ${vm.from}; the farm switches it to ${vm.model} with the OrcaSlicer presets` +
-                      (vm.switch?.process ? `: ${vm.switch.process}` : '') +
-                      (vm.switch?.filaments?.length ? `, ${vm.switch.filaments.join(', ')}` : '')}
-                    >switched from {shortModel(vm.from)}{vm.switch?.process_from
-                      ? ` (${vm.switch.process} for ${vm.switch.process_from})`
-                      : ''}</span
-                  >
-                {/if}
-                {#if vm.state === 'queued' || vm.state === 'slicing'}<span class="dim">slicing...</span>{/if}
-                {#if vm.state === 'failed'}<span class="no" title={vm.error}>slicing failed</span>{/if}
-                {#if vm.colours?.state === 'fixed'}<span class="cfix" title={vm.colours.text}>colours fixed: sliced with OrcaSlicer</span>
-                {:else if vm.colours?.state === 'differs'}<span class="no" title={vm.colours.text}>wrong colours on some layers</span>{/if}
-              </div>
-            {/if}
-          {:else}
-            <div class="dim small">no slicer project for a printer yet</div>
-          {/each}
-          {#if v.files}
-            <label class="lock small" title="Never switch this variant's project to another printer model (for work that must print on its own printer)">
-              <input type="checkbox" checked={v.lock_model} onchange={(e) => setLock(v, (e.target as HTMLInputElement).checked)} />
-              only on its own printer model
-            </label>
+          {#if det.targets.length && readyTargets.length === 0}
+            <p class="dim small">
+              Add a slicer project (3MF from Bambu Studio or OrcaSlicer) set up for one of these printer models.
+            </p>
           {/if}
-          {#if v.params}
-            <details class="vparams small">
-              <summary class="dim"
-                >Made by {v.params.source || 'a program'}{v.params.sent_at
-                  ? `, ${new Date(v.params.sent_at).toLocaleString()}`
-                  : ''}</summary
-              >
-              <dl>
-                {#each Object.entries(v.params.params ?? {}) as [k, val] (k)}
-                  <dt>{k}</dt>
-                  <dd>{paramText(val)}</dd>
-                {/each}
-              </dl>
-            </details>
-          {/if}
-          </div>
-        </li>
-      {:else}
-        <li class="dim">No slicer projects yet.</li>
-      {/each}
-    </ul>
-    <input
-      bind:this={photoPicker}
-      type="file"
-      accept="image/*"
-      multiple
-      hidden
-      onchange={(e) => {
-        const el = e.target as HTMLInputElement;
-        upload(Array.from(el.files ?? []));
-        el.value = '';
-      }}
-    />
-    <form class="row" onsubmit={addVariant}>
-      <input bind:value={newVariant} maxlength="80" placeholder="New variant, e.g. 50mm" />
-      <button type="submit" disabled={!newVariant.trim()}>Add variant</button>
-    </form>
-  </section>
-
-  <section class="panel">
-    <div class="files-head">
-      <h3>Files</h3>
-      <button class="primary" disabled={!!busy} onclick={() => picker?.click()}>Add files</button>
-      {#if named.length}
-        <label class="check"
-          >into
-          <select bind:value={target}>
-            <option value="">Main</option>
-            {#each named as v (v.name)}<option value={v.name}>{v.name}</option>{/each}
-          </select>
-        </label>
-      {/if}
-      <span class="dim small">or drop them into the window</span>
-      <input
-        bind:this={picker}
-        type="file"
-        multiple
-        hidden
-        onchange={(e) => {
-          const el = e.target as HTMLInputElement;
-          upload(Array.from(el.files ?? []));
-          el.value = '';
-        }}
-      />
-    </div>
-    {#if busy}
-      <p class="busy">Uploading {plural(busy.count, 'file')}... {Math.round(busy.part * 100)}%</p>
-    {/if}
-    {#if conflicts.length}
-      <div class="conflicts">
-        <span>Already there: {conflicts.map((f) => f.name).join(', ')} (a variant has one slicer project; Replace puts the new one in its place)</span>
-        <button class="danger" onclick={() => upload(conflicts, true)}>Replace</button>
-        <button onclick={() => (conflicts = [])}>Skip</button>
-      </div>
-    {/if}
-
-    {#if d.files.length === 0}
-      <p class="dim">No files yet. Drop models and slicer projects (3MF) here. G-code is not kept.</p>
-    {/if}
-    {#each sections as sec (sec.kind)}
-      {#if byKind[sec.kind]?.length}
-        <h4>{sec.title} <span class="dim small">{sec.hint}</span></h4>
-        <ul class="files">
-          {#each byKind[sec.kind] as f (f.id)}
-            {@const m = f.estimate ? { ...f.meta, ...f.estimate } : f.meta}
-            <li>
-              <div class="thumb">
-                {#if hasPicture(f)}
-                  <img src={projectThumbURL(id, f.id, f.mod_time, 's')} alt="" loading="lazy" />
-                {/if}
-              </div>
-              <div class="fmain">
-                <div class="fname">
-                  {#if f.variant}<span class="vchip small">{f.variant}</span>{/if}
-                  <a href={projectFileURL(id, f.id, true)} title="Download">{f.name}</a>
-                  <span class="dim small">{fmtBytes(f.size)}</span>
-                  {#if f.path !== `${f.variant ? `slicer/${f.variant}` : kindDir[f.kind]}/${f.name}`}
-                    <span class="dim small mono">{f.path}</span>
-                  {/if}
-                </div>
-                {#if m}
-                  <div class="fmeta">
-                    {#if m.printer_model}<span class="pm">{m.printer_model}</span>{/if}
-                    {#if m.nozzle}<span>{m.nozzle} mm nozzle</span>{/if}
-                    {#if m.layer_height}<span>{m.layer_height} mm layers</span>{/if}
-                    {#if m.time_s}<span>{time(m.time_s)}</span>{/if}
-                    {#if m.weight_g}<span>{m.weight_g.toFixed(1)} g</span>{/if}
-                    {#if m.sliced || f.estimate}<span>{plural(m.filament_changes ?? 0, 'filament change')}</span>{/if}
-                    {#if m.plates && m.plates.length > 1}<span>{plural(m.plates.length, 'plate')}</span>{/if}
-                    {#if m.bed_type}<span class="dim">{m.bed_type}</span>{/if}
-                    {#if m.app}<span class="dim">{m.app}</span>{/if}
-                  </div>
-                  {#if m.filaments?.length}
-                    <div class="fils">
-                      {#each m.filaments as fl, i (i)}
-                        <span class="fil" title={fl.profile || ''}>
-                          <span class="dot" style:background={fl.color || 'transparent'}></span>
-                          {fl.type || '?'}{fl.used_g ? ` ${fl.used_g.toFixed(1)} g` : ''}
-                        </span>
-                      {/each}
-                    </div>
-                  {/if}
-                  {#if m.plates && m.plates.length > 1}
-                    <div class="plates dim small">
-                      {#each m.plates as pl (pl.index)}
-                        <span
-                          >Plate {pl.index}{pl.name ? ` "${pl.name}"` : ''}{pl.objects?.length
-                            ? `: ${pl.objects.join(', ')}`
-                            : ''}{pl.time_s ? ` (${time(pl.time_s)})` : ''}</span
-                        >
-                      {/each}
-                    </div>
-                  {/if}
-                  {#if m.error}<div class="err small">{m.error}</div>{/if}
-                  {#if f.slice}
-                    <div class="slice {f.slice.state}">
-                      {#if f.slice.state === 'queued'}Waiting for the slicer (time and filament estimate)...
-                      {:else if f.slice.state === 'slicing'}Estimating with {f.slice.slicer === 'bambu' ? 'Bambu Studio' : 'OrcaSlicer'}...
-                      {:else if f.slice.state === 'done'}Ready to print: sliced again when sent
-                      {:else if f.slice.state === 'no_slicer'}Cannot be sliced: {f.slice.error}
-                      {:else}Slicing failed: {f.slice.error}{/if}
-                    </div>
-                    {#if f.slice.colours && (f.slice.colours.state === 'fixed' || f.slice.colours.state === 'differs')}
-                      <div class="small" class:cfix={f.slice.colours.state === 'fixed'} class:err={f.slice.colours.state === 'differs'}>{f.slice.colours.text}</div>
-                    {/if}
-                    {#if f.slice.state === 'failed' && f.slice.log}
-                      <details class="small"><summary class="dim">slicer messages</summary><pre>{f.slice.log}</pre></details>
-                    {/if}
-                  {/if}
-                {/if}
-              </div>
-              <div class="facts">
-                {#if f.slice}
-                  <button title="Run the slicer again for the estimate" disabled={f.slice.state === 'queued' || f.slice.state === 'slicing'} onclick={() => reslice(f)}>Recalculate</button>
-                {/if}
-                {#if hasPicture(f)}
-                  {#if f.path === d.project.cover_path}
-                    <span class="badge-pic small" title="Shown as the product picture">picture</span>
-                  {:else}
-                    <button title="Show this picture for the product in the catalog and the queue" onclick={() => save({ cover_path: f.path })}
-                      >Use as picture</button
+        </section>
+      {:else if block === 'variants'}
+        <section class="panel">
+          <h3>Variants</h3>
+          <p class="dim small hint">
+            A variant (a size, a font, ...) is a sub-folder of slicer/ with a slicer project for each printer model. Files
+            right in slicer/ are the main variant. Models are shared. A variant's own photos (what it looks like printed) are
+            kept in its folder; the newest one is its picture in the queue. G-code is not kept: the farm slices the project
+            when it prints, so a changed project is printed as it is now.
+          </p>
+          <ul class="variants">
+            {#each det.variants as v (v.name)}
+              {@const cf = coverFile(v)}
+              <li>
+                <div class="vpic">
+                  {#if cf}
+                    <a href={projectFileURL(id, cf.id, false)} target="_blank" rel="noreferrer" title={cf.path}>
+                      <img src={projectThumbURL(id, cf.id, cf.mod_time, 's')} alt="" loading="lazy" />
+                    </a>
+                    {#if isRender(cf)}<div class="dim small render" title="Rendered by the program that sent it; a photo replaces it">render</div>{/if}
+                  {:else if v.name}
+                    <button class="nopic small" title="Add a photo of this variant" onclick={() => photoInto(v.name)} disabled={!!busy}
+                      >no photo</button
                     >
                   {/if}
-                {/if}
-                {#if openable.test(f.name)}
-                  <button title="Open with its program (the slicer) on the server computer" onclick={() => open(f.id)}
-                    >Open</button
-                  >
-                {/if}
-                {#if confirmFile === f.id}
-                  <button class="danger solid" onclick={() => removeFile(f)}>Delete</button>
-                  <button onclick={() => (confirmFile = null)}>Cancel</button>
+                </div>
+                <div class="vbody">
+                <div class="vhead">
+                  {#if renaming === v.name}
+                    <form
+                      onsubmit={(e) => {
+                        e.preventDefault();
+                        saveRename(v);
+                      }}
+                    >
+                      <!-- svelte-ignore a11y_autofocus -->
+                      <input class="vname-input" bind:value={renameDraft} maxlength="80" autofocus />
+                      <button class="primary" type="submit">Save</button>
+                      <button type="button" onclick={() => (renaming = null)}>Cancel</button>
+                    </form>
+                  {:else}
+                    <b>{v.name || 'Main'}</b>
+                    <span class="dim small"
+                      >{plural(v.files, 'slicer project')}{v.photos ? `, ${plural(v.photos, 'photo')}` : ''}</span
+                    >
+                    <span class="spacer"></span>
+                    {#if v.models.length}
+                      <button title="Add a task to the print queue for this variant" onclick={() => (location.hash = queueAddHref(id, v.name))}>Queue...</button>
+                      <button title="Make this variant in numbers: a new series on the Production page" onclick={() => (location.hash = seriesAddHref(id, v.name))}>Series...</button>
+                    {/if}
+                    <button onclick={() => uploadInto(v.name)} disabled={!!busy}>Add files</button>
+                    {#if v.name}
+                      <button title="Add photos of the printed variant; the newest one becomes its picture" onclick={() => photoInto(v.name)} disabled={!!busy}
+                        >Add photo</button
+                      >
+                      {#if confirmVariant === v.name}
+                        <span class="ask">Delete {v.name} with its {v.files + v.photos} file(s)?</span>
+                        <button class="danger solid" onclick={() => removeVariant(v)}>Delete</button>
+                        <button onclick={() => (confirmVariant = null)}>Cancel</button>
+                      {:else}
+                        <button
+                          onclick={() => {
+                            renaming = v.name;
+                            renameDraft = v.name;
+                          }}>Rename</button
+                        >
+                        <button class="danger" onclick={() => (confirmVariant = v.name)}>Delete</button>
+                      {/if}
+                    {/if}
+                  {/if}
+                </div>
+                {#each v.models as vm (vm.model)}
+                  {#if vm.state === 'cannot'}
+                    <div class="vmodel small cannot" title={vm.switch?.text}>
+                      <span class="pm">{vm.model}</span>
+                      <span class="no">{cannotText(vm)}</span>
+                    </div>
+                  {:else}
+                    <div class="vmodel small">
+                      <span class:pm={!!vm.model}>{vm.model || 'printer unknown'}</span>
+                      <span>{platesText(vm.plates)}</span>
+                      {#if vm.time_s}<span class="dim">{time(vm.time_s)}</span>{/if}
+                      {#if vm.weight_g}<span class="dim">{vm.weight_g.toFixed(0)} g</span>{/if}
+                      {#if vm.time_s || vm.weight_g}<span class="dim">{plural(vm.changes, 'filament change')}</span>{/if}
+                      {#if vm.from}
+                        <span
+                          class="switched"
+                          title={`Made for ${vm.from}; the farm switches it to ${vm.model} with the OrcaSlicer presets` +
+                            (vm.switch?.process ? `: ${vm.switch.process}` : '') +
+                            (vm.switch?.filaments?.length ? `, ${vm.switch.filaments.join(', ')}` : '')}
+                          >switched from {shortModel(vm.from)}{vm.switch?.process_from
+                            ? ` (${vm.switch.process} for ${vm.switch.process_from})`
+                            : ''}</span
+                        >
+                      {/if}
+                      {#if vm.state === 'queued' || vm.state === 'slicing'}<span class="dim">slicing...</span>{/if}
+                      {#if vm.state === 'failed'}<span class="no" title={vm.error}>slicing failed</span>{/if}
+                      {#if vm.colours?.state === 'fixed'}<span class="cfix" title={vm.colours.text}>colours fixed: sliced with OrcaSlicer</span>
+                      {:else if vm.colours?.state === 'differs'}<span class="no" title={vm.colours.text}>wrong colours on some layers</span>{/if}
+                    </div>
+                  {/if}
                 {:else}
-                  <button class="danger" onclick={() => (confirmFile = f.id)}>Delete</button>
+                  <div class="dim small">no slicer project for a printer yet</div>
+                {/each}
+                {#if v.files}
+                  <label class="lock small" title="Never switch this variant's project to another printer model (for work that must print on its own printer)">
+                    <input type="checkbox" checked={v.lock_model} onchange={(e) => setLock(v, (e.target as HTMLInputElement).checked)} />
+                    only on its own printer model
+                  </label>
                 {/if}
-              </div>
-            </li>
+                {#if v.params}
+                  <details class="vparams small">
+                    <summary class="dim"
+                      >Made by {v.params.source || 'a program'}{v.params.sent_at
+                        ? `, ${new Date(v.params.sent_at).toLocaleString()}`
+                        : ''}</summary
+                    >
+                    <dl>
+                      {#each Object.entries(v.params.params ?? {}) as [k, val] (k)}
+                        <dt>{k}</dt>
+                        <dd>{paramText(val)}</dd>
+                      {/each}
+                    </dl>
+                  </details>
+                {/if}
+                </div>
+              </li>
+            {:else}
+              <li class="dim">No slicer projects yet.</li>
+            {/each}
+          </ul>
+          <input
+            bind:this={photoPicker}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onchange={(e) => {
+              const el = e.target as HTMLInputElement;
+              upload(Array.from(el.files ?? []));
+              el.value = '';
+            }}
+          />
+          <form class="row" onsubmit={addVariant}>
+            <input bind:value={newVariant} maxlength="80" placeholder="New variant, e.g. 50mm" />
+            <button type="submit" disabled={!newVariant.trim()}>Add variant</button>
+          </form>
+        </section>
+      {:else if block === 'files'}
+        <section class="panel">
+          <div class="files-head">
+            <h3>Files</h3>
+            <button class="primary" disabled={!!busy} onclick={() => picker?.click()}>Add files</button>
+            {#if named.length}
+              <label class="check"
+                >into
+                <select bind:value={target}>
+                  <option value="">Main</option>
+                  {#each named as v (v.name)}<option value={v.name}>{v.name}</option>{/each}
+                </select>
+              </label>
+            {/if}
+            <span class="dim small">or drop them into the window</span>
+            <input
+              bind:this={picker}
+              type="file"
+              multiple
+              hidden
+              onchange={(e) => {
+                const el = e.target as HTMLInputElement;
+                upload(Array.from(el.files ?? []));
+                el.value = '';
+              }}
+            />
+          </div>
+          {#if busy}
+            <p class="busy">Uploading {plural(busy.count, 'file')}... {Math.round(busy.part * 100)}%</p>
+          {/if}
+          {#if conflicts.length}
+            <div class="conflicts">
+              <span>Already there: {conflicts.map((f) => f.name).join(', ')} (a variant has one slicer project; Replace puts the new one in its place)</span>
+              <button class="danger" onclick={() => upload(conflicts, true)}>Replace</button>
+              <button onclick={() => (conflicts = [])}>Skip</button>
+            </div>
+          {/if}
+
+          {#if det.files.length === 0}
+            <p class="dim">No files yet. Drop models and slicer projects (3MF) here. G-code is not kept.</p>
+          {/if}
+          {#each sections as sec (sec.kind)}
+            {#if byKind[sec.kind]?.length}
+              <h4>{sec.title} <span class="dim small">{sec.hint}</span></h4>
+              <ul class="files">
+                {#each byKind[sec.kind] as f (f.id)}
+                  {@const m = f.estimate ? { ...f.meta, ...f.estimate } : f.meta}
+                  <li>
+                    <div class="thumb">
+                      {#if hasPicture(f)}
+                        <img src={projectThumbURL(id, f.id, f.mod_time, 's')} alt="" loading="lazy" />
+                      {/if}
+                    </div>
+                    <div class="fmain">
+                      <div class="fname">
+                        {#if f.variant}<span class="vchip small">{f.variant}</span>{/if}
+                        <a href={projectFileURL(id, f.id, true)} title="Download">{f.name}</a>
+                        <span class="dim small">{fmtBytes(f.size)}</span>
+                        {#if f.path !== `${f.variant ? `slicer/${f.variant}` : kindDir[f.kind]}/${f.name}`}
+                          <span class="dim small mono">{f.path}</span>
+                        {/if}
+                      </div>
+                      {#if m}
+                        <div class="fmeta">
+                          {#if m.printer_model}<span class="pm">{m.printer_model}</span>{/if}
+                          {#if m.nozzle}<span>{m.nozzle} mm nozzle</span>{/if}
+                          {#if m.layer_height}<span>{m.layer_height} mm layers</span>{/if}
+                          {#if m.time_s}<span>{time(m.time_s)}</span>{/if}
+                          {#if m.weight_g}<span>{m.weight_g.toFixed(1)} g</span>{/if}
+                          {#if m.sliced || f.estimate}<span>{plural(m.filament_changes ?? 0, 'filament change')}</span>{/if}
+                          {#if m.plates && m.plates.length > 1}<span>{plural(m.plates.length, 'plate')}</span>{/if}
+                          {#if m.bed_type}<span class="dim">{m.bed_type}</span>{/if}
+                          {#if m.app}<span class="dim">{m.app}</span>{/if}
+                        </div>
+                        {#if m.filaments?.length}
+                          <div class="fils">
+                            {#each m.filaments as fl, i (i)}
+                              <span class="fil" title={fl.profile || ''}>
+                                <span class="dot" style:background={fl.color || 'transparent'}></span>
+                                {fl.type || '?'}{fl.used_g ? ` ${fl.used_g.toFixed(1)} g` : ''}
+                              </span>
+                            {/each}
+                          </div>
+                        {/if}
+                        {#if m.plates && m.plates.length > 1}
+                          <div class="plates dim small">
+                            {#each m.plates as pl (pl.index)}
+                              <span
+                                >Plate {pl.index}{pl.name ? ` "${pl.name}"` : ''}{pl.objects?.length
+                                  ? `: ${pl.objects.join(', ')}`
+                                  : ''}{pl.time_s ? ` (${time(pl.time_s)})` : ''}</span
+                              >
+                            {/each}
+                          </div>
+                        {/if}
+                        {#if m.error}<div class="err small">{m.error}</div>{/if}
+                        {#if f.slice}
+                          <div class="slice {f.slice.state}">
+                            {#if f.slice.state === 'queued'}Waiting for the slicer (time and filament estimate)...
+                            {:else if f.slice.state === 'slicing'}Estimating with {f.slice.slicer === 'bambu' ? 'Bambu Studio' : 'OrcaSlicer'}...
+                            {:else if f.slice.state === 'done'}Ready to print: sliced again when sent
+                            {:else if f.slice.state === 'no_slicer'}Cannot be sliced: {f.slice.error}
+                            {:else}Slicing failed: {f.slice.error}{/if}
+                          </div>
+                          {#if f.slice.colours && (f.slice.colours.state === 'fixed' || f.slice.colours.state === 'differs')}
+                            <div class="small" class:cfix={f.slice.colours.state === 'fixed'} class:err={f.slice.colours.state === 'differs'}>{f.slice.colours.text}</div>
+                          {/if}
+                          {#if f.slice.state === 'failed' && f.slice.log}
+                            <details class="small"><summary class="dim">slicer messages</summary><pre>{f.slice.log}</pre></details>
+                          {/if}
+                        {/if}
+                      {/if}
+                    </div>
+                    <div class="facts">
+                      {#if f.slice}
+                        <button title="Run the slicer again for the estimate" disabled={f.slice.state === 'queued' || f.slice.state === 'slicing'} onclick={() => reslice(f)}>Recalculate</button>
+                      {/if}
+                      {#if hasPicture(f)}
+                        {#if f.path === det.project.cover_path}
+                          <span class="badge-pic small" title="Shown as the product picture">picture</span>
+                        {:else}
+                          <button title="Show this picture for the product in the catalog and the queue" onclick={() => save({ cover_path: f.path })}
+                            >Use as picture</button
+                          >
+                        {/if}
+                      {/if}
+                      {#if openable.test(f.name)}
+                        <button title="Open with its program (the slicer) on the server computer" onclick={() => open(f.id)}
+                          >Open</button
+                        >
+                      {/if}
+                      {#if confirmFile === f.id}
+                        <button class="danger solid" onclick={() => removeFile(f)}>Delete</button>
+                        <button onclick={() => (confirmFile = null)}>Cancel</button>
+                      {:else}
+                        <button class="danger" onclick={() => (confirmFile = f.id)}>Delete</button>
+                      {/if}
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           {/each}
-        </ul>
+        </section>
       {/if}
-    {/each}
-  </section>
+    {/snippet}
+  </Blocks>
+
 {/if}
 
 {#if dragging > 0}
@@ -853,9 +874,13 @@
 {/if}
 
 <style>
-  .back {
-    display: inline-block;
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     margin-bottom: 10px;
+  }
+  .back {
     color: var(--text-dim);
   }
   .err {
@@ -864,8 +889,8 @@
   .small {
     font-size: 12px;
   }
-  section {
-    margin-top: 14px;
+  .head {
+    margin-bottom: var(--gap);
   }
   .head {
     display: flex;
@@ -1193,6 +1218,7 @@
   }
   .files li {
     display: flex;
+    flex-wrap: wrap; /* in a narrow block the buttons go below */
     gap: 12px;
     padding: 8px 0;
     border-top: 1px solid var(--border);
@@ -1228,7 +1254,7 @@
     object-fit: contain;
   }
   .fmain {
-    flex: 1;
+    flex: 1 1 260px;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -1269,6 +1295,7 @@
     align-items: flex-start;
     flex-wrap: wrap;
     justify-content: flex-end;
+    margin-left: auto;
   }
   .drop {
     position: fixed;
@@ -1287,9 +1314,6 @@
     font-size: 22px;
   }
   @media (max-width: 640px) {
-    .files li {
-      flex-wrap: wrap;
-    }
     .facts {
       width: 100%;
       justify-content: flex-start;

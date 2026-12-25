@@ -9,6 +9,7 @@
   import { printerHref } from '../../lib/router.svelte';
   import { toast } from '../../lib/toasts.svelte';
   import type { Nozzle } from '../../lib/types';
+  import Blocks from '../Blocks.svelte';
   import PurchasePick from '../PurchasePick.svelte';
 
   let list = $state<Nozzle[]>([]);
@@ -141,136 +142,146 @@
   printer's page (Nozzles); the limits there count down to the change.
 </p>
 
-<section class="panel">
-  <h3>On the printers ({installed.length})</h3>
-  {#if !loaded}
-    <p class="dim">Loading...</p>
-  {:else if installed.length === 0}
-    <p class="dim">No nozzles recorded yet. Record them on each printer's page.</p>
-  {:else}
-    <table>
-      <thead>
-        <tr>
-          <th>Printer</th>
-          <th>Nozzle</th>
-          <th class="num">Prints</th>
-          <th class="num">Hours</th>
-          <th class="num">Filament, kg</th>
-          <th>Left to the limit</th>
-          <th>Since</th>
-          <th>Bought</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each installed as n (n.id)}
-          {@const w = wear(n)}
-          <tr>
-            <td><a href={printerHref(n.printer_id)}>{printer(n.printer_id)}</a>{#if slot(n)}<span class="dim">&nbsp;{slot(n)}</span>{/if}</td>
-            <td>{kind(n)}{#if n.note}<div class="dim small">{n.note}</div>{/if}</td>
-            <td class="num">{n.prints}</td>
-            <td class="num">{hours(n.print_s)}</td>
-            <td class="num"
-              >{kg(n.used_g)}{#if n.wear_g > n.used_g + 1}<div class="dim small" title="Counted toward the limit (wear rules below)">
-                  counts as {kg(n.wear_g)}
-                </div>{/if}</td
-            >
-            <td class:warn={w >= 0.9 && w < 1} class:bad={w >= 1}>{left(n) || '-'}</td>
-            <td class="small">{day(n.installed_at)} <span class="dim">({days(n.installed_at)} d)</span></td>
-            <td>{@render from(n)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  {/if}
-</section>
-
-{#if life.length}
-  <section class="panel">
-    <h3>How long nozzles last</h3>
-    <table>
-      <thead>
-        <tr>
-          <th>Nozzle</th>
-          <th class="num">Taken off</th>
-          <th class="num">Hours</th>
-          <th class="num">Filament, kg</th>
-          <th class="num">Days</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each life as l (l.kind)}
-          <tr>
-            <td>{l.kind}</td>
-            <td class="num">{l.n}</td>
-            <td class="num">{(l.h / l.n).toFixed(0)}</td>
-            <td class="num">{(l.kg / l.n).toFixed(2)}</td>
-            <td class="num">{(l.d / l.n).toFixed(0)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-    <p class="dim small">Averages per nozzle taken off.</p>
-  </section>
-{/if}
-
-{#if removed.length}
-  <section class="panel">
-    <h3>Taken off ({removed.length})</h3>
-    <table>
-      <thead>
-        <tr>
-          <th>Printer</th>
-          <th>Nozzle</th>
-          <th class="num">Prints</th>
-          <th class="num">Hours</th>
-          <th class="num">Filament, kg</th>
-          <th>On</th>
-          <th>Bought</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each removed as n (n.id)}
-          <tr>
-            <td><a href={printerHref(n.printer_id)}>{printer(n.printer_id)}</a>{#if slot(n)}<span class="dim">&nbsp;{slot(n)}</span>{/if}</td>
-            <td>{kind(n)}{#if n.note}<div class="dim small">{n.note}</div>{/if}</td>
-            <td class="num">{n.prints}</td>
-            <td class="num">{hours(n.print_s)}</td>
-            <td class="num">{kg(n.used_g)}</td>
-            <td class="small">{day(n.installed_at)} - {day(n.removed_at!)} <span class="dim">({days(n.installed_at, n.removed_at)} d)</span></td>
-            <td>{@render from(n)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </section>
-{/if}
-
-<section class="panel">
-  <h3>Filaments that wear nozzles faster</h3>
-  <p class="dim small">
-    Their grams count several times toward a nozzle's kilogram limit. The text is looked for in the material, the spool
-    name and the slicer preset; a short one (3 letters or less, like CF) must be a whole word (PLA-CF), a longer one may
-    be part of a word (Glow in "PLA Glow"). Everything else counts once.
-  </p>
-  <table class="rules">
-    <thead><tr><th>Filament contains</th><th class="num">Counts as</th><th></th></tr></thead>
-    <tbody>
-      {#each rules as r, i (i)}
-        <tr>
-          <td><input bind:value={r.match} maxlength="40" oninput={() => (rulesDirty = true)} /></td>
-          <td class="num"
-            ><input type="number" min="0.1" max="20" step="0.5" bind:value={r.factor} oninput={() => (rulesDirty = true)} /> x</td
-          >
-          <td><button class="small" onclick={() => ((rules = rules.filter((_, k) => k !== i)), (rulesDirty = true))}>Remove</button></td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-  <div class="rulebar">
-    <button onclick={() => ((rules = [...rules, { match: '', factor: 2 }]), (rulesDirty = true))}>Add</button>
-    <button class="primary" disabled={!rulesDirty} onclick={saveRules}>Save</button>
-  </div>
-</section>
+<Blocks
+  page="nozzles"
+  blocks={[
+    { id: 'on', title: 'On the printers', width: 3 },
+    { id: 'life', title: 'How long nozzles last', width: 3, show: life.length > 0 },
+    { id: 'off', title: 'Taken off', width: 3, show: removed.length > 0 },
+    { id: 'wear', title: 'Filaments that wear nozzles faster', width: 3 },
+  ]}
+>
+  {#snippet children(id)}
+    {#if id === 'on'}
+      <section class="panel">
+        <h3>On the printers ({installed.length})</h3>
+        {#if !loaded}
+          <p class="dim">Loading...</p>
+        {:else if installed.length === 0}
+          <p class="dim">No nozzles recorded yet. Record them on each printer's page.</p>
+        {:else}
+          <table>
+            <thead>
+              <tr>
+                <th>Printer</th>
+                <th>Nozzle</th>
+                <th class="num">Prints</th>
+                <th class="num">Hours</th>
+                <th class="num">Filament, kg</th>
+                <th>Left to the limit</th>
+                <th>Since</th>
+                <th>Bought</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each installed as n (n.id)}
+                {@const w = wear(n)}
+                <tr>
+                  <td><a href={printerHref(n.printer_id)}>{printer(n.printer_id)}</a>{#if slot(n)}<span class="dim">&nbsp;{slot(n)}</span>{/if}</td>
+                  <td>{kind(n)}{#if n.note}<div class="dim small">{n.note}</div>{/if}</td>
+                  <td class="num">{n.prints}</td>
+                  <td class="num">{hours(n.print_s)}</td>
+                  <td class="num"
+                    >{kg(n.used_g)}{#if n.wear_g > n.used_g + 1}<div class="dim small" title="Counted toward the limit (wear rules below)">
+                        counts as {kg(n.wear_g)}
+                      </div>{/if}</td
+                  >
+                  <td class:warn={w >= 0.9 && w < 1} class:bad={w >= 1}>{left(n) || '-'}</td>
+                  <td class="small">{day(n.installed_at)} <span class="dim">({days(n.installed_at)} d)</span></td>
+                  <td>{@render from(n)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      </section>
+    {:else if id === 'life'}
+      <section class="panel">
+        <h3>How long nozzles last</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Nozzle</th>
+              <th class="num">Taken off</th>
+              <th class="num">Hours</th>
+              <th class="num">Filament, kg</th>
+              <th class="num">Days</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each life as l (l.kind)}
+              <tr>
+                <td>{l.kind}</td>
+                <td class="num">{l.n}</td>
+                <td class="num">{(l.h / l.n).toFixed(0)}</td>
+                <td class="num">{(l.kg / l.n).toFixed(2)}</td>
+                <td class="num">{(l.d / l.n).toFixed(0)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <p class="dim small">Averages per nozzle taken off.</p>
+      </section>
+    {:else if id === 'off'}
+      <section class="panel">
+        <h3>Taken off ({removed.length})</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Printer</th>
+              <th>Nozzle</th>
+              <th class="num">Prints</th>
+              <th class="num">Hours</th>
+              <th class="num">Filament, kg</th>
+              <th>On</th>
+              <th>Bought</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each removed as n (n.id)}
+              <tr>
+                <td><a href={printerHref(n.printer_id)}>{printer(n.printer_id)}</a>{#if slot(n)}<span class="dim">&nbsp;{slot(n)}</span>{/if}</td>
+                <td>{kind(n)}{#if n.note}<div class="dim small">{n.note}</div>{/if}</td>
+                <td class="num">{n.prints}</td>
+                <td class="num">{hours(n.print_s)}</td>
+                <td class="num">{kg(n.used_g)}</td>
+                <td class="small">{day(n.installed_at)} - {day(n.removed_at!)} <span class="dim">({days(n.installed_at, n.removed_at)} d)</span></td>
+                <td>{@render from(n)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
+    {:else if id === 'wear'}
+      <section class="panel">
+        <h3>Filaments that wear nozzles faster</h3>
+        <p class="dim small">
+          Their grams count several times toward a nozzle's kilogram limit. The text is looked for in the material, the spool
+          name and the slicer preset; a short one (3 letters or less, like CF) must be a whole word (PLA-CF), a longer one may
+          be part of a word (Glow in "PLA Glow"). Everything else counts once.
+        </p>
+        <table class="rules">
+          <thead><tr><th>Filament contains</th><th class="num">Counts as</th><th></th></tr></thead>
+          <tbody>
+            {#each rules as r, i (i)}
+              <tr>
+                <td><input bind:value={r.match} maxlength="40" oninput={() => (rulesDirty = true)} /></td>
+                <td class="num"
+                  ><input type="number" min="0.1" max="20" step="0.5" bind:value={r.factor} oninput={() => (rulesDirty = true)} /> x</td
+                >
+                <td><button class="small" onclick={() => ((rules = rules.filter((_, k) => k !== i)), (rulesDirty = true))}>Remove</button></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <div class="rulebar">
+          <button onclick={() => ((rules = [...rules, { match: '', factor: 2 }]), (rulesDirty = true))}>Add</button>
+          <button class="primary" disabled={!rulesDirty} onclick={saveRules}>Save</button>
+        </div>
+      </section>
+    {/if}
+  {/snippet}
+</Blocks>
 
 <style>
   .rules input:not([type='number']) {

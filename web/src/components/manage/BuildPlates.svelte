@@ -18,6 +18,7 @@
   import { toast } from '../../lib/toasts.svelte';
   import { loadPurchaseLines, money, type PurchaseLine } from '../../lib/purchaseLines';
   import PurchasePick from '../PurchasePick.svelte';
+  import Blocks from '../Blocks.svelte';
   import type { PlateSideUse, PlateType, PlateTypeLife, PlateUnitView } from '../../lib/types';
 
   let units = $state<PlateUnitView[]>([]);
@@ -209,134 +210,143 @@
   </form>
 {/if}
 
-<section class="panel">
-  <h3>In use ({active.length})</h3>
-  {#if !loaded}
-    <p class="dim">Loading...</p>
-  {:else if active.length === 0}
-    <p class="dim">No plates entered yet. Add the plates you have; prints count from then on.</p>
-  {:else}
-    <table>
-      <thead>
-        <tr>
-          <th>Plate</th>
-          <th>Belongs to</th>
-          <th>On now</th>
-          <th class="num">Prints</th>
-          <th class="num">Hours</th>
-          <th>Filament</th>
-          <th class="num" title="Prints / hours">Side 1</th>
-          <th class="num" title="Prints / hours">Side 2</th>
-          <th>Since</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each active as u (u.id)}
-          <tr>
-            <td>
-              <b>{u.name}</b> <span class="dim">{u.type_name}</span>
-              {#if u.note}<div class="dim small">{u.note}</div>{/if}
-              {#if u.purchase_item_id && bought[u.purchase_item_id]}{@const l = bought[u.purchase_item_id]}<div class="dim small">
-                  bought {l.bought_on}{l.unit_price ? ', ' + money(l.unit_price, l.currency) : ''}
-                </div>{/if}
-            </td>
-            <td>{label(u.home_printer) || 'any'}</td>
-            <td>
-              {#if u.on_printer}{label(u.on_printer)}{#if u.on_side}, side {u.on_side}{/if}{:else}<span class="dim"
-                  >-</span
-                >{/if}
-            </td>
-            <td class="num">
-              {u.use?.total.prints ?? 0}
-              {#if u.use?.total.failed}<span class="dim small">({u.use.total.failed} failed)</span>{/if}
-            </td>
-            <td class="num">{(u.use?.total.hours ?? 0).toFixed(0)}</td>
-            <td class="small">{grams(u.use?.total.grams)}</td>
-            <td class="num small">{sideText(side(u, 1))}</td>
-            <td class="num small">{u.sides > 1 ? sideText(side(u, 2)) : ''}</td>
-            <td class="small">{day(u.added_at)} <span class="dim">({days(u.added_at)} d)</span></td>
-            <td class="actions">
-              {#if retiring === u.id}
-                <input bind:value={reason} placeholder="why: no longer sticks, damaged..." maxlength="200" />
-                <button class="danger solid" onclick={() => retire(u)}>Thrown away</button>
-                <button onclick={() => (retiring = null)}>Cancel</button>
-              {:else}
-                <button onclick={() => startEdit(u)}>Edit</button>
-                <button class="danger" onclick={() => ((retiring = u.id), (reason = ''))}>Thrown away</button>
-                {#if !u.use}<button class="danger" title="Entered by mistake" onclick={() => remove(u)}>Delete</button>{/if}
-              {/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-    {#if active.some((u) => u.use?.sides.some((s) => s.side === 0))}
-      <p class="dim small">Prints with the side not known count only in the totals.</p>
+<Blocks
+  page="plates"
+  blocks={[
+    { id: 'use', title: 'In use', width: 3 },
+    { id: 'life', title: 'How long plates last', width: 3, show: life.length > 0 },
+    { id: 'gone', title: 'Thrown away', width: 3, show: retired.length > 0 },
+  ]}
+>
+  {#snippet children(id)}
+    {#if id === 'use'}
+      <section class="panel">
+        <h3>In use ({active.length})</h3>
+        {#if !loaded}
+          <p class="dim">Loading...</p>
+        {:else if active.length === 0}
+          <p class="dim">No plates entered yet. Add the plates you have; prints count from then on.</p>
+        {:else}
+          <table>
+            <thead>
+              <tr>
+                <th>Plate</th>
+                <th>Belongs to</th>
+                <th>On now</th>
+                <th class="num">Prints</th>
+                <th class="num">Hours</th>
+                <th>Filament</th>
+                <th class="num" title="Prints / hours">Side 1</th>
+                <th class="num" title="Prints / hours">Side 2</th>
+                <th>Since</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each active as u (u.id)}
+                <tr>
+                  <td>
+                    <b>{u.name}</b> <span class="dim">{u.type_name}</span>
+                    {#if u.note}<div class="dim small">{u.note}</div>{/if}
+                    {#if u.purchase_item_id && bought[u.purchase_item_id]}{@const l = bought[u.purchase_item_id]}<div class="dim small">
+                        bought {l.bought_on}{l.unit_price ? ', ' + money(l.unit_price, l.currency) : ''}
+                      </div>{/if}
+                  </td>
+                  <td>{label(u.home_printer) || 'any'}</td>
+                  <td>
+                    {#if u.on_printer}{label(u.on_printer)}{#if u.on_side}, side {u.on_side}{/if}{:else}<span class="dim"
+                        >-</span
+                      >{/if}
+                  </td>
+                  <td class="num">
+                    {u.use?.total.prints ?? 0}
+                    {#if u.use?.total.failed}<span class="dim small">({u.use.total.failed} failed)</span>{/if}
+                  </td>
+                  <td class="num">{(u.use?.total.hours ?? 0).toFixed(0)}</td>
+                  <td class="small">{grams(u.use?.total.grams)}</td>
+                  <td class="num small">{sideText(side(u, 1))}</td>
+                  <td class="num small">{u.sides > 1 ? sideText(side(u, 2)) : ''}</td>
+                  <td class="small">{day(u.added_at)} <span class="dim">({days(u.added_at)} d)</span></td>
+                  <td class="actions">
+                    {#if retiring === u.id}
+                      <input bind:value={reason} placeholder="why: no longer sticks, damaged..." maxlength="200" />
+                      <button class="danger solid" onclick={() => retire(u)}>Thrown away</button>
+                      <button onclick={() => (retiring = null)}>Cancel</button>
+                    {:else}
+                      <button onclick={() => startEdit(u)}>Edit</button>
+                      <button class="danger" onclick={() => ((retiring = u.id), (reason = ''))}>Thrown away</button>
+                      {#if !u.use}<button class="danger" title="Entered by mistake" onclick={() => remove(u)}>Delete</button>{/if}
+                    {/if}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          {#if active.some((u) => u.use?.sides.some((s) => s.side === 0))}
+            <p class="dim small">Prints with the side not known count only in the totals.</p>
+          {/if}
+        {/if}
+      </section>
+    {:else if id === 'life'}
+      <section class="panel">
+        <h3>How long plates last</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th class="num">Thrown away</th>
+              <th class="num">Prints</th>
+              <th class="num">Hours</th>
+              <th class="num">Days</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each life as l (l.type)}
+              <tr>
+                <td>{l.type_name}</td>
+                <td class="num">{l.retired}</td>
+                <td class="num">{l.prints.toFixed(0)}</td>
+                <td class="num">{l.hours.toFixed(0)}</td>
+                <td class="num">{l.days.toFixed(0)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <p class="dim small">Averages per plate thrown away.</p>
+      </section>
+    {:else if id === 'gone'}
+      <section class="panel">
+        <h3>Thrown away ({retired.length})</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Plate</th>
+              <th class="num">Prints</th>
+              <th class="num">Hours</th>
+              <th>Filament</th>
+              <th>Used</th>
+              <th>Why</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each retired as u (u.id)}
+              <tr>
+                <td><b>{u.name}</b> <span class="dim">{u.type_name}</span></td>
+                <td class="num">{u.use?.total.prints ?? 0}</td>
+                <td class="num">{(u.use?.total.hours ?? 0).toFixed(0)}</td>
+                <td class="small">{grams(u.use?.total.grams)}</td>
+                <td class="small">{day(u.added_at)} - {day(u.retired_at)} ({days(u.added_at, u.retired_at)} d)</td>
+                <td class="small">{u.retire_reason ?? ''}</td>
+                <td class="actions"><button onclick={() => restore(u)}>Back in use</button></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
     {/if}
-  {/if}
-</section>
-
-{#if life.length}
-  <section class="panel">
-    <h3>How long plates last</h3>
-    <table>
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th class="num">Thrown away</th>
-          <th class="num">Prints</th>
-          <th class="num">Hours</th>
-          <th class="num">Days</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each life as l (l.type)}
-          <tr>
-            <td>{l.type_name}</td>
-            <td class="num">{l.retired}</td>
-            <td class="num">{l.prints.toFixed(0)}</td>
-            <td class="num">{l.hours.toFixed(0)}</td>
-            <td class="num">{l.days.toFixed(0)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-    <p class="dim small">Averages per plate thrown away.</p>
-  </section>
-{/if}
-
-{#if retired.length}
-  <section class="panel">
-    <h3>Thrown away ({retired.length})</h3>
-    <table>
-      <thead>
-        <tr>
-          <th>Plate</th>
-          <th class="num">Prints</th>
-          <th class="num">Hours</th>
-          <th>Filament</th>
-          <th>Used</th>
-          <th>Why</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each retired as u (u.id)}
-          <tr>
-            <td><b>{u.name}</b> <span class="dim">{u.type_name}</span></td>
-            <td class="num">{u.use?.total.prints ?? 0}</td>
-            <td class="num">{(u.use?.total.hours ?? 0).toFixed(0)}</td>
-            <td class="small">{grams(u.use?.total.grams)}</td>
-            <td class="small">{day(u.added_at)} - {day(u.retired_at)} ({days(u.added_at, u.retired_at)} d)</td>
-            <td class="small">{u.retire_reason ?? ''}</td>
-            <td class="actions"><button onclick={() => restore(u)}>Back in use</button></td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </section>
-{/if}
+  {/snippet}
+</Blocks>
 
 <style>
   .head {

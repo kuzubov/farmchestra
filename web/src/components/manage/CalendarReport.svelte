@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { calendarReport } from '../../lib/api';
   import type { CalendarDay, CalendarReport } from '../../lib/api';
+  import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
 
   type Metric = 'hours' | 'good' | 'grams';
@@ -156,6 +157,7 @@
 </div>
 
 {#if report}
+  {@const rep = report}
   {@const t = totals}
   <div class="tiles">
     <div class="tile">
@@ -183,98 +185,112 @@
     </div>
   </div>
 
-  <section class="panel">
-    <div class="scroll">
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        width={W}
-        height={H}
-        class="cal"
-        role="img"
-        aria-label={`Calendar of ${report.year}`}
-        onmouseleave={() => (hover = null)}
-      >
-        {#each months as m (m.col)}
-          <text x={left + m.col * (cell + gap)} y="11" class="axis">{m.label}</text>
-        {/each}
-        {#each ['Mon', 'Wed', 'Fri'] as d, i (d)}
-          <text x="0" y={top + (i * 2 + 1) * (cell + gap) - 3} class="axis">{d}</text>
-        {/each}
-        {#each cols as c, ci (ci)}
-          {#each c as d, ri (ri)}
-            {#if d}
-              {@const lv = level(value(d))}
-              <rect
-                x={left + ci * (cell + gap)}
-                y={top + ri * (cell + gap)}
-                width={cell}
-                height={cell}
-                rx="3"
-                class={`d l${lv}`}
-                class:future={d.date > today}
-                class:today={d.date === today}
-                class:hot={hover?.day.date === d.date}
-                role="presentation"
-                onmouseenter={() => (hover = { day: d, x: left + ci * (cell + gap), y: top + ri * (cell + gap) })}
-              />
+  <Blocks
+    page="report-calendar"
+    blocks={[
+      { id: 'days', title: 'Day by day', width: 3 },
+      { id: 'months', title: 'By month', width: 3 },
+    ]}
+  >
+    {#snippet children(id)}
+      {#if id === 'days'}
+        <section class="panel">
+          <h3>Day by day</h3>
+          <div class="scroll">
+            <svg
+              viewBox={`0 0 ${W} ${H}`}
+              width={W}
+              height={H}
+              class="cal"
+              role="img"
+              aria-label={`Calendar of ${rep.year}`}
+              onmouseleave={() => (hover = null)}
+            >
+              {#each months as m (m.col)}
+                <text x={left + m.col * (cell + gap)} y="11" class="axis">{m.label}</text>
+              {/each}
+              {#each ['Mon', 'Wed', 'Fri'] as d, i (d)}
+                <text x="0" y={top + (i * 2 + 1) * (cell + gap) - 3} class="axis">{d}</text>
+              {/each}
+              {#each cols as c, ci (ci)}
+                {#each c as d, ri (ri)}
+                  {#if d}
+                    {@const lv = level(value(d))}
+                    <rect
+                      x={left + ci * (cell + gap)}
+                      y={top + ri * (cell + gap)}
+                      width={cell}
+                      height={cell}
+                      rx="3"
+                      class={`d l${lv}`}
+                      class:future={d.date > today}
+                      class:today={d.date === today}
+                      class:hot={hover?.day.date === d.date}
+                      role="presentation"
+                      onmouseenter={() => (hover = { day: d, x: left + ci * (cell + gap), y: top + ri * (cell + gap) })}
+                    />
+                  {/if}
+                {/each}
+              {/each}
+            </svg>
+            {#if hover}
+              {@const d = hover.day}
+              <div class="tip" style:left={`${Math.min(Math.max(hover.x - 80, 0), W - 180)}px`} style:top={`${hover.y + cell + 8}px`}>
+                <div class="tk">{longDate(d.date)}</div>
+                {#if d.hours > 0 || d.good || d.failed}
+                  <div><strong>{d.good}</strong> good{d.failed ? `, ${d.failed} not` : ''}</div>
+                  <div>{hours(d.hours)} printing &middot; {kg(d.grams)}</div>
+                {:else}
+                  <div class="dim">{d.date > today ? 'not yet' : 'no printing'}</div>
+                {/if}
+              </div>
             {/if}
-          {/each}
-        {/each}
-      </svg>
-      {#if hover}
-        {@const d = hover.day}
-        <div class="tip" style:left={`${Math.min(Math.max(hover.x - 80, 0), W - 180)}px`} style:top={`${hover.y + cell + 8}px`}>
-          <div class="tk">{longDate(d.date)}</div>
-          {#if d.hours > 0 || d.good || d.failed}
-            <div><strong>{d.good}</strong> good{d.failed ? `, ${d.failed} not` : ''}</div>
-            <div>{hours(d.hours)} printing &middot; {kg(d.grams)}</div>
-          {:else}
-            <div class="dim">{d.date > today ? 'not yet' : 'no printing'}</div>
-          {/if}
-        </div>
+          </div>
+          <div class="legend">
+            <span class="dim small">less</span>
+            {#each [0, 1, 2, 3, 4] as lv (lv)}
+              <span class={`sw l${lv}`}></span>
+            {/each}
+            <span class="dim small">more</span>
+            <span class="dim small sep">darkest = {max > 0 ? show(metric, max) : '-'} a day</span>
+          </div>
+        </section>
+      {:else if id === 'months'}
+        <section class="panel">
+          <h3>By month</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th class="num">Good prints</th>
+                <th class="num">Not good</th>
+                <th class="num">Print hours</th>
+                <th class="num">Filament</th>
+                <th class="num">Days with printing</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each byMonth as m (m.month)}
+                <tr class:empty={!m.hours && !m.good && !m.failed}>
+                  <td>{monthName(m.month)}</td>
+                  <td class="num">{m.good || '-'}</td>
+                  <td class="num">{m.failed || '-'}</td>
+                  <td class="num">{m.hours ? hours(m.hours) : '-'}</td>
+                  <td class="num">{m.grams ? kg(m.grams) : '-'}</td>
+                  <td class="num">{m.active || '-'}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          <p class="note dim">
+            Print hours add up all printers ({rep.printers} now; a day can have up to {rep.printers * 24} h). A print over
+            midnight counts on both days; prints and filament count on the day the print ended.
+          </p>
+        </section>
       {/if}
-    </div>
-    <div class="legend">
-      <span class="dim small">less</span>
-      {#each [0, 1, 2, 3, 4] as lv (lv)}
-        <span class={`sw l${lv}`}></span>
-      {/each}
-      <span class="dim small">more</span>
-      <span class="dim small sep">darkest = {max > 0 ? show(metric, max) : '-'} a day</span>
-    </div>
-  </section>
+    {/snippet}
+  </Blocks>
 
-  <section class="panel">
-    <h3>By month</h3>
-    <table>
-      <thead>
-        <tr>
-          <th>Month</th>
-          <th class="num">Good prints</th>
-          <th class="num">Not good</th>
-          <th class="num">Print hours</th>
-          <th class="num">Filament</th>
-          <th class="num">Days with printing</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each byMonth as m (m.month)}
-          <tr class:empty={!m.hours && !m.good && !m.failed}>
-            <td>{monthName(m.month)}</td>
-            <td class="num">{m.good || '-'}</td>
-            <td class="num">{m.failed || '-'}</td>
-            <td class="num">{m.hours ? hours(m.hours) : '-'}</td>
-            <td class="num">{m.grams ? kg(m.grams) : '-'}</td>
-            <td class="num">{m.active || '-'}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-    <p class="note dim">
-      Print hours add up all printers ({report.printers} now; a day can have up to {report.printers * 24} h). A print over
-      midnight counts on both days; prints and filament count on the day the print ended.
-    </p>
-  </section>
 {:else}
   <p class="dim">Loading...</p>
 {/if}
