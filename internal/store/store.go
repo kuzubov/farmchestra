@@ -1027,17 +1027,38 @@ func (s *Store) InsertEvent(ctx context.Context, e printer.Event) (int64, error)
 
 // ListEvents returns the newest events first; printerID may be empty for all printers.
 func (s *Store) ListEvents(ctx context.Context, printerID string, limit int) ([]printer.Event, error) {
+	return s.listEvents(ctx, printerID, "", limit, 0)
+}
+
+// notIgnored leaves out the errors whose code the farm ignores.
+const notIgnored = ` AND NOT (kind IN ('hms_error', 'hms_cleared', 'print_error')
+	AND COALESCE(json_extract(data, '$.code'), '') IN (SELECT code FROM hms_rules WHERE level = 'ignore'))`
+
+// EventsPage returns a page of the events of a printer, newest first, without
+// the errors the farm ignores, and how many there are in all.
+func (s *Store) EventsPage(ctx context.Context, printerID string, limit, offset int) ([]printer.Event, int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM printer_events WHERE (? = '' OR printer_id = ?)`+notIgnored,
+		printerID, printerID).Scan(&n)
+	if err != nil {
+		return nil, 0, err
+	}
+	l, err := s.listEvents(ctx, printerID, notIgnored, limit, max(offset, 0))
+	return l, n, err
+}
+
+func (s *Store) listEvents(ctx context.Context, printerID, where string, limit, offset int) ([]printer.Event, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 100
 	}
-	q := `SELECT id, printer_id, ts, kind, message, data FROM printer_events`
+	q := `SELECT id, printer_id, ts, kind, message, data FROM printer_events WHERE 1`
 	args := []any{}
 	if printerID != "" {
-		q += ` WHERE printer_id = ?`
+		q += ` AND printer_id = ?`
 		args = append(args, printerID)
 	}
-	q += ` ORDER BY id DESC LIMIT ?`
-	args = append(args, limit)
+	q += where + ` ORDER BY id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, offset)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {

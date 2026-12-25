@@ -1,12 +1,17 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { live } from '../lib/live.svelte';
-  import { printerEvents, readChip, setSlot, updatePrinter } from '../lib/api';
-  import { displayName, eta, eventLevel, fmtMinutes, isActive, jobTitle, temp } from '../lib/format';
+  import { readChip, setSlot, updatePrinter } from '../lib/api';
+  import { displayName, eta, fmtMinutes, isActive, jobTitle, temp, visibleErrors } from '../lib/format';
   import { toast } from '../lib/toasts.svelte';
-  import type { FarmEvent, Tray } from '../lib/types';
+  import type { Tray } from '../lib/types';
   import { slotName, trayLeft } from '../lib/format';
   import KnownSpools from '../components/KnownSpools.svelte';
   import FilamentPicker, { type Choice } from '../components/FilamentPicker.svelte';
+  import { printerLayout } from '../lib/layout.svelte';
+  import Block from '../components/Block.svelte';
+  import EventsPanel from '../components/EventsPanel.svelte';
+  import Icon from '../components/Icon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import BedClear from '../components/BedClear.svelte';
   import PlatePicker from '../components/PlatePicker.svelte';
@@ -26,26 +31,32 @@
 
   const p = $derived(live.printers[id]);
 
-  // Event history: loaded once per printer, then extended from the live feed.
-  let history = $state<FarmEvent[]>([]);
-  let since = 0;
-  $effect(() => {
-    const pid = id;
-    history = [];
-    since = Date.now();
-    printerEvents(pid, 100)
-      .then((evs) => (history = evs))
-      .catch(() => {});
+  onMount(() => {
+    printerLayout.arranging = false;
+    void printerLayout.load();
   });
-  // Error events are colored by the current rules; ignored codes are hidden.
-  const events = $derived(
-    [
-      ...live.events.filter((e) => e.printer_id === id && Date.parse(e.time) >= since && !history.some((h) => h.id === e.id)),
-      ...history,
-    ]
-      .map((e) => ({ ...e, level: eventLevel(e, live.rules) }))
-      .filter((e) => e.level !== 'ignore'),
-  );
+  const titles: Record<string, string> = {
+    job: 'Job',
+    temperatures: 'Temperatures',
+    filament: 'Filament',
+    plate: 'Build plate',
+    nozzles: 'Nozzles',
+    jobs: 'Print jobs',
+    events: 'Events',
+    slots: 'Slots and PTFE tubes',
+    consumables: 'Consumables',
+    service: 'Service',
+    storage: 'Storage',
+    device: 'Device',
+  };
+  // Said beside the title of the Job block while it is closed.
+  const jobNote = $derived.by(() => {
+    if (!p) return '';
+    const n = visibleErrors(p).filter((e) => e.level !== 'info').length;
+    return [isActive(p) ? `${p.progress}%, ${eta(p, live.now) || '-'} left` : '', n ? `${n} ${n === 1 ? 'message' : 'messages'} of the printer` : '']
+      .filter(Boolean)
+      .join(' - ');
+  });
 
   // Saying what filament is in a slot (tap a slot in the Filament block).
   let slotSel = $state<{ unit: number; slot: number; ext?: number } | null>(null);
@@ -124,14 +135,6 @@
       saving = false;
     }
   }
-
-  function fmtTime(t: string): string {
-    const d = new Date(t);
-    const today = new Date().toDateString() === d.toDateString();
-    return today
-      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  }
 </script>
 
 <a class="back dim" href="#/printers">&larr; All printers</a>
@@ -159,117 +162,122 @@
       <button class="camb" title="Live camera view while the window is open" onclick={() => p && openCamera(p, true)}>Live</button>
     {/if}
     <PrinterActions {p} />
+    <button
+      class="arrange"
+      class:primary={printerLayout.arranging}
+      title="Move the blocks of this page and set their width, for all printers"
+      onclick={() => (printerLayout.arranging = !printerLayout.arranging)}
+      ><Icon name="layout-dashboard" /> {printerLayout.arranging ? 'Done' : 'Arrange'}</button
+    >
   </div>
+  {#if printerLayout.arranging}
+    <div class="hint">
+      <span>Drag a block by its bar and choose its width. The page looks the same for all printers; changes are saved at once.</span>
+      <button onclick={() => printerLayout.reset()}>Back to the original layout</button>
+    </div>
+  {/if}
 
   <div class="layout">
-    <div class="col">
-      <section class="panel">
-        <h3>Job</h3>
-        <BedClear {p} />
-        {#if isActive(p)}
-          <div class="job">{jobTitle(p)}</div>
-          {#if p.stage}<div class="dim">{p.stage}</div>{/if}
-          <ProgressBar {p} />
-          <dl>
-            <dt>Remaining</dt>
-            <dd>{eta(p, live.now) || '-'}</dd>
-            {#if p.total_layers > 0}<dt>Layer</dt><dd>{p.layer} / {p.total_layers}</dd>{/if}
-          </dl>
-        {:else if p.job && p.online}
-          <div class="job">{p.job}</div>
-          <div class="dim">Last job, {p.state}{p.remaining_min > 0 ? `, ${fmtMinutes(p.remaining_min)} left` : ''}</div>
-        {:else}
-          <div class="dim">{p.online ? 'No active job' : 'Printer is offline'}</div>
+    {#each printerLayout.blocks as b (b.id)}
+      <Block layout={printerLayout} block={b} title={titles[b.id]} note={b.id === 'job' ? jobNote : ''}>
+        {#if b.id === 'job'}
+          <section class="panel">
+            <h3>Job</h3>
+            <BedClear {p} />
+            {#if isActive(p)}
+              <div class="job">{jobTitle(p)}</div>
+              {#if p.stage}<div class="dim">{p.stage}</div>{/if}
+              <ProgressBar {p} />
+              <dl>
+                <dt>Remaining</dt>
+                <dd>{eta(p, live.now) || '-'}</dd>
+                {#if p.total_layers > 0}<dt>Layer</dt><dd>{p.layer} / {p.total_layers}</dd>{/if}
+              </dl>
+            {:else if p.job && p.online}
+              <div class="job">{p.job}</div>
+              <div class="dim">Last job, {p.state}{p.remaining_min > 0 ? `, ${fmtMinutes(p.remaining_min)} left` : ''}</div>
+            {:else}
+              <div class="dim">{p.online ? 'No active job' : 'Printer is offline'}</div>
+            {/if}
+            {#if p.errors?.length || p.print_error}
+              <div class="errors">
+                <ErrorList {p} editable />
+              </div>
+            {/if}
+          </section>
+        {:else if b.id === 'plate'}
+          <section class="panel">
+            <h3>Build plate</h3>
+            <PlatePicker {p} />
+            {#if p.plate_code && p.plate?.code !== p.plate_code}
+              <div class="dim" style="font-size: 12px; margin-top: 4px">The printer last read plate code {p.plate_code}.</div>
+            {/if}
+          </section>
+        {:else if b.id === 'filament'}
+          <section class="panel">
+            <h3>Filament</h3>
+            {#if !p.online}
+              <div class="dim">The printer is offline</div>
+            {:else if p.trays?.length}
+              <Materials {p} onpick={pickSlot} />
+              <div class="dim tap-hint">Tap a slot to say what filament is in it.</div>
+            {:else}
+              <div class="dim">No filament info</div>
+            {/if}
+          </section>
+        {:else if b.id === 'temperatures'}
+          <section class="panel">
+            <h3>Temperatures</h3>
+            {#if p.online}
+              <dl>
+                {#each p.extruders?.length ? p.extruders : [{ id: 0, label: '', temp: p.nozzle_temp, target: p.nozzle_target, nozzle_diameter: 0, nozzle_type: '' }] as ex}
+                  <dt>Nozzle{ex.label ? ` ${ex.label}` : ''}</dt>
+                  <dd>
+                    {temp(ex.temp, ex.target)}
+                    {#if ex.nozzle_diameter}<span class="dim"> &middot; {ex.nozzle_diameter} mm {ex.nozzle_type || ''}</span>{/if}
+                  </dd>
+                {/each}
+                <dt>Bed</dt>
+                <dd>{temp(p.bed_temp, p.bed_target)}</dd>
+                {#if p.chamber_temp}<dt>Chamber</dt><dd>{temp(p.chamber_temp, 0)}</dd>{/if}
+              </dl>
+            {:else}
+              <div class="dim">The printer is offline</div>
+            {/if}
+          </section>
+        {:else if b.id === 'device'}
+          <section class="panel">
+            <h3>Device</h3>
+            <dl>
+              <dt>Model</dt>
+              <dd>{p.product_name || p.model || '-'}</dd>
+              <dt>Address</dt>
+              <dd class="mono">{p.host || '-'}</dd>
+              {#if p.mac}<dt>MAC</dt><dd class="mono">{p.mac}</dd>{/if}
+              {#if p.serial}<dt>Serial</dt><dd class="mono">{p.serial}</dd>{/if}
+              {#if p.firmware}<dt>Firmware</dt><dd>{p.firmware}</dd>{/if}
+              {#if p.wifi}<dt>Wi-Fi</dt><dd>{p.wifi}</dd>{/if}
+              <dt>Internal ID</dt>
+              <dd class="mono dim">{p.id}</dd>
+            </dl>
+          </section>
+        {:else if b.id === 'nozzles'}
+          <NozzlesPanel {p} />
+        {:else if b.id === 'slots'}
+          <SlotWear {p} />
+        {:else if b.id === 'consumables'}
+          <ConsumablesPanel {p} />
+        {:else if b.id === 'service'}
+          <ServicePanel {p} />
+        {:else if b.id === 'jobs'}
+          <JobsPanel {p} />
+        {:else if b.id === 'storage'}
+          <StoragePanel {p} />
+        {:else if b.id === 'events'}
+          <EventsPanel {p} />
         {/if}
-        {#if p.errors?.length || p.print_error}
-          <div class="errors">
-            <ErrorList {p} editable />
-          </div>
-        {/if}
-      </section>
-
-      <div class="pair">
-        <section class="panel">
-          <h3>Build plate</h3>
-          <PlatePicker {p} />
-          {#if p.plate_code && p.plate?.code !== p.plate_code}
-            <div class="dim" style="font-size: 12px; margin-top: 4px">The printer last read plate code {p.plate_code}.</div>
-          {/if}
-        </section>
-        <NozzlesPanel {p} />
-      </div>
-      <div class="pair">
-        <SlotWear {p} />
-        <ConsumablesPanel {p} />
-      </div>
-      <ServicePanel {p} />
-
-      {#if p.online}
-        <div class="pair">
-        <section class="panel">
-          <h3>Filament</h3>
-          {#if p.trays?.length}
-            <Materials {p} onpick={pickSlot} />
-            <div class="dim tap-hint">Tap a slot to say what filament is in it.</div>
-          {:else}
-            <div class="dim">No filament info</div>
-          {/if}
-        </section>
-
-        <section class="panel">
-          <h3>Temperatures</h3>
-          <dl>
-            {#each p.extruders?.length ? p.extruders : [{ id: 0, label: '', temp: p.nozzle_temp, target: p.nozzle_target, nozzle_diameter: 0, nozzle_type: '' }] as ex}
-              <dt>Nozzle{ex.label ? ` ${ex.label}` : ''}</dt>
-              <dd>
-                {temp(ex.temp, ex.target)}
-                {#if ex.nozzle_diameter}<span class="dim"> &middot; {ex.nozzle_diameter} mm {ex.nozzle_type || ''}</span>{/if}
-              </dd>
-            {/each}
-            <dt>Bed</dt>
-            <dd>{temp(p.bed_temp, p.bed_target)}</dd>
-            {#if p.chamber_temp}<dt>Chamber</dt><dd>{temp(p.chamber_temp, 0)}</dd>{/if}
-          </dl>
-        </section>
-        </div>
-      {/if}
-
-      <JobsPanel {p} />
-
-      <StoragePanel {p} />
-
-      <section class="panel">
-        <h3>Device</h3>
-        <dl>
-          <dt>Model</dt>
-          <dd>{p.product_name || p.model || '-'}</dd>
-          <dt>Address</dt>
-          <dd class="mono">{p.host || '-'}</dd>
-          {#if p.mac}<dt>MAC</dt><dd class="mono">{p.mac}</dd>{/if}
-          {#if p.serial}<dt>Serial</dt><dd class="mono">{p.serial}</dd>{/if}
-          {#if p.firmware}<dt>Firmware</dt><dd>{p.firmware}</dd>{/if}
-          {#if p.wifi}<dt>Wi-Fi</dt><dd>{p.wifi}</dd>{/if}
-          <dt>Internal ID</dt>
-          <dd class="mono dim">{p.id}</dd>
-        </dl>
-      </section>
-    </div>
-
-    <section class="panel events">
-      <h3>Events</h3>
-      {#if !events.length}
-        <div class="dim">No events yet</div>
-      {:else}
-        <ul>
-          {#each events as e (e.id ?? e.time + e.kind)}
-            <li class="{e.kind} lvl-{e.level}">
-              <span class="t dim">{fmtTime(e.time)}</span>
-              <span>{e.message}</span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
+      </Block>
+    {/each}
   </div>
 {/if}
 
@@ -388,25 +396,26 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
-    gap: var(--gap);
-    align-items: start;
-  }
-  .col {
-    display: flex;
-    flex-direction: column;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--gap);
   }
-  .pair {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--gap);
-    align-items: start;
+  @media (max-width: 1100px) {
+    .layout {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   @media (max-width: 700px) {
-    .pair {
-      grid-template-columns: 1fr;
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
     }
+  }
+  .hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin-bottom: 14px;
+    color: var(--text-dim);
   }
   .job {
     font-weight: 600;
@@ -429,46 +438,6 @@
     margin-top: 12px;
     padding-top: 10px;
     border-top: 1px solid var(--border);
-  }
-  .events ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    max-height: 70vh;
-    overflow-y: auto;
-  }
-  .events li {
-    display: flex;
-    gap: 10px;
-    padding: 5px 0;
-    border-bottom: 1px solid var(--border);
-    font-size: 13px;
-  }
-  .events .t {
-    flex: none;
-    font-family: var(--mono);
-    font-size: 12px;
-  }
-  .events li.print_failed,
-  .events li.lvl-critical {
-    color: var(--danger);
-  }
-  .events li.hms_cleared.hms_cleared {
-    color: var(--text-dim);
-  }
-  .events li.lvl-warning {
-    color: var(--warn);
-  }
-  .events li.lvl-info {
-    color: var(--text-dim);
-  }
-  .events li.print_finished {
-    color: var(--st-finished);
-  }
-  @media (max-width: 900px) {
-    .layout {
-      grid-template-columns: 1fr;
-    }
   }
   /* Camera views are for a computer: not on a phone. */
   @media (max-width: 640px) {

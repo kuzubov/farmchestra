@@ -92,9 +92,9 @@
   }
 </script>
 
-{#if rows.length}
-  <section class="panel">
-    <h3>Slots and PTFE tubes</h3>
+<section class="panel">
+  <h3>Slots and PTFE tubes</h3>
+  {#if rows.length}
     <table>
       <tbody>
         {#each rows as r (r.key)}
@@ -127,10 +127,15 @@
       Filament fed through each slot since its tube was changed. The tube and feeder of a busy slot wear first; the farm
       puts new spools into the least worn of alike slots. A new tube keeps the old one's limit.
     </p>
-  </section>
-{/if}
+  {:else}
+    <div class="dim">No slots known yet</div>
+  {/if}
+</section>
 
 <style>
+  section {
+    overflow-x: auto;
+  }
   table {
     width: 100%;
     border-collapse: collapse;
@@ -140,6 +145,7 @@
     vertical-align: middle;
   }
   .slot {
+    white-space: nowrap;
     width: 3em;
     font-weight: 600;
   }

@@ -23,6 +23,9 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 - Creality K2: errors the printer sends with a code are shown like those of a Bambu printer. While the printer heats and feeds the
   filament after a pause, the pages say "resuming" and offer no second Resume.
 - Slots show a badge for spools with a chip, and the grams left by the farm's count. The check before a print uses that count.
+- Printer page: the blocks can be arranged ("Arrange"): drag them into another order and make them one, two or three columns wide.
+  Every block can be closed and opened by the arrow at its title. The layout is one for all printers and all browsers. Blocks
+  take the whole height of their row. Events come in pages like the print jobs, back to the first one.
 
 ## [1.2.0] - 2026-12-24
 

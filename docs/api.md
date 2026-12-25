@@ -20,7 +20,8 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/operator/asks/{id}/answer` | What a spool is: `{"same":true}` or `{"profile_id","color"}` / `{"type","color"}`; an idle Bambu printer gets the slot set |
 | `POST /api/operator/errors/hide` | `{"printer_id", "code"}`: hide an error the printer keeps reporting although nothing is to be done (operator page "Hide"); it shows again once the printer has not reported it for 2 min and then does |
 | `POST /api/operator/loads` | `{"printer_id", "task_id", "task_name", "plate", "items": [{"unit", "slot", "slot_name", "material", "color", "color_name", "out", "grams"}]}`: calls the operator to a printer to put spools in (a card on the operator page; one per printer, a new one replaces the old; closed when the printer starts a print). `DELETE /api/operator/loads/{id}` closes it |
-| `GET /api/events?printer=<id>&limit=<n>` | stored events, newest first |
+| `GET /api/events?printer=<id>&limit=<n>` | stored events, newest first; with `&offset=<n>` a page of them without the errors the farm ignores, `X-Total-Count` = how many in all |
+| `GET`, `PUT /api/layouts/{page}` | how the blocks of a page are arranged, for all printers: `[{"id", "width": 1 to 3, "closed"}]` in their order; empty = the page's own layout. Pages: `printer` |
 | `GET /api/printers/{id}/files?dir=/` | list one storage folder (folder sizes are totals) |
 | `POST /api/printers/{id}/files/delete` | `{"paths": [...]}`, returns deleted count and rejected files |
 | `POST /api/printers/{id}/storage/scan` | rescan storage now; the result is also in the printer status |

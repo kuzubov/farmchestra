@@ -127,6 +127,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/media", s.handleMediaList)
 	mux.HandleFunc("GET /media/{id}", s.handleMediaFile)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
+	mux.HandleFunc("GET /api/layouts/{page}", s.handleLayout)
+	mux.HandleFunc("PUT /api/layouts/{page}", s.handleSaveLayout)
 	mux.HandleFunc("GET /api/hms/catalog", s.handleCatalog)
 	mux.HandleFunc("POST /api/hms/catalog", s.handleImportCatalog)
 	mux.HandleFunc("GET /api/hms/rules", s.handleRules)
@@ -644,8 +646,20 @@ func (s *Server) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	evs, err := s.store.ListEvents(r.Context(), r.URL.Query().Get("printer"), limit)
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if q.Has("offset") {
+		offset, _ := strconv.Atoi(q.Get("offset"))
+		evs, n, err := s.store.EventsPage(r.Context(), q.Get("printer"), limit, offset)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("X-Total-Count", strconv.Itoa(n))
+		writeJSON(w, http.StatusOK, evs)
+		return
+	}
+	evs, err := s.store.ListEvents(r.Context(), q.Get("printer"), limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -392,8 +392,28 @@ export function deleteHMSRule(code: string): Promise<unknown> {
   return call('DELETE', `/api/hms/rules/${encodeURIComponent(code)}`);
 }
 
-export function printerEvents(id: string, limit = 50): Promise<FarmEvent[]> {
-  return call('GET', `/api/events?printer=${encodeURIComponent(id)}&limit=${limit}`);
+/** A page of a printer's events, newest first, without the ignored errors. */
+export async function printerEventsPage(id: string, limit: number, offset: number): Promise<{ events: FarmEvent[]; total: number }> {
+  const r = await fetch(`/api/events?printer=${encodeURIComponent(id)}&limit=${limit}&offset=${offset}`);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `${r.status} ${r.statusText}`);
+  return { events: data as FarmEvent[], total: Number(r.headers.get('X-Total-Count') ?? (data as FarmEvent[]).length) };
+}
+
+/** A block of a page that can be arranged. */
+export interface LayoutBlock {
+  id: string;
+  width: number; // columns, 1 to 3
+  closed?: boolean;
+}
+
+export function getLayout(page: string): Promise<LayoutBlock[]> {
+  return call('GET', `/api/layouts/${page}`);
+}
+
+/** Saves how the blocks of a page are arranged; an empty list = the page's own layout. */
+export function saveLayout(page: string, blocks: LayoutBlock[]): Promise<{ ok: boolean }> {
+  return call('PUT', `/api/layouts/${page}`, blocks);
 }
 
 export interface AddPrinterRequest {
