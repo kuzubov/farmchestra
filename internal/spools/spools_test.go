@@ -254,6 +254,28 @@ func TestSwitch(t *testing.T) {
 	}
 }
 
+// A print sent past the farm has no parts to book; its spools still end, also
+// when the printer sends no message about it.
+func TestSwitchDirectPrint(t *testing.T) {
+	f := setup(t)
+	pr := printer.StatePrinting
+	f.see("h2", printer.StateIdle, 0, nil, chip(0, "A", 1), plain(1))
+	if err := f.st.StartJob(f.ctx, &store.Job{PrinterID: "h2", Name: "direct", StartedAt: f.now.Add(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	f.see("h2", pr, 5, nil, on(chip(0, "A", 1)), plain(1))
+	f.see("h2", pr, 10, nil, on(none(0)), plain(1))
+	if l, _ := f.st.SpoolRunouts(f.ctx); len(l) != 0 {
+		t.Fatalf("too early: %+v", l)
+	}
+	f.see("h2", pr, 12, nil, none(0), on(plain(1)))
+	f.see("h2", pr, 13, []string{"0700_2000_0003_0002"}, none(0), on(plain(1)))
+	if l, _ := f.st.SpoolRunouts(f.ctx); len(l) != 1 || l[0].Spool != "A" {
+		t.Fatalf("runouts %+v", l)
+	}
+	f.wantLeft("A", 0)
+}
+
 // A spool changed by hand in a pause did not run out.
 func TestChangedByHand(t *testing.T) {
 	f := setup(t)

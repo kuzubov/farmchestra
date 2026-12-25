@@ -107,7 +107,7 @@
     <td>
       <span class="swatch" style:background={'#' + s.color}></span>
       <strong>{s.name || s.type}</strong>
-      <span class="dim mono small" title={`Chip ${s.uuid}`}>{s.uuid.slice(0, 6)}</span>
+      <span class="dim mono small" title={`Chip ${s.uuid}`}>chip {s.uuid.slice(0, 6)}</span>
       {#if s.note}<div class="dim small">{s.note}</div>{/if}
     </td>
     <td>
@@ -162,7 +162,8 @@
             void change(s, { empty: true, ...(typeof off?.over === 'number' ? { over_g: off.over } : {}) });
           }}
         >
-          <label>Left on it, about <input type="number" min="0" max="20000" step="1" bind:value={off.over} class="w-g" /> g (if you know)</label>
+          <label>Left on it, about <input type="number" min="0" max="20000" step="1" bind:value={off.over} class="w-g" /> g</label>
+          <span class="dim small">0 = used up to the end, empty = not known</span>
           <button class="primary" disabled={saving}>Write off</button>
           <button type="button" onclick={() => (off = null)}>Cancel</button>
           <span class="dim small">For a spool you throw away or finish without its chip.</span>

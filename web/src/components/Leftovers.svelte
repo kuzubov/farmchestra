@@ -92,8 +92,20 @@
   });
   const option = (key: string) => options.find((o) => o.key === key)?.f;
 
+  // What a person set on the printer for a spool without a chip is taken as
+  // said, unless something else is picked here.
+  const OWN = 'own';
+  function own(t: Tray): LeftFilament | undefined {
+    const c = (t.color ?? '').slice(0, 6).toUpperCase();
+    if (t.empty || byChip(t) || !same(t.type, material) || !/^[0-9A-F]{6}$/.test(c)) return undefined;
+    const l = stock.find((x) => same(x.material, material) && same(x.color.replace('#', ''), c));
+    return { type: material, color: c, name: `${material} ${l?.color_name || '#' + c}` };
+  }
+  const pick = (t: Tray) => said[k(t)] ?? (own(t) ? OWN : '');
+  const content = (t: Tray) => (pick(t) === OWN ? own(t) : option(pick(t)));
+
   const taking = $derived(slots.filter((t) => t.empty || !byChip(t) || same(t.type, material)));
-  const missing = $derived(taking.filter((t) => !t.empty && !byChip(t) && !option(said[k(t)] ?? '')));
+  const missing = $derived(taking.filter((t) => !t.empty && !byChip(t) && !content(t)));
   const free = $derived(['idle', 'finished', 'failed', 'bed'].includes(farmState(p)));
 
   async function run(f: () => Promise<unknown>, ok: string) {
@@ -121,7 +133,7 @@
           slots: taking.map((t) => ({
             unit: t.unit,
             slot: t.slot,
-            filament: t.empty || byChip(t) ? undefined : option(said[k(t)]),
+            filament: t.empty || byChip(t) ? undefined : content(t),
           })),
           next: plan,
         }),
@@ -152,9 +164,10 @@
   const inUse = $derived((view?.slots ?? []).filter((s) => s.state !== 'empty').length);
 </script>
 
-{#snippet choose(value: string, onpick: (key: string) => void, label: string)}
+{#snippet choose(value: string, onpick: (key: string) => void, label: string, set?: LeftFilament)}
   <select {value} disabled={busy} aria-label={label} onchange={(e) => onpick(e.currentTarget.value)}>
     <option value="">What is it?</option>
+    {#if set}<option value={OWN}>{set.name} - as set on the printer</option>{/if}
     {#each options as o (o.key)}<option value={o.key}>{o.text}</option>{/each}
   </select>
 {/snippet}
@@ -233,8 +246,8 @@
             <span>{t.brand || t.type}</span>
             <span class="dim">{same(t.type, material) ? 'by its chip' : `not ${material}: left out`}</span>
           {:else}
-            <span class="sw" style:background={bg(option(said[k(t)] ?? ''))}></span>
-            {@render choose(said[k(t)] ?? '', (key) => (said[k(t)] = key), `What is in ${slotName(p, t)}`)}
+            <span class="sw" class:any={content(t)?.color === ANY} style:background={bg(content(t))}></span>
+            {@render choose(pick(t), (key) => (said[k(t)] = key), `What is in ${slotName(p, t)}`, own(t))}
           {/if}
         </div>
       {/each}

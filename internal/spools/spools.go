@@ -315,7 +315,9 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 					!(p.Run.has(from) && p.Run.has(k)) && !alike(g.Type, g.Color, t.Type, t.Color) {
 					continue
 				}
-				if s.nextFeed(ctx, openFeeds(), from, k, progress, now) {
+				// A print not sent by the farm has no parts to go on with.
+				direct := len(openFeeds()) == 0
+				if s.nextFeed(ctx, openFeeds(), from, k, progress, now) || direct {
 					haveFeeds = false
 					s.usedUp(ctx, st, from, g, now)
 					changed = true
