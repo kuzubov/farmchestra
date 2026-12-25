@@ -4,10 +4,11 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-25
+
 - Filament counted by spool, for spools with a chip: Manager > Spools shows where each is, how many grams are left and what
   was printed from it. A new spool holds what its chip says and the farm takes off what the prints use, in any printer; the rough
-  numbers of the AMS are only shown to compare. When the AMS goes on
-  with the next spool during a print, the grams are split between the two. In a Creality CFS, which cannot read these chips,
+  numbers of the AMS are only shown to compare. When the AMS goes on with the next spool during a print, the grams are split between the two. In a Creality CFS, which cannot read these chips,
   pick the spool from the list of known ones.
 - When a printer reports that a spool ran out, the farm marks it empty and compares its count with what was on the spool; after
   three spools the count is corrected by it. A spool thrown away before its end can be written off. A table shows the grams
@@ -25,7 +26,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 - Slots show a badge for spools with a chip, and the grams left by the farm's count. The check before a print uses that count.
 - Printer page, project page, Manager tabs and reports: the blocks can be arranged ("Arrange"): drag them into another order and
   make them one, two or three columns wide. Every block can be closed and opened by the arrow at its title. Each page has one
-  layout, the same in all browsers, for all printers and all projects. Blocks take the whole height of their row. Events come in pages like the print jobs, back to the first one.
+  layout, the same in all browsers, for all printers and all projects. Blocks take the whole height of their row.
+- Printer page: events come in pages like the print jobs, back to the first one.
 - Operator downtime report: a period without waits no longer leaves the page at "Loading...".
 
 ## [1.2.0] - 2026-12-24
@@ -163,6 +165,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.2.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.1
 [1.2.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.0
 [1.1.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.1.1
 [1.1.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.1.0
