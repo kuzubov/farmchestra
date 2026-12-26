@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-26
+
 - A slot no longer keeps the filament of a spool that is gone. An AMS or a Creality CFS remembers it and gives it to the next spool without a chip,
   also after the printer was off. When a spool ran out, was gone when the printer came on, or was out of the slot for 10 seconds, the farm has the printer forget it
   once the next spool is in and the printer is free: the slot is then unknown until somebody says what is in it. Until then it is
