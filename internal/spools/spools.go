@@ -69,6 +69,18 @@ type stay struct {
 	True     *Filament `json:"true,omitempty"`
 	TrueFrom time.Time `json:"true_from,omitzero"`
 	Ask      bool      `json:"ask,omitempty"`
+	// Ended (an empty slot): the spool before ran out, or the slot was empty
+	// when the printer came on.
+	Ended bool `json:"ended,omitempty"`
+	// Old: what the printer says of the slot is of an earlier spool, noted at
+	// OldAt (forget.go).
+	Old   bool      `json:"old,omitempty"`
+	OldAt time.Time `json:"old_at,omitzero"`
+	// WasType, WasColor: what the slot held before, as the printer knew it.
+	WasType  string `json:"was_type,omitempty"`
+	WasColor string `json:"was_color,omitempty"`
+
+	clears int // how often the printer was told to forget it
 }
 
 // gone is the spool that left a slot during a print, while its tail may still
@@ -92,7 +104,11 @@ type printerState struct {
 
 	watched bool
 	codes   map[string]bool
-	shown   map[hub.SlotRef]printer.SlotSpool
+	// calm: since when nothing goes on in the slots; clearing: slots are
+	// being cleared.
+	calm     time.Time
+	clearing bool
+	shown    map[hub.SlotRef]printer.SlotSpool
 }
 
 // Service follows the slots of all printers.
@@ -214,7 +230,7 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		p.Gone = map[string]*gone{}
 	}
 	if !st.Online {
-		p.watched = false
+		p.watched, p.calm = false, time.Time{}
 		return
 	}
 	if len(st.Trays) == 0 {
@@ -258,13 +274,24 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		switch {
 		case t.Empty:
 			if !cur.In {
+				if !p.watched && !cur.Ended {
+					cur.Ended, changed = true, true
+				}
 				continue
 			}
 			s.tell(ctx, st.ID, k, cur)
 			if p.watched && printing {
-				p.Gone[k] = &gone{stay: *cur, At: now, Fed: p.Active == k}
+				old := p.Gone[k]
+				// The K2 says that a spool ran out before the slot is empty.
+				out := old != nil && old.Out && old.Since.Equal(cur.Since)
+				p.Gone[k] = &gone{stay: *cur, At: now, Fed: p.Active == k, Out: out}
 			}
-			*cur = stay{Since: now}
+			g := p.Gone[k]
+			was := stay{Since: now, Ended: !p.watched || g != nil && g.Out, WasType: cur.Type, WasColor: cur.Color}
+			if was.WasType == "" {
+				was.WasType, was.WasColor = cur.WasType, cur.WasColor
+			}
+			*cur = was
 			changed = true
 			continue
 		case !cur.In:
@@ -272,8 +299,13 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 			if p.Run.has(k) {
 				plan = p.Run.take(p, k, printing)
 			}
-			*cur = stay{Since: now, In: true}
+			old := cur.left(now)
+			*cur = stay{Since: now, In: true, WasType: cur.WasType, WasColor: cur.WasColor}
 			changed = true
+			p.calm = now // it is read from here on
+			if old && !p.Run.has(k) {
+				s.doubt(st.ID, k, cur, now)
+			}
 			if p.watched && printing {
 				s.nextFeed(ctx, openFeeds(), k, k, progress, now)
 				haveFeeds = false
@@ -285,6 +317,17 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 			// Not seen for a while and not read yet: may be another spool.
 			*cur = stay{Since: now, In: true}
 			changed = true
+		}
+		if cur.Old {
+			switch {
+			case t.SpoolUUID != "", t.RFID, s.named(st.ID, k, cur), cur.renamed(t, now.Sub(p.calm)):
+				// The chip says what it is, or a person: in the farm, on the
+				// printer's screen or in a slicer.
+				cur.Old, changed = false, true
+			case !t.Unverified:
+				r := refOf(k) // the farm was restarted
+				s.hub.MarkSlotUnsure(st.ID, r.Unit, r.Slot, r.ExtID, cur.WasType, cur.WasColor)
+			}
 		}
 		if !t.Unidentified && t.Type != "" && (cur.Type != t.Type || cur.Color != t.Color) {
 			cur.Type, cur.Color = t.Type, t.Color
@@ -320,6 +363,7 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 				if s.nextFeed(ctx, openFeeds(), from, k, progress, now) || direct {
 					haveFeeds = false
 					s.usedUp(ctx, st, from, g, now)
+					s.ended(st.ID, p, from, g, now)
 					changed = true
 				}
 			}
@@ -366,6 +410,9 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		p.codes = codes
 	}
 	p.watched = true
+	if s.settleOld(st.ID, p, st) {
+		changed = true
+	}
 	if changed {
 		s.save(ctx)
 		s.show(ctx, st.ID, p)
@@ -435,6 +482,7 @@ func (s *Service) runout(ctx context.Context, st printer.Status, p *printerState
 		return
 	}
 	s.usedUp(ctx, st, k, g, now)
+	s.ended(st.ID, p, k, g, now)
 	// A new spool already in the slot feeds from now, not since it was put in.
 	if cur := p.Slots[k]; cur != nil && cur.In && cur.Since.After(g.At) {
 		for _, f := range feeds() {
@@ -666,6 +714,9 @@ func (s *Service) Refresh(ctx context.Context) {
 			if st, ok := s.hub.Get(id); ok {
 				s.paint(id, p, st)
 			}
+		}
+		if st, ok := s.hub.Get(id); ok && s.settleOld(id, p, st) {
+			s.save(ctx)
 		}
 		s.show(ctx, id, p)
 	}

@@ -96,11 +96,71 @@ func (d *Driver) SetSlot(ctx context.Context, s printer.SlotSetting) error {
 	return c.Close(websocket.StatusNormalClosure, "")
 }
 
-// readCodeNames asks the printer for its slots (boxsInfo) and returns the
-// vendor and name of every material code a slot holds; empty when the answer
-// does not come.
+// ClearSlot implements printer.SlotClearer. A CFS keeps the description of a
+// spool taken out and gives it to the next one without a chip some 35 s after
+// it is in; written empty, the slot shows code 0 (found live on a K2 Plus
+// 2026-12-26). There is no reply, so the slots are read until it shows.
+func (d *Driver) ClearSlot(ctx context.Context, unit, slot int) error {
+	d.mu.Lock()
+	online, host := d.online, d.host
+	d.mu.Unlock()
+	if !online {
+		return printer.ErrOffline
+	}
+	if unit < 0 || slot < 0 || slot > 3 {
+		return printer.ErrUnsupported
+	}
+	wctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(wctx, fmt.Sprintf("ws://%s:%d", host, crealityWSPort), nil)
+	if err != nil {
+		return printer.ErrOffline
+	}
+	defer c.CloseNow()
+	if err := c.Write(wctx, websocket.MessageText, emptyMaterial(unit, slot)); err != nil {
+		return err
+	}
+	for range 4 {
+		select {
+		case <-wctx.Done():
+			return printer.ErrNoAck
+		case <-time.After(2 * time.Second):
+		}
+		for _, m := range readSlots(wctx, c) {
+			if m.box == unit+1 && m.slot == slot && strings.Trim(m.code, "0") == "" {
+				return c.Close(websocket.StatusNormalClosure, "")
+			}
+		}
+	}
+	return printer.ErrNoAck
+}
+
+func emptyMaterial(unit, slot int) []byte {
+	return fmt.Appendf(nil, `{"method":"set","params":{"modifyMaterial":{"boxId":%d,"id":%d,"vendor":"","type":"","name":"",`+
+		`"rfid":"","color":"","minTemp":0.0,"maxTemp":0.0,"pressure":0.0}}}`, unit+1, slot)
+}
+
+// readCodeNames returns the vendor and name of every material code a slot
+// holds.
 func readCodeNames(ctx context.Context, c *websocket.Conn) map[string]codeName {
 	out := map[string]codeName{}
+	for _, m := range readSlots(ctx, c) {
+		if code := normCode(m.code); len(code) == 5 && code != "00000" && m.vendor != "" && m.name != "" {
+			out[code] = codeName{m.vendor, m.name}
+		}
+	}
+	return out
+}
+
+type cfsEntry struct {
+	box, slot          int
+	code, vendor, name string
+}
+
+// readSlots asks the printer for its slots (boxsInfo); empty when the answer
+// does not come.
+func readSlots(ctx context.Context, c *websocket.Conn) []cfsEntry {
+	var out []cfsEntry
 	rctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	if err := c.Write(rctx, websocket.MessageText, []byte(`{"method":"get","params":{"boxsInfo":1}}`)); err != nil {
@@ -117,7 +177,9 @@ func readCodeNames(ctx context.Context, c *websocket.Conn) map[string]codeName {
 		var msg struct {
 			BoxsInfo struct {
 				MaterialBoxs []struct {
+					ID        int `json:"id"`
 					Materials []struct {
+						ID     int    `json:"id"`
 						Vendor string `json:"vendor"`
 						Name   string `json:"name"`
 						RFID   string `json:"rfid"`
@@ -130,10 +192,7 @@ func readCodeNames(ctx context.Context, c *websocket.Conn) map[string]codeName {
 		}
 		for _, box := range msg.BoxsInfo.MaterialBoxs {
 			for _, m := range box.Materials {
-				code := normCode(m.RFID)
-				if len(code) == 5 && code != "00000" && m.Vendor != "" && m.Name != "" {
-					out[code] = codeName{m.Vendor, m.Name}
-				}
+				out = append(out, cfsEntry{box.ID, m.ID, m.RFID, m.Vendor, m.Name})
 			}
 		}
 		return out

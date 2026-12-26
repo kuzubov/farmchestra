@@ -74,6 +74,24 @@ func (x *spoolSlots) SetSlotAs(ctx context.Context, id string, unit, slot int, p
 	return setter.SetSlot(ctx, set)
 }
 
+// ClearSlot has the printer forget its description of a slot.
+func (x *spoolSlots) ClearSlot(ctx context.Context, id string, unit, slot int) error {
+	d, ok := x.s.fleet.Driver(id)
+	if !ok {
+		return printer.ErrOffline
+	}
+	c, ok := d.(printer.SlotClearer)
+	if !ok {
+		return printer.ErrUnsupported
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	return c.ClearSlot(ctx, unit, slot)
+}
+
+// ChipsPending: chips of the printer are being read or still to read.
+func (x *spoolSlots) ChipsPending(id string) bool { return x.s.chips != nil && x.s.chips.Pending(id) }
+
 // ReadSlot has the printer read the chip in a slot again.
 func (x *spoolSlots) ReadSlot(ctx context.Context, id string, unit, slot int) error {
 	if x.s.chips == nil {

@@ -356,3 +356,37 @@ func TestHiddenErrors(t *testing.T) {
 		t.Fatalf("not loaded: %v", s2.dismissed)
 	}
 }
+
+// A question about a spool put in during a print outlives a server restart:
+// the first report may not say yet that the printer prints.
+func TestSpoolQuestionKeptOverRestart(t *testing.T) {
+	s, _, ctx := setup(t)
+	s.add(ctx, &store.SpoolAsk{PrinterID: "h2d", Unit: 0, Slot: 1, JobID: 7, Reason: ReasonChanged,
+		CreatedAt: time.Now(), PrevType: "PLA", PrevColor: "000000"})
+
+	h := hub.New(s.log, nil)
+	h.Register(printer.Config{ID: "h2d", Label: "3"})
+	again := New(s.log, h, s.store, noDrivers{}, s.filaments)
+	run, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { again.Run(run); close(done) }()
+	time.Sleep(200 * time.Millisecond)
+	stop()
+	<-done
+	see := func(state printer.State, trays ...printer.Tray) {
+		h.UpdateStatus(printer.Status{ID: "h2d", Online: true, Brand: "bambu", State: state, Trays: trays})
+		st, _ := h.Get("h2d")
+		again.onStatus(ctx, st)
+	}
+	old := printer.Tray{Unit: 0, Slot: 1, Type: "PLA", Color: "000000"}
+	see(printer.StateUnknown)
+	see(printer.StatePrinting, old)
+	see(printer.StatePrinting, old)
+	if len(again.open) != 1 {
+		t.Fatal("the question was closed")
+	}
+	see(printer.StateFinished, old)
+	if len(again.open) != 0 {
+		t.Fatal("still open after the print")
+	}
+}

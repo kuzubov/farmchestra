@@ -77,6 +77,13 @@ type SlotSetter interface {
 	SetSlot(ctx context.Context, s SlotSetting) error
 }
 
+// SlotClearer is implemented by drivers whose printer keeps the description of
+// a spool taken out and can be told to forget it. A slot without a spool may
+// be refused.
+type SlotClearer interface {
+	ClearSlot(ctx context.Context, unit, slot int) error
+}
+
 // ChipReader is implemented by drivers that can have an AMS read the chip
 // (RFID tag) of the spool in a slot. The answer comes in the printer's reports.
 type ChipReader interface {

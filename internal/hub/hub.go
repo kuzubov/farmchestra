@@ -57,6 +57,8 @@ type Hub struct {
 	// unverified holds, per printer, the slots with a spool put in that nobody
 	// has named yet (see spools.go).
 	unverified map[string]map[slotKey]*unverifiedSlot
+	// named is when somebody last said what is in a slot, per printer.
+	named map[string]map[slotKey]time.Time
 }
 
 // Rule is the farm's decision about one error code.
@@ -261,6 +263,7 @@ func (h *Hub) Unregister(id string) {
 	delete(h.rate, id)
 	delete(h.connected, id)
 	delete(h.unverified, id)
+	delete(h.named, id)
 	for i, o := range h.order {
 		if o == id {
 			h.order = append(h.order[:i:i], h.order[i+1:]...)

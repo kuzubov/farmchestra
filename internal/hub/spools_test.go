@@ -113,3 +113,60 @@ func TestSpoolNamedAfterUnknown(t *testing.T) {
 		t.Errorf("set on the screen after an unknown insert must count as named")
 	}
 }
+
+// An H2D gives the slot's old description back a second after it is done
+// reading the chip: that is not a name (seen live 2026-12-26).
+func TestOldDescriptionAfterReading(t *testing.T) {
+	h := New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	blank := printer.Tray{Unit: 16, Slot: 0, Unidentified: true}
+	reading := blank
+	reading.Reading = true
+	red := printer.Tray{Unit: 16, Slot: 0, Type: "PLA", Color: "FF0000", ProfileID: "GFL99"}
+	prev := trays(emptySlot(0))
+	see := func(x printer.Tray) (printer.Tray, []printer.Event) {
+		cur := trays(x)
+		ev := h.spoolEvents(prev, &cur, true)
+		prev = cur
+		return cur.Trays[0], ev
+	}
+	see(blank)
+	h.unverified["p"][slotKey{16, 0, 0}].since = time.Now().Add(-22 * time.Second)
+	see(reading)
+	if _, ev := see(blank); len(ev) != 0 {
+		t.Fatalf("announced as unknown at once: %v", kinds(ev))
+	}
+	if x, ev := see(red); !x.Unverified || len(ev) != 1 {
+		t.Fatalf("the old description counts as a name: %+v %v", x, kinds(ev))
+	}
+}
+
+// A Creality CFS gives the old description back half a minute after the slot
+// was announced as unknown (seen live on a K2 Plus 2026-12-26).
+func TestOldDescriptionComesLate(t *testing.T) {
+	for _, c := range []struct {
+		color string
+		after time.Duration
+		sure  bool
+	}{{"000000", 35 * time.Second, false}, {"FF0000", 35 * time.Second, true}, {"000000", 3 * time.Minute, true}} {
+		h := New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+		blank := printer.Tray{Unit: 16, Slot: 0, Unidentified: true}
+		prev := trays(emptySlot(0))
+		see := func(x printer.Tray) printer.Tray {
+			cur := trays(x)
+			h.spoolEvents(prev, &cur, true)
+			prev = cur
+			return cur.Trays[0]
+		}
+		see(blank)
+		h.MarkSlotUnsure("p", 16, 0, 0, "PLA", "000000")
+		m := h.unverified["p"][slotKey{16, 0, 0}]
+		m.since = time.Now().Add(-c.after)
+		see(blank)
+		if !m.unknown {
+			t.Fatal("not announced as unknown")
+		}
+		if x := see(printer.Tray{Unit: 16, Slot: 0, Type: "PLA", Color: c.color}); x.Unverified == c.sure {
+			t.Fatalf("%+v: %+v", c, x)
+		}
+	}
+}

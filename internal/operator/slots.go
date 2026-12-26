@@ -39,6 +39,7 @@ func (s *Service) SetLater(printerID, label string, set printer.SlotSetting) {
 	}
 	s.pendingSlots[printerID][slotRef{set.Unit, set.Slot, 0}] = &PendingSlot{PrinterID: printerID, Unit: set.Unit,
 		Slot: set.Slot, Type: set.Type, Color: set.Color, ProfileID: set.ProfileID, Label: label, At: time.Now(), set: set}
+	s.hub.NoteSlotNamed(printerID, set.Unit, set.Slot)
 	s.log.Info("operator: slot set later", "printer", printerID, "unit", set.Unit, "slot", set.Slot, "filament", label)
 	s.savePendingLocked()
 }
@@ -90,6 +91,7 @@ func (s *Service) loadPending(ctx context.Context) {
 			s.pendingSlots[p.PrinterID] = map[slotRef]*PendingSlot{}
 		}
 		s.pendingSlots[p.PrinterID][slotRef{p.Unit, p.Slot, 0}] = &p
+		s.hub.NoteSlotNamed(p.PrinterID, p.Unit, p.Slot)
 	}
 	if len(list) > 0 {
 		s.log.Info("operator: waiting slot settings loaded", "count", len(list))

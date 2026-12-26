@@ -16,6 +16,12 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   spool without a tag put in is "unverified" until someone names it: the AMS gives back the slot's old
   description and does not read tags of spools put in during a print. The farm can name a slot itself
   (`ams_filament_setting` + `extrusion_cali_sel`, type and temperatures from Bambu Studio's presets).
+- Descriptions of spools that are gone (`internal/spools/forget.go`): an AMS 2 Pro answers `fail` to `ams_filament_setting` for an
+  empty slot, so it cannot be cleared when the spool leaves. The farm keeps in its database since when a slot is empty and whether
+  the spool ran out; a spool put in after that (10 s, or at once after a runout or when the slot was empty as the printer came on) gets the slot marked "unverified", and when the
+  printer is free, all chips are read and nothing was read for 15 s, the slot is set to an empty description. Up to 3 tries. Seen live: an AMS gives the old description back 1 s after it is done reading, an AMS
+  Lite at once, a Creality CFS some 35 s after the spool is in; the farm knows what the slot held before, so the same coming back
+  within 90 s is not taken for a name given by a person. An A2L confirms the command after 8 s, a CFS not at all (its slots are read again).
 - Printer identity: only IP + access code are configured. The serial comes from SSDP announcements
   (UDP 2021), MAC from the ARP cache; both are stored in SQLite. When a printer stops answering it is
   found again via SSDP, then MAC in the ARP cache, then a subnet sweep + MQTT probe.

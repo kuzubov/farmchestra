@@ -53,6 +53,7 @@ type Leftovers struct {
 	problems map[string]string
 	tried    map[string]time.Time
 	setting  bool
+	real     map[string]bool // told what is really in them, at the end
 }
 
 func (r *Leftovers) has(k string) bool {
@@ -71,6 +72,10 @@ func (r *Leftovers) has(k string) bool {
 type Slots interface {
 	SetSlotAs(ctx context.Context, printerID string, unit, slot int, profileID, typ, color string) error
 	ReadSlot(ctx context.Context, printerID string, unit, slot int) error
+	// ClearSlot has the printer forget what it says of a slot with a spool.
+	ClearSlot(ctx context.Context, printerID string, unit, slot int) error
+	// ChipsPending: chips are being read there or still to read.
+	ChipsPending(printerID string) bool
 	// SlotsBusy: the farm is sending a print or reading something there.
 	SlotsBusy(printerID string) bool
 }
@@ -471,6 +476,7 @@ func (s *Service) paint(id string, p *printerState, st printer.Status) {
 	if len(jobs) == 0 {
 		if run.Ending && !waiting {
 			p.Run = nil
+			s.forgetFake(ctx, id, p, run)
 			s.log.Info("leftovers mode off", "printer", id)
 			s.save(ctx)
 			s.show(ctx, id, p)
@@ -503,6 +509,12 @@ func (s *Service) tellPrinter(id string, p *printerState, run *Leftovers, jobs [
 			run.problems[j.k] = err.Error()
 		} else {
 			delete(run.problems, j.k)
+			if j.forget {
+				if run.real == nil {
+					run.real = map[string]bool{}
+				}
+				run.real[j.k] = true
+			}
 			if c := p.Slots[j.k]; j.forget && c != nil && c.In {
 				c.True = nil
 				// Still known after a restart, when the chip was not read again.
@@ -515,6 +527,7 @@ func (s *Service) tellPrinter(id string, p *printerState, run *Leftovers, jobs [
 	run.setting = false
 	if run.Ending && p.Run == run && len(run.problems) == 0 {
 		p.Run = nil
+		s.forgetFake(ctx, id, p, run)
 		s.log.Info("leftovers mode off", "printer", id)
 	}
 	s.save(ctx)

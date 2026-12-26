@@ -188,6 +188,25 @@ func (d *Driver) SetSlot(ctx context.Context, s printer.SlotSetting) error {
 	return d.sendAndWait(ctx, serial, cali)
 }
 
+// ClearSlot implements printer.SlotClearer: the slot description with nothing in
+// it. An AMS 2 Pro answers "fail" for an empty slot, whatever the description.
+func (d *Driver) ClearSlot(ctx context.Context, unit, slot int) error {
+	d.mu.Lock()
+	c, online, serial := d.client, d.online, d.serial
+	d.mu.Unlock()
+	if c == nil || !online || serial == "" {
+		return printer.ErrOffline
+	}
+	if unit < 0 {
+		return printer.ErrUnsupported
+	}
+	return d.sendAndWait(ctx, serial, map[string]any{"print": map[string]any{
+		"command": "ams_filament_setting", "ams_id": unit, "tray_id": slot, "slot_id": slot,
+		"tray_info_idx": "", "tray_type": "", "tray_color": "FFFFFFFF",
+		"nozzle_temp_min": 0, "nozzle_temp_max": 0,
+	}})
+}
+
 // ReadChip implements printer.ChipReader: the command Bambu Studio sends for
 // "refresh" of a slot. An AMS 2 Pro answers at once, turns the spool, has the
 // tag after about 20 s and the rest of the spool some 15 s later.

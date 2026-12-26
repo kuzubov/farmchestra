@@ -4,6 +4,13 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- A slot no longer keeps the filament of a spool that is gone. An AMS or a Creality CFS remembers it and gives it to the next spool without a chip,
+  also after the printer was off. When a spool ran out, was gone when the printer came on, or was out of the slot for 10 seconds, the farm has the printer forget it
+  once the next spool is in and the printer is free: the slot is then unknown until somebody says what is in it. Until then it is
+  shown as not confirmed. A spool with a chip, a slot already named and a spool put back at once are left alone.
+- A question about a spool put in during a print stays open when the farm server is restarted; it was closed as "the same" before.
+- Leftovers mode: at its end no slot keeps the made-up colour, also a spool that nobody named and one put in later.
+
 ## [1.2.1] - 2026-12-25
 
 - Filament counted by spool, for spools with a chip: Manager > Spools shows where each is, how many grams are left and what

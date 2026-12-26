@@ -14,6 +14,10 @@ type ams struct {
 	mu   sync.Mutex
 	told map[int]string
 	read []int
+
+	cleared []int
+	pending bool
+	fail    error
 }
 
 func (a *ams) SetSlotAs(_ context.Context, _ string, _, slot int, _, _, color string) error {
@@ -28,7 +32,14 @@ func (a *ams) ReadSlot(_ context.Context, _ string, _, slot int) error {
 	a.read = append(a.read, slot)
 	return nil
 }
-func (a *ams) SlotsBusy(string) bool { return false }
+func (a *ams) SlotsBusy(string) bool    { return false }
+func (a *ams) ChipsPending(string) bool { return a.pending }
+func (a *ams) ClearSlot(_ context.Context, _ string, _, slot int) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cleared = append(a.cleared, slot)
+	return a.fail
+}
 
 func (f *farm) settled(id string) {
 	f.t.Helper()

@@ -116,6 +116,8 @@ func (s *Service) Run(ctx context.Context) {
 				s.open[a.ID] = &a
 				if a.Reason == ReasonRunout {
 					s.asked[a.PrinterID] = true
+				} else {
+					s.hub.MarkSlotUnsure(a.PrinterID, a.Unit, a.Slot, a.ExtID, "", "")
 				}
 			}
 		}
@@ -218,7 +220,7 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		switch {
 		case a.Reason == ReasonRunout && st.State == printer.StatePrinting:
 			toClose = append(toClose, a) // printing again: no answer = the same
-		case a.Reason == ReasonChanged && a.JobID != 0 && !busy(st.State):
+		case a.Reason == ReasonChanged && a.JobID != 0 && free(st.State):
 			toClose = append(toClose, a) // the print it was asked for is over
 		case !found:
 			// The printer has not reported this slot (yet, e.g. right after a
