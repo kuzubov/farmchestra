@@ -174,6 +174,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.2.2]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.2
 [1.2.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.1
 [1.2.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.0
 [1.1.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.1.1
