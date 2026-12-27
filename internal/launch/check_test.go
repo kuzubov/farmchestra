@@ -200,6 +200,47 @@ func TestCheckAnyColor(t *testing.T) {
 	}
 }
 
+// Two colours of the file never get two spools of one colour, linked in the
+// printer or not, and a colour that is loaded keeps its own spool.
+func TestCheckAlikeSpools(t *testing.T) {
+	white := projects.Filament{Slot: 1, Type: "PLA", Color: "#FFFFFF", UsedG: 180}
+	black := projects.Filament{Slot: 2, Type: "PLA", Color: "#000000", UsedG: 2}
+	m := sliced("Bambu Lab H2S", white, black)
+	check := func(slots map[int]printer.TrayRef, trays ...printer.Tray) Result {
+		st := h2s()
+		for i := range trays {
+			trays[i].Slot, trays[i].Type, trays[i].RemainG = i, "PLA", -1
+		}
+		st.Trays = trays
+		return CheckColors("x.gcode.3mf", m, 0, st, farm, store.ColorsManual, slots, nil)
+	}
+	for name, trays := range map[string][]printer.Tray{
+		"linked": {{Color: "000000", Linked: 1}, {Color: "000000", Linked: 1}, {Color: "FF0000"}},
+		"equal":  {{Color: "000000"}, {Color: "000000"}, {Color: "FF0000"}},
+		"alike":  {{Color: "000000"}, {Color: "101010"}, {Color: "FF0000"}},
+	} {
+		r := check(nil, trays...)
+		if !r.OK || r.Mapping[0].Slot != 2 || r.Mapping[1].Slot != 0 {
+			t.Errorf("%s: %+v %+v", name, r.Problems, r.Filaments)
+		}
+	}
+	// Only black loaded: nothing is proposed for white, a person may still choose.
+	r := check(nil, printer.Tray{Color: "000000"}, printer.Tray{Color: "000000"})
+	if r.OK || codes(r.Problems) != "filament" || r.Filaments[0].Match != "none" || r.Filaments[1].Match != "exact" {
+		t.Errorf("only black: %+v %+v", r.Problems, r.Filaments)
+	}
+	r = check(map[int]printer.TrayRef{1: {Slot: 0}, 2: {Slot: 0}}, printer.Tray{Color: "000000"}, printer.Tray{Color: "000000"})
+	if !r.OK || r.Merge[2] != 1 {
+		t.Errorf("chosen: %+v %+v", r.Problems, r.Merge)
+	}
+	// Two near shades in the file may come from two near shades in the printer.
+	m = sliced("Bambu Lab H2S", black, projects.Filament{Slot: 1, Type: "PLA", Color: "#101010", UsedG: 2})
+	r = check(nil, printer.Tray{Color: "000000"}, printer.Tray{Color: "101010"})
+	if !r.OK || r.Mapping[0].Slot != 1 || r.Mapping[1].Slot != 0 {
+		t.Errorf("shades: %+v %+v", r.Problems, r.Filaments)
+	}
+}
+
 // Colour rule "manual": the slots a person chose are used and checked.
 func TestCheckChosenSlots(t *testing.T) {
 	white := projects.Filament{Slot: 1, Type: "PLA", Color: "#FFFFFF", UsedG: 10}

@@ -4,6 +4,10 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Queue, colours chosen at start: two colours of the file are no longer proposed from two spools of one colour, whether the printer
+  links them or they just look the same. A colour that is loaded keeps its own spool, the others get a different one. When only
+  one colour is loaded the farm says so and leaves the choice open; slots chosen by hand can still be started.
+
 ## [1.2.2] - 2026-12-26
 
 - A slot no longer keeps the filament of a spool that is gone. An AMS or a Creality CFS remembers it and gives it to the next spool without a chip,

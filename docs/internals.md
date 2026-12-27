@@ -132,7 +132,8 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   storage, errors. Filament rule of a task: "exactly as in the file" (each colour of the 3MF must be
   loaded: CIELAB delta E up to 5 the same colour, up to 15 another shade with a warning; otherwise the
   check says what is missing) or "choose at start" (same material, any colour: the person picks the
-  slot for each colour of the file when starting; the farm proposes the nearest colours and refuses
+  slot for each colour of the file when starting; the farm proposes the nearest colours,
+  never two spools of one colour (linked in the printer, or delta E up to 10) for two colours of the file, and refuses
   an empty slot or another material; two colours of the file in one slot print as one, see below) or "same colours on every
   plate" (as "choose at start", but the material and colour each filament gets at the first start of
   any plate of the task are fixed for the task: every other plate must be printed with them, so a set

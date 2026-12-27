@@ -24,6 +24,8 @@ import (
 const (
 	exactColor = 5.0
 	closeColor = 15.0
+	// sameSpool: two spools up to this apart do not show as two colours in a print.
+	sameSpool = 10.0
 )
 
 // Issue is one finding of a check.
@@ -105,7 +107,7 @@ func Check(name string, m projects.Meta, plate int, st printer.Status, farmModel
 // of the file; store.ColorsManual takes slots of the same material in any
 // colour: slots names the chosen slot of a filament of the file (by its
 // number), the others are proposed (nearest colour, different colours of the
-// file in different slots). store.ColorsSame is ColorsManual, but a filament
+// file from spools of different colours). store.ColorsSame is ColorsManual, but a filament
 // with a colour in fixed (the first print of the task used it) must be
 // printed in that material and colour. Under store.ColorsOne the whole task is
 // one colour: once fixed has a colour, every filament must be printed in it.
@@ -230,7 +232,7 @@ func CheckColors(name string, m projects.Meta, plate int, st printer.Status, far
 		case f.Type == "":
 			r.warn("filament_unknown", "Filament %d: the file does not say which material it is.", f.Slot)
 		case anyColor && fm.Match == "none" && fm.Tray != nil:
-			r.problem("filament", "Filament %d (%s): no other %s slot is free; different colours of the file need different slots.",
+			r.problem("filament", "Filament %d (%s): no %s of another colour is loaded; put one in, or choose the slot yourself.",
 				f.Slot, f.Type, f.Type)
 		case anyColor && fm.Match == "none":
 			r.problem("filament", "Filament %d: no %s is loaded in the printer.", f.Slot, f.Type)
@@ -421,77 +423,108 @@ func matchFilament(f projects.Filament, st printer.Status) FilamentMatch {
 }
 
 // matchAnyColor finds slots under the colour rule "any": each filament of the
-// file gets a loaded slot of the same material, the nearest colour first;
-// filaments of one colour in the file share a slot, different colours get
-// different slots (a design in two colours stays two-coloured).
+// file gets a loaded slot of the same material; filaments of one colour in the
+// file share a slot, different colours get spools of different colours (a
+// design in two colours stays two-coloured). The nearest pair of a colour of
+// the file and a spool is settled first, so a colour that is loaded gets its
+// own spool and the others take what is left.
 func matchAnyColor(used []projects.Filament, st printer.Status) []FilamentMatch {
 	out := make([]FilamentMatch, len(used))
-	taken := map[*printer.Tray]bool{}
-	byColor := map[string]*printer.Tray{} // type+colour of the file -> slot
+	var open []int
 	for i, f := range used {
-		fm := matchFilament(f, st) // nearest colour of the material
-		out[i] = fm
-		if f.Type == "" || fm.Tray == nil {
-			continue
+		out[i] = matchFilament(f, st) // nearest colour of the material
+		if f.Type != "" && out[i].Tray != nil {
+			out[i].Match = "none" // until it gets a slot of its own below
+			open = append(open, i)
 		}
-		key := normType(f.Type) + hexColor(f.Color)
-		if t := byColor[key]; t != nil {
-			out[i] = slotMatch(fm, t, st, "any")
-			continue
-		}
-		var pick *printer.Tray
-		dist := 0.0
-		for k := range st.Trays {
-			t := &st.Trays[k]
-			if t.Empty || taken[t] || !sameType(f.Type, t.Type) || (t.Unit < 0 && !isBambu(st)) {
-				continue
-			}
-			if d := colorDistance(f.Color, t.Color); pick == nil || d < dist {
-				pick, dist = t, d
-			}
-		}
-		if pick == nil {
-			out[i].Match = "none" // the material is there, but its slots feed other colours
-			continue
-		}
-		taken[pick] = true
-		byColor[key] = pick
-		match := "any"
-		if dist <= exactColor {
-			match = "exact"
-		}
-		out[i] = slotMatch(fm, pick, st, match)
 	}
+	var given []givenSlot
+	given = giveSlots(used, out, st, open, given, false)
 	// A material the printer has not loaded at all: another material is
 	// proposed (nearest colour), printed with that material's preset.
+	open = nil
 	for i, f := range used {
-		if f.Type == "" || out[i].Match != "none" || hasType(st, f.Type) {
-			continue
+		if f.Type != "" && out[i].Match == "none" && !hasType(st, f.Type) {
+			open = append(open, i)
 		}
-		key := "other" + hexColor(f.Color)
-		if t := byColor[key]; t != nil {
-			out[i] = slotMatch(out[i], t, st, "material")
-			continue
-		}
+	}
+	giveSlots(used, out, st, open, given, true)
+	return out
+}
+
+// givenSlot is a spool proposed for a colour of the file.
+type givenSlot struct {
+	fil  projects.Filament
+	tray *printer.Tray
+}
+
+// giveSlots proposes spools for the filaments open (indexes of used), the
+// nearest pair first, next to the ones given already. A filament no spool is
+// left for keeps the match "none". other: spools of any material.
+func giveSlots(used []projects.Filament, out []FilamentMatch, st printer.Status, open []int, given []givenSlot, other bool) []givenSlot {
+	open = append([]int(nil), open...)
+	for len(open) > 0 {
+		at, dist := -1, 0.0
 		var pick *printer.Tray
-		dist := 0.0
-		for k := range st.Trays {
-			t := &st.Trays[k]
-			if t.Empty || taken[t] || t.Type == "" || (t.Unit < 0 && !isBambu(st)) {
-				continue
-			}
-			if d := colorDistance(f.Color, t.Color); pick == nil || d < dist {
-				pick, dist = t, d
+		for n, i := range open {
+			for k := range st.Trays {
+				t := &st.Trays[k]
+				if t.Empty || t.Type == "" || (!other && !sameType(used[i].Type, t.Type)) || (t.Unit < 0 && !isBambu(st)) {
+					continue
+				}
+				d := colorDistance(used[i].Color, t.Color)
+				if (pick == nil || d < dist) && !spoolGiven(used[i], t, given) {
+					at, pick, dist = n, t, d
+				}
 			}
 		}
 		if pick == nil {
+			break // the material is there, but its spools feed other colours
+		}
+		f := used[open[at]]
+		given = append(given, givenSlot{f, pick})
+		var rest []int
+		for _, i := range open {
+			if hexColor(used[i].Color) != hexColor(f.Color) || (!other && normType(used[i].Type) != normType(f.Type)) {
+				rest = append(rest, i)
+				continue
+			}
+			match := "any"
+			switch {
+			case other:
+				match = "material"
+			case dist <= exactColor && i == open[at]:
+				match = "exact"
+			}
+			out[i] = slotMatch(out[i], pick, st, match)
+		}
+		open = rest
+	}
+	return given
+}
+
+// spoolGiven tells whether spool t cannot be proposed for f: it, or a spool of
+// the same filament (linked with it in the printer, or of the same material
+// and colour), feeds another colour of the file. Colours that are the same in
+// the file too may come from alike spools, and so may a spool that holds the
+// very colour of the file.
+func spoolGiven(f projects.Filament, t *printer.Tray, given []givenSlot) bool {
+	for _, g := range given {
+		if g.tray == t {
+			return true
+		}
+		if colorDistance(f.Color, g.fil.Color) <= sameSpool {
 			continue
 		}
-		taken[pick] = true
-		byColor[key] = pick
-		out[i] = slotMatch(out[i], pick, st, "material")
+		if t.Linked > 0 && t.Linked == g.tray.Linked {
+			return true
+		}
+		if sameType(t.Type, g.tray.Type) && colorDistance(t.Color, g.tray.Color) <= sameSpool &&
+			colorDistance(f.Color, t.Color) > exactColor {
+			return true
+		}
 	}
-	return out
+	return false
 }
 
 // hasType tells whether a slot of the printer holds the material.

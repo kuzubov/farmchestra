@@ -623,7 +623,16 @@
   }
 
   function slotValue(t: QueueTask, c: TaskPrinter, pc: PlateCheck, slot: number): string {
-    return slotSel[`${ck(t, c)}:${pc.plate}:${slot}`] ?? trayKey(pc.check.filaments.find((f) => f.slot === slot)?.tray);
+    const f = pc.check.filaments.find((x) => x.slot === slot);
+    // Without a match the check only names the nearest spool: that is no proposal.
+    return slotSel[`${ck(t, c)}:${pc.plate}:${slot}`] ?? (f?.match === 'none' ? '' : trayKey(f?.tray));
+  }
+
+  // canStart: the check is fine, or it only found no spool to propose for some
+  // colours and a person chose the slots (the server checks them again).
+  function canStart(t: QueueTask, c: TaskPrinter, pc: PlateCheck): boolean {
+    if (pc.check.ok) return true;
+    return picksSlots(t) && missingOnly(pc) && pc.check.filaments.every((f) => !!slotValue(t, c, pc, f.slot));
   }
 
   function chosenSlots(t: QueueTask, c: TaskPrinter, pc: PlateCheck): Record<number, SlotRef> {
@@ -1165,7 +1174,7 @@
                     >planned</span
                   >{/if}
                 <span class="spacer"></span>
-                {#if pc?.check.ok}
+                {#if pc && canStart(t, c, pc)}
                   {#if lp?.brand === 'bambu'}
                     <label class="small"><input type="checkbox" bind:checked={timelapse[key]} /> timelapse</label>
                   {/if}
@@ -1260,7 +1269,7 @@
                   {/each}
                 </div>
               {/if}
-              {#each pc.check.problems as is (is.text)}<div class="issue bad">{is.text}</div>{/each}
+              {#if !canStart(t, c, pc)}{#each pc.check.problems as is (is.text)}<div class="issue bad">{is.text}</div>{/each}{/if}
               {#if picksSlots(t) && sharedSlots(t, c, pc)}<div class="issue note">{sharedSlots(t, c, pc)}</div>{/if}
               {#each warningsOf(t, c, pc) as text (text)}<div class="issue warn">{text}</div>{/each}
             {/if}
