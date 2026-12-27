@@ -7,6 +7,9 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 - Queue, colours chosen at start: two colours of the file are no longer proposed from two spools of one colour, whether the printer
   links them or they just look the same. A colour that is loaded keeps its own spool, the others get a different one. When only
   one colour is loaded the farm says so and leaves the choice open; slots chosen by hand can still be started.
+- Queue, colours chosen at start: when you pick a spool for one colour, the other colour of a two-colour file moves to the spool that stands out most
+  against it (with two spools loaded they simply swap). In a file of more colours only a colour left on the same spool moves. A colour you picked
+  yourself stays where it is.
 
 ## [1.2.2] - 2026-12-26
 

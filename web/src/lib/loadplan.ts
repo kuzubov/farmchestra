@@ -7,17 +7,10 @@
 // colour is the stock line's nearest colour of the material (the stock is the
 // one source of colours), else the file's.
 import type { CheckResult, LoadItem, StockLine } from './api';
+import { dist } from './contrast';
 import { slotName, trayGrams } from './format';
 import type { Status, Tray } from './types';
 
-function rgb(hex: string): [number, number, number] {
-  const h = hex.replace('#', '');
-  return [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0];
-}
-function dist(a: string, b: string): number {
-  const [x, y] = [rgb(a), rgb(b)];
-  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
-}
 const same = (a?: string, b?: string) => (a ?? '').toUpperCase() === (b ?? '').toUpperCase();
 const key = (t: { unit: number; slot: number }) => `${t.unit}:${t.slot}`;
 

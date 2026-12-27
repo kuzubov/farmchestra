@@ -39,6 +39,7 @@
   } from '../lib/api';
   import BedClear from '../components/BedClear.svelte';
   import BadPrint from '../components/BadPrint.svelte';
+  import { alikeSpools, standsOut } from '../lib/contrast';
   import { planLoad } from '../lib/loadplan';
   import { slotWear } from '../lib/slotwear';
   import { stockLines } from '../lib/filament';
@@ -485,6 +486,8 @@
   // Chosen plate per task and printer, and chosen slot per filament of the file.
   let plateSel = $state<Record<string, number>>({});
   let slotSel = $state<Record<string, string>>({});
+  // Slots of slotSel a person chose; the others moved along with such a choice (pickSlot).
+  const byHand = new Set<string>();
   // The print sliced and waiting for the person's confirmation.
   let prep = $state<{
     id: string;
@@ -628,6 +631,36 @@
     return slotSel[`${ck(t, c)}:${pc.plate}:${slot}`] ?? (f?.match === 'none' ? '' : trayKey(f?.tray));
   }
 
+  // pickSlot: a person chose the slot of filament n. Colours of the file they did
+  // not choose themselves make room: with two colours the other one always takes
+  // the spool that stands out most, with more only those left on the same (or an
+  // alike) spool move. A colour chosen by hand stays, so two can still be put on
+  // one spool on purpose; so do colours fixed for the task.
+  function pickSlot(t: QueueTask, c: TaskPrinter, pc: PlateCheck, n: number, v: string) {
+    const id = (slot: number) => `${ck(t, c)}:${pc.plate}:${slot}`;
+    const trays = loadedTrays(c.printer_id);
+    const trayOf = (slot: number) => trays.find((x) => trayKey(x) === slotValue(t, c, pc, slot));
+    slotSel[id(n)] = v;
+    byHand.add(id(n));
+    const picked = trayOf(n);
+    const fils = pc.check.filaments;
+    const me = fils.find((f) => f.slot === n);
+    if (!picked || !me || t.colors === 'one') return;
+    const base = (s?: string) => (s ?? '').trim().split(' ')[0].toUpperCase();
+    for (const f of fils) {
+      if (f.slot === n || (f.color && f.color === me.color) || (t.colors === 'same' && t.color_set?.[f.slot])) continue;
+      const now = trayOf(f.slot);
+      if (now && byHand.has(id(f.slot))) continue;
+      if (fils.length > 2 && now && !alikeSpools(now, picked)) continue;
+      const others = fils.filter((o) => o.slot !== f.slot).flatMap((o) => trayOf(o.slot) ?? []);
+      const usable = trays.filter((x) => x.type && (x.unit >= 0 || live.printers[c.printer_id]?.brand === 'bambu'));
+      const alike = usable.filter((x) => base(x.type) === base(f.type));
+      const spools = alike.length ? alike : usable;
+      const to = standsOut(spools, others) ?? standsOut(spools, [picked]);
+      if (to) slotSel[id(f.slot)] = trayKey(to);
+    }
+  }
+
   // canStart: the check is fine, or it only found no spool to propose for some
   // colours and a person chose the slots (the server checks them again).
   function canStart(t: QueueTask, c: TaskPrinter, pc: PlateCheck): boolean {
@@ -675,6 +708,7 @@
     const res = await startPrepared(id);
     starting = null;
     for (const k of Object.keys(plateSel)) if (k.startsWith(`${t.id}:`)) delete plateSel[k];
+    for (const k of byHand) if (k.startsWith(`${t.id}:`)) byHand.delete(k); // the next plate: a new choice
     if (soundOn()) (res.ok ? sentTone : failTone)();
     if (res.ok) {
       toast(res.confirmed ? 'ok' : 'warn', res.message || `${plateText(t, plate)} started on #${c.label}`);
@@ -1245,7 +1279,7 @@
                       <span class="dot" style:background={trayColor(c.printer_id, v)}></span>
                       <select
                         value={v}
-                        onchange={(e) => (slotSel[`${key}:${pc.plate}:${f.slot}`] = (e.currentTarget as HTMLSelectElement).value)}
+                        onchange={(e) => pickSlot(t, c, pc, f.slot, (e.currentTarget as HTMLSelectElement).value)}
                       >
                         <option value="" disabled>choose a slot</option>
                         {#each loadedTrays(c.printer_id) as tr (trayKey(tr))}
