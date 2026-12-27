@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-27
+
 - Queue, colours chosen at start: two colours of the file are no longer proposed from two spools of one colour, whether the printer
   links them or they just look the same. A colour that is loaded keeps its own spool, the others get a different one. When only
   one colour is loaded the farm says so and leaves the choice open; slots chosen by hand can still be started.
@@ -181,6 +183,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.2.3]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.3
 [1.2.2]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.2
 [1.2.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.1
 [1.2.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.0
