@@ -9,6 +9,9 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   A name it does not know is said so, and the line is not saved without a colour; new lines were white before.
 - New colour picker in place of the browser's own: search by name, HEX (paste with or without #), RGB, colour field, your own colours and the usual
   filament colours, and the usual name of a picked colour. Also in a slot's filament choice and in leftovers mode.
+- Filament stock: "Write off" for spools without a chip, by material and colour: all that is counted as left (the spool is empty, the count was off) or a part
+  (thrown away). A colour written off whole leaves the list and the pickers until it is bought or counted again; prints of it meanwhile (old ends)
+  do not take the stock below zero. Write-offs are listed and can be taken back.
 - Purchases: a pack sold as "Yellow/Green/Beige" can be split into one line for each colour.
 
 ## [1.2.3] - 2026-12-27

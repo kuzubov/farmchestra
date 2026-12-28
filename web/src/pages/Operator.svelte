@@ -38,7 +38,7 @@
   }
   async function loadStock() {
     try {
-      stock = (await getStock()).lines.filter((l) => l.left_g > 0 || l.spools > 0);
+      stock = (await getStock()).lines.filter((l) => !l.done && (l.left_g > 0 || l.spools > 0));
     } catch {
       stock = [];
     }

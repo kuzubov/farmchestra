@@ -131,6 +131,42 @@ func (m *Manager) DeleteCount(ctx context.Context, id int64) error {
 	return m.store.DeleteFilamentCount(ctx, id)
 }
 
+// WriteOff takes filament of a stock line off the stock; all takes whatever is
+// counted as left, w.Grams is then set to it.
+func (m *Manager) WriteOff(ctx context.Context, w *store.FilamentWriteOff, all bool) error {
+	w.Material, w.Color, w.Note = Material(w.Material), colorlab.Hex(w.Color), strings.TrimSpace(w.Note)
+	if w.Reason != store.OffEmpty && w.Reason != store.OffThrown {
+		return fmt.Errorf("%w: the reason is empty or thrown", ErrInput)
+	}
+	st, err := m.Stock(ctx)
+	if err != nil {
+		return err
+	}
+	for _, l := range st.Lines {
+		if l.Material != w.Material || l.Color != w.Color {
+			continue
+		}
+		switch {
+		case l.Done:
+			return fmt.Errorf("%w: nothing of it is left", ErrInput)
+		case all:
+			w.Grams = l.left
+		case w.Grams <= 0:
+			return fmt.Errorf("%w: the amount is more than 0", ErrInput)
+		case w.Grams > l.LeftG:
+			return fmt.Errorf("%w: only %.0f g are counted as left", ErrInput, l.LeftG)
+		}
+		w.ColorName, w.At = l.ColorName, m.now()
+		return m.store.AddFilamentWriteOff(ctx, w)
+	}
+	return fmt.Errorf("%w: this filament is not in the stock", ErrInput)
+}
+
+// DeleteWriteOff takes a write-off back.
+func (m *Manager) DeleteWriteOff(ctx context.Context, id int64) error {
+	return m.store.DeleteFilamentWriteOff(ctx, id)
+}
+
 // StockLine is the filament of one material and colour (all brands).
 type StockLine struct {
 	Material  string   `json:"material"`
@@ -150,10 +186,15 @@ type StockLine struct {
 	// spools bought here: a check of LeftG, which is only counted.
 	RanOut int     `json:"ran_out"`
 	MaxG   float64 `json:"max_g"`
+	OffG   float64 `json:"off_g"` // written off since Since
+	// Done: all of it was written off and none came since. Prints of the
+	// colour are then from filament the stock does not know (Unmatched).
+	Done bool    `json:"done"`
+	left float64 // LeftG not rounded
 }
 
 // Unmatched is filament prints used that is in no stock line: nothing of
-// that material and colour was bought or counted.
+// that material and colour was bought or counted, or all was written off.
 type Unmatched struct {
 	Material string  `json:"material"`
 	Color    string  `json:"color"`
@@ -163,14 +204,15 @@ type Unmatched struct {
 
 // Stock is the filament left by material and colour.
 type Stock struct {
-	Lines     []StockLine           `json:"lines"`
-	Unmatched []Unmatched           `json:"unmatched"`
-	Counts    []store.FilamentCount `json:"counts"`
+	Lines     []StockLine              `json:"lines"`
+	Unmatched []Unmatched              `json:"unmatched"`
+	Counts    []store.FilamentCount    `json:"counts"`
+	WriteOffs []store.FilamentWriteOff `json:"writeoffs"`
 }
 
 type stockEvent struct {
 	at    time.Time
-	kind  int // 0 count, 1 purchase, 2 print (same time: in this order)
+	kind  int // 0 count, 1 purchase, 2 print, 3 write-off (same time: in this order)
 	grams float64
 	n     int // spools of a purchase
 	brand string
@@ -178,7 +220,7 @@ type stockEvent struct {
 
 // Stock works the filament left out: for each material and colour the last
 // shelf count (or the first purchase) plus the purchases after it, minus what
-// the prints used after it. Prints before it are not counted: nothing is
+// the prints used after it and what was written off. Prints before it are not counted: nothing is
 // known about that filament. Grams are what the slicer planned for each
 // print (a failed one counts the part printed), not weighed.
 func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
@@ -195,6 +237,10 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 		return nil, err
 	}
 	runouts, err := m.store.SpoolRunouts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	offs, err := m.store.FilamentWriteOffs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -252,8 +298,24 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 		l := lineFor(Material(c.Material), colorlab.Hex(c.Color), c.ColorName)
 		l.events = append(l.events, stockEvent{at: c.At, kind: 0, grams: c.Grams})
 	}
+	for _, w := range offs {
+		if l := find(w.Material, w.Color, sameColor); l != nil {
+			l.events = append(l.events, stockEvent{at: w.At, kind: 3, grams: w.Grams})
+		}
+	}
 	unmatched := map[string]*Unmatched{}
 	var unmatchedKeys []string
+	unknown := func(mat, col string, grams float64) {
+		key := mat + col
+		x := unmatched[key]
+		if x == nil {
+			x = &Unmatched{Material: mat, Color: col}
+			unmatched[key] = x
+			unmatchedKeys = append(unmatchedKeys, key)
+		}
+		x.UsedG += grams
+		x.Prints++
+	}
 	for _, u := range uses {
 		if u.Leftover {
 			continue
@@ -263,15 +325,7 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 			l.events = append(l.events, stockEvent{at: u.At, kind: 2, grams: u.Grams, n: int(u.JobID)})
 			continue
 		}
-		key := mat + col
-		x := unmatched[key]
-		if x == nil {
-			x = &Unmatched{Material: mat, Color: col}
-			unmatched[key] = x
-			unmatchedKeys = append(unmatchedKeys, key)
-		}
-		x.UsedG += u.Grams
-		x.Prints++
+		unknown(mat, col, u.Grams)
 	}
 	ranOut := map[*line][]time.Time{}
 	for _, r := range runouts {
@@ -280,7 +334,7 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 		}
 	}
 
-	out := &Stock{Lines: []StockLine{}, Unmatched: []Unmatched{}, Counts: counts}
+	out := &Stock{Lines: []StockLine{}, Unmatched: []Unmatched{}, Counts: counts, WriteOffs: offs}
 	for _, l := range lines {
 		sort.SliceStable(l.events, func(i, j int) bool {
 			if !l.events[i].at.Equal(l.events[j].at) {
@@ -295,12 +349,13 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 				if !started {
 					started, l.Since = true, e.at
 				}
-				l.LeftG, l.LastCount = e.grams, e.at
+				l.LeftG, l.LastCount, l.Done = e.grams, e.at, false
 			case 1:
 				if !started {
 					started, l.Since = true, e.at
 				}
 				l.LeftG += e.grams
+				l.Done = false
 				l.BoughtG += e.grams
 				l.Spools += e.n
 				if e.brand != "" && !contains(l.Brands, e.brand) {
@@ -310,15 +365,29 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 				if !started {
 					continue
 				}
+				if l.Done {
+					unknown(l.Material, l.Color, e.grams)
+					continue
+				}
 				l.LeftG -= e.grams
 				l.UsedG += e.grams
 				if !l.jobs[int64(e.n)] {
 					l.jobs[int64(e.n)] = true
 					l.Prints++
 				}
+			case 3:
+				if !started {
+					continue
+				}
+				l.LeftG -= e.grams
+				l.OffG += e.grams
+				if math.Abs(l.LeftG) < 0.5 {
+					l.LeftG, l.Done = 0, true
+				}
 			}
 		}
-		l.LeftG = math.Round(l.LeftG)
+		l.left = l.LeftG
+		l.LeftG, l.OffG = math.Round(l.LeftG), math.Round(l.OffG)
 		l.UsedG = math.Round(l.UsedG)
 		for _, at := range ranOut[l] {
 			if started && at.After(l.Since) {
@@ -327,7 +396,7 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 		}
 		l.MaxG = -1
 		if l.Spools > 0 && l.LastCount.IsZero() {
-			l.MaxG = math.Round(max(l.BoughtG-float64(l.RanOut)*l.BoughtG/float64(l.Spools), 0))
+			l.MaxG = math.Round(max(l.BoughtG-float64(l.RanOut)*l.BoughtG/float64(l.Spools)-max(l.OffG, 0), 0))
 		}
 		out.Lines = append(out.Lines, l.StockLine)
 	}

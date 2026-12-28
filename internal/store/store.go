@@ -627,6 +627,18 @@ var migrations = []string{
 	// cares, not taken off the stock.
 	`ALTER TABLE spool_feeds ADD COLUMN type TEXT NOT NULL DEFAULT '';
 	ALTER TABLE spool_feeds ADD COLUMN color TEXT NOT NULL DEFAULT '';`,
+	// Filament taken off the stock by a person: spools without a chip, known
+	// only by material and colour.
+	`CREATE TABLE filament_writeoffs (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		at         TEXT NOT NULL,
+		material   TEXT NOT NULL,
+		color      TEXT NOT NULL,
+		color_name TEXT NOT NULL DEFAULT '',
+		grams      REAL NOT NULL,
+		reason     TEXT NOT NULL,
+		note       TEXT NOT NULL DEFAULT ''
+	);`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

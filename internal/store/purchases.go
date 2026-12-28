@@ -65,6 +65,25 @@ type FilamentCount struct {
 	Note      string    `json:"note"`
 }
 
+// Why filament was written off.
+const (
+	OffEmpty  = "empty"  // the spool is used up: the count was off
+	OffThrown = "thrown" // thrown away or given away
+)
+
+// FilamentWriteOff is filament of a material and colour a person took off the
+// stock. Grams below 0: more was used than the stock knew of.
+type FilamentWriteOff struct {
+	ID        int64     `json:"id"`
+	At        time.Time `json:"at"`
+	Material  string    `json:"material"`
+	Color     string    `json:"color"`
+	ColorName string    `json:"color_name"`
+	Grams     float64   `json:"grams"`
+	Reason    string    `json:"reason"`
+	Note      string    `json:"note"`
+}
+
 // ErrPurchaseNotFound is returned for an unknown purchase.
 var ErrPurchaseNotFound = errors.New("purchase not found")
 
@@ -273,6 +292,43 @@ func (s *Store) FilamentCounts(ctx context.Context) ([]FilamentCount, error) {
 // DeleteFilamentCount removes a count made by mistake.
 func (s *Store) DeleteFilamentCount(ctx context.Context, id int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM filament_counts WHERE id = ?`, id)
+	return err
+}
+
+// AddFilamentWriteOff records filament taken off the stock.
+func (s *Store) AddFilamentWriteOff(ctx context.Context, w *FilamentWriteOff) error {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO filament_writeoffs (at, material, color, color_name, grams, reason, note)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, ts(w.At), w.Material, w.Color, w.ColorName, w.Grams, w.Reason, w.Note)
+	if err != nil {
+		return err
+	}
+	w.ID, err = res.LastInsertId()
+	return err
+}
+
+// FilamentWriteOffs lists what was written off, oldest first.
+func (s *Store) FilamentWriteOffs(ctx context.Context) ([]FilamentWriteOff, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, at, material, color, color_name, grams, reason, note FROM filament_writeoffs ORDER BY at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FilamentWriteOff{}
+	for rows.Next() {
+		var w FilamentWriteOff
+		var at string
+		if err := rows.Scan(&w.ID, &at, &w.Material, &w.Color, &w.ColorName, &w.Grams, &w.Reason, &w.Note); err != nil {
+			return nil, err
+		}
+		w.At = parseTS(at)
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// DeleteFilamentWriteOff takes a write-off back.
+func (s *Store) DeleteFilamentWriteOff(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM filament_writeoffs WHERE id = ?`, id)
 	return err
 }
 

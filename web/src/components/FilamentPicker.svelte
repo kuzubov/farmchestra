@@ -29,6 +29,7 @@
   let loaded = $state(false);
   onMount(async () => {
     [stock, filaments] = await Promise.all([stockLines(), presetList()]);
+    stock = stock.filter((l) => !l.done);
     loaded = true;
   });
 

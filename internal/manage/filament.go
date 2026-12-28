@@ -32,7 +32,8 @@ type FilamentLine struct {
 	// or not a stock line).
 	DaysLeft *float64   `json:"days_left,omitempty"`
 	RunOut   *time.Time `json:"run_out,omitempty"`
-	Low      bool       `json:"low"` // runs out within lowDays, or nothing left
+	Low      bool       `json:"low"`  // runs out within lowDays, or nothing left
+	Done     bool       `json:"done"` // written off: nothing left, and a person knows it
 }
 
 // FilamentReport is the filament used per week and the stock forecast.
@@ -82,7 +83,7 @@ func (m *Manager) Filament(ctx context.Context, weeks int) (*FilamentReport, err
 	var lines []*FilamentLine
 	for _, s := range stock.Lines {
 		lines = append(lines, &FilamentLine{Material: s.Material, Color: s.Color, ColorName: s.ColorName, InStock: true,
-			LeftG: s.LeftG})
+			LeftG: s.LeftG, Done: s.Done})
 	}
 	find := func(material, color string) *FilamentLine {
 		var best *FilamentLine
@@ -129,6 +130,7 @@ func (m *Manager) Filament(ctx context.Context, weeks int) (*FilamentReport, err
 		l.PerDay = l.Last30 / pace
 		if l.InStock {
 			switch {
+			case l.Done:
 			case l.LeftG <= 0:
 				z := 0.0
 				l.DaysLeft, l.Low = &z, true
@@ -156,7 +158,7 @@ func (m *Manager) Filament(ctx context.Context, weeks int) (*FilamentReport, err
 		for _, g := range l.Weekly {
 			used = used || g > 0
 		}
-		if !l.InStock && !used {
+		if (!l.InStock || l.Done) && !used {
 			continue // neither in stock nor used in the weeks shown
 		}
 		if l.InStock {

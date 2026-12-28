@@ -24,6 +24,8 @@ func (s *Server) manageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/manage/stock/cover", s.handleStockCover)
 	mux.HandleFunc("POST /api/manage/stock/counts", s.handleCountAdd)
 	mux.HandleFunc("DELETE /api/manage/stock/counts/{id}", s.handleCountDelete)
+	mux.HandleFunc("POST /api/manage/stock/writeoffs", s.handleWriteOff)
+	mux.HandleFunc("DELETE /api/manage/stock/writeoffs/{id}", s.handleWriteOffDelete)
 	mux.HandleFunc("GET /api/manage/report", s.handleReport)
 	mux.HandleFunc("GET /api/manage/hours", s.handleHours)
 	mux.HandleFunc("GET /api/manage/cost", s.handleCost)
@@ -252,6 +254,43 @@ func (s *Server) handleCountDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.manage.DeleteCount(r.Context(), id); err != nil {
+		manageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleWriteOff takes filament off the stock ({material, color, grams or all,
+// reason, note}).
+func (s *Server) handleWriteOff(w http.ResponseWriter, r *http.Request) {
+	if !s.manageReady(w) {
+		return
+	}
+	var b struct {
+		store.FilamentWriteOff
+		All bool `json:"all"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		writeError(w, http.StatusBadRequest, "need {material, color, grams or all, reason}")
+		return
+	}
+	if err := s.manage.WriteOff(r.Context(), &b.FilamentWriteOff, b.All); err != nil {
+		manageError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b.FilamentWriteOff)
+}
+
+func (s *Server) handleWriteOffDelete(w http.ResponseWriter, r *http.Request) {
+	if !s.manageReady(w) {
+		return
+	}
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad id")
+		return
+	}
+	if err := s.manage.DeleteWriteOff(r.Context(), id); err != nil {
 		manageError(w, err)
 		return
 	}

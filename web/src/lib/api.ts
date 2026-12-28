@@ -1594,6 +1594,18 @@ export interface FilamentCount {
   note: string;
 }
 
+/** Filament a person took off the stock; empty = used up, the count was off. */
+export interface FilamentWriteOff {
+  id: number;
+  at: string;
+  material: string;
+  color: string;
+  color_name: string;
+  grams: number;
+  reason: 'empty' | 'thrown';
+  note: string;
+}
+
 export interface StockLine {
   material: string;
   color: string;
@@ -1610,6 +1622,8 @@ export interface StockLine {
   ran_out: number;
   /** What can be left at most if all of them were bought here; -1 = not known. */
   max_g: number;
+  off_g: number; // written off
+  done: boolean; // all written off, none bought since
 }
 
 /** A spool with a chip, counted by the farm wherever it goes. */
@@ -1778,6 +1792,7 @@ export interface Stock {
   lines: StockLine[];
   unmatched: { material: string; color: string; used_g: number; prints: number }[];
   counts: FilamentCount[];
+  writeoffs: FilamentWriteOff[];
 }
 
 export interface Work {
@@ -1845,6 +1860,17 @@ export function stockCover(needs: StockNeed[]): Promise<StockCover> {
 
 export function addFilamentCount(c: { material: string; color: string; color_name: string; grams: number; note: string }): Promise<FilamentCount> {
   return call('POST', '/api/manage/stock/counts', c);
+}
+
+/** all: whatever is counted as left. */
+export function writeOffFilament(
+  w: Pick<FilamentWriteOff, 'material' | 'color' | 'reason' | 'note'> & { grams?: number; all?: boolean },
+): Promise<FilamentWriteOff> {
+  return call('POST', '/api/manage/stock/writeoffs', w);
+}
+
+export function deleteWriteOff(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/manage/stock/writeoffs/${id}`);
 }
 
 export function deleteFilamentCount(id: number): Promise<{ ok: boolean }> {

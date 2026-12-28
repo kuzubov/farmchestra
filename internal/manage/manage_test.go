@@ -188,6 +188,85 @@ func TestReport(t *testing.T) {
 	}
 }
 
+// Filament without a chip is written off by material and colour: a part of it,
+// or all, and then prints of the colour are not taken off the stock until some
+// is bought again.
+func TestWriteOff(t *testing.T) {
+	st, m := open(t)
+	ctx := context.Background()
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 12, 0, 0, 0, time.Local) }
+	white := func() (StockLine, *Stock) {
+		t.Helper()
+		s, err := m.Stock(ctx)
+		if err != nil || len(s.Lines) != 1 {
+			t.Fatalf("%+v %v", s, err)
+		}
+		return s.Lines[0], s
+	}
+	off := func(d int, grams float64, all bool, reason string) error {
+		m.now = func() time.Time { return day(d) }
+		return m.WriteOff(ctx, &store.FilamentWriteOff{Material: "pla", Color: "ffffff", Grams: grams, Reason: reason}, all)
+	}
+	buy := func(on string) {
+		t.Helper()
+		if err := m.SavePurchase(ctx, &store.Purchase{BoughtOn: on, Items: []store.PurchaseItem{
+			{Kind: "filament", Material: "PLA", Color: "#FFFFFF", ColorName: "white", Qty: 1, UnitG: 1000}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := off(1, 0, true, store.OffEmpty); !errors.Is(err, ErrInput) {
+		t.Errorf("not in the stock: %v", err)
+	}
+	buy("2026-12-01")
+	print(t, st, "p1", day(2), time.Hour, "finished", "PLA", "#F4F4F4", 894.6)
+	for _, bad := range []error{off(3, 0, false, store.OffThrown), off(3, 106, false, store.OffThrown), off(3, 5, false, "lost")} {
+		if !errors.Is(bad, ErrInput) {
+			t.Errorf("accepted: %v", bad)
+		}
+	}
+	if err := off(3, 100, false, store.OffThrown); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := white(); l.LeftG != 5 || l.OffG != 100 || l.MaxG != 900 || l.Done {
+		t.Errorf("part written off %+v", l)
+	}
+	if err := off(4, 0, true, store.OffEmpty); err != nil {
+		t.Fatal(err)
+	}
+	print(t, st, "p1", day(5), time.Hour, "finished", "PLA", "#FFFFFF", 30) // tails told to be white
+	l, s := white()
+	if l.LeftG != 0 || !l.Done || l.UsedG != 895 || len(s.WriteOffs) != 2 || s.WriteOffs[1].ColorName != "white" {
+		t.Errorf("all written off %+v %+v", l, s.WriteOffs)
+	}
+	if len(s.Unmatched) != 1 || s.Unmatched[0].UsedG != 30 {
+		t.Errorf("unmatched %+v", s.Unmatched)
+	}
+	if err := off(5, 0, true, store.OffEmpty); !errors.Is(err, ErrInput) {
+		t.Errorf("written off twice: %v", err)
+	}
+	m.now = func() time.Time { return day(6) }
+	if r, err := m.Filament(ctx, 4); err != nil || len(r.Lines) != 1 || r.Lines[0].Low || !r.Lines[0].Done {
+		t.Errorf("forecast %+v %v", r, err)
+	}
+	// Bought again: from nothing, not from below it.
+	buy("2026-12-06")
+	if l, _ := white(); l.LeftG != 1000 || l.Done {
+		t.Errorf("bought again %+v", l)
+	}
+	// An order from before the write-off, entered later, is not lost.
+	buy("2026-12-03")
+	if l, _ := white(); l.LeftG != 1970 {
+		t.Errorf("late order %+v", l)
+	}
+	// Taken back.
+	if err := m.DeleteWriteOff(ctx, s.WriteOffs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := white(); l.LeftG != 2070 || l.OffG != 5 {
+		t.Errorf("taken back %+v", l)
+	}
+}
+
 // A purchase entered on the day it was bought counts from when it was entered:
 // prints earlier that day used other spools.
 func TestStockSameDayPurchase(t *testing.T) {

@@ -273,7 +273,9 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   Filament stock - by material and colour (all
   brands together, colours that look alike are one line): the last shelf count or the first purchase,
   plus purchases, minus what the prints used since (slicer weights, not weighed; prints before are
-  not counted); filament printed that is in no line is listed apart. A shelf count ("Count") sets the
+  not counted); filament printed that is in no line is listed apart. "Write off" takes
+  a part or all of a line off (filament_writeoffs, for spools without a chip); a line written off whole leaves
+  the shelf, and prints of its colour count as not in the stock until it is bought or counted again. A shelf count ("Count") sets the
   amount, for spools bought before purchases were recorded or to correct drift. Build plates - every
   physical plate one by one (type, name, 1 or 2 sides, the printer it belongs to, a mark for a camera
   later): prints, hours and filament per material on it in all and per side, the printer it is on now;
