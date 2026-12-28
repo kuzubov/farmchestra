@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-28
+
 - Themes: Settings > This browser > Appearance. Light, Paper (warm light), Dark (as before) and Black (high contrast). One theme always, a day and a
   night theme that change at the times you set or at the real sunrise and sunset, or as the computer or phone is set. Kept in each browser, so the phone at the printers and the
   office can differ. The wall monitor follows the theme of the browser it is open in; its "Theme" button leads to the choice.
@@ -206,6 +208,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.3.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.3.0
 [1.2.4]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.4
 [1.2.3]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.3
 [1.2.2]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.2
