@@ -4,8 +4,10 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-28
+
 - Purchases and filament counts: type the colour name on the box ("Sunflower Yellow", "Cocoa Brown") and the colour is set by itself. The farm knows about
-  9000 names, 3800 of them from filament makers (Open Filament Database, SpoolmanDB); a name you used before gets the colour you gave it.
+  8900 names, 3700 of them from filament makers (Open Filament Database, SpoolmanDB); a name you used before gets the colour you gave it.
   A name it does not know is said so, and the line is not saved without a colour; new lines were white before.
 - New colour picker in place of the browser's own: search by name, HEX (paste with or without #), RGB, colour field, your own colours and the usual
   filament colours, and the usual name of a picked colour. Also in a slot's filament choice and in leftovers mode.
@@ -193,6 +195,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.2.4]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.4
 [1.2.3]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.3
 [1.2.2]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.2
 [1.2.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.1
