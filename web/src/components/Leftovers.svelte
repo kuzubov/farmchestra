@@ -13,6 +13,7 @@
     type SpoolInfo,
     type StockLine,
   } from '../lib/api';
+  import ColourField from './ColourField.svelte';
   import { commonMaterials, presetsOf } from '../lib/filament';
   import { farmState, slotName, spoolGrams } from '../lib/format';
   import { toast } from '../lib/toasts.svelte';
@@ -223,8 +224,8 @@
     >
     <div class="row">
       <label>Material <select bind:value={material}>{#each materials as m (m)}<option>{m}</option>{/each}</select></label>
-      <label title="Best a colour you never have: then no other print is matched to these slots"
-        >Colour told to the printer <input type="color" bind:value={color} /></label
+      <span class="row" title="Best a colour you never have: then no other print is matched to these slots"
+        >Colour told to the printer <ColourField bind:color /></span
       >
       {#if sides.length > 1}
         <label

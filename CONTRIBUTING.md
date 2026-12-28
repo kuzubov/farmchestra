@@ -129,7 +129,7 @@ internal/uptime/          when the server ran (for reports)
 internal/colorlab/        colour difference (CIELAB delta E)
 internal/web/             HTTP API, WebSocket, embedded pages (static/ = wall monitor, dist/app = operator page)
 web/                      operator page source (Svelte 5 + TypeScript + Vite)
-build/                    release helpers: Windows resources, installer, third-party notices
+build/                    release helpers: Windows resources, installer, third-party notices, colour name table
 site/                     the project site (GitHub Pages)
 docs/                     technical documentation (API, internals)
 ```

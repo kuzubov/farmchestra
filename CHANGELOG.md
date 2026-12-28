@@ -4,6 +4,13 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Purchases and filament counts: type the colour name on the box ("Sunflower Yellow", "Cocoa Brown") and the colour is set by itself. The farm knows about
+  9000 names, 3800 of them from filament makers (Open Filament Database, SpoolmanDB); a name you used before gets the colour you gave it.
+  A name it does not know is said so, and the line is not saved without a colour; new lines were white before.
+- New colour picker in place of the browser's own: search by name, HEX (paste with or without #), RGB, colour field, your own colours and the usual
+  filament colours, and the usual name of a picked colour. Also in a slot's filament choice and in leftovers mode.
+- Purchases: a pack sold as "Yellow/Green/Beige" can be split into one line for each colour.
+
 ## [1.2.3] - 2026-12-27
 
 - Queue, colours chosen at start: two colours of the file are no longer proposed from two spools of one colour, whether the printer

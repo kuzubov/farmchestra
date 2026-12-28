@@ -5,6 +5,7 @@
   import { onMount, untrack } from 'svelte';
   import type { StockLine } from '../lib/api';
   import type { Status, SystemFilament, Tray } from '../lib/types';
+  import ColourField from './ColourField.svelte';
   import { commonMaterials, presetList, presetsOf, slotProfile, stockLines } from '../lib/filament';
 
   export type Choice = { type: string; color: string; profile: string; label: string };
@@ -114,7 +115,7 @@
         {#if ownMaterial === '__other'}
           <input type="text" maxlength="20" placeholder="Material, e.g. PLA-CF" bind:value={ownOther} />
         {/if}
-        <label class="color">Colour <input type="color" bind:value={ownColor} /></label>
+        <span class="color">Colour <ColourField bind:color={ownColor} /></span>
         <span class="dim mono">{ownColor.toUpperCase()}</span>
       </div>
     {/if}
@@ -200,13 +201,6 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-  }
-  .color input {
-    width: 52px;
-    height: 44px;
-    padding: 0;
-    border: none;
-    background: none;
   }
   .prof {
     display: flex;

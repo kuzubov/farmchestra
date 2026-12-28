@@ -4,8 +4,10 @@
   import { onMount } from 'svelte';
   import { deletePurchase, listPurchases, savePurchase } from '../../lib/api';
   import type { ItemKind, Purchase, PurchaseItem } from '../../lib/api';
+  import { colourNames, forgetColourNames, nameParts } from '../../lib/colours';
   import { live } from '../../lib/live.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import ColourField from '../ColourField.svelte';
 
   const kindLabel: Record<ItemKind, string> = {
     filament: 'Filament',
@@ -47,7 +49,7 @@
       brand: from?.brand ?? '',
       product: from?.kind === kind ? from.product : '',
       material: from?.kind === kind ? from.material : kind === 'filament' ? 'PLA' : '',
-      color: '#FFFFFF',
+      color: '',
       color_name: '',
       qty: 1,
       unit_g: from?.kind === kind && from.unit_g ? from.unit_g : 1000,
@@ -82,6 +84,26 @@
     editing.items.push(newItem(last?.kind ?? 'filament', last));
   }
 
+  // A pack sold as "Yellow/Green/Beige": one line for each colour.
+  async function splitColours(it: PurchaseItem) {
+    const parts = nameParts(it.color_name);
+    const n = parts.length;
+    const cents = Math.round(it.price * 100);
+    const each = Math.floor(cents / n);
+    const names = await colourNames().catch(() => null);
+    const i = editing?.items.indexOf(it) ?? -1;
+    if (!editing || i < 0) return;
+    const lines = parts.map((name, k) => ({
+      ...$state.snapshot(it),
+      id: k ? undefined : it.id, // the first one stays the line it was
+      color_name: name,
+      color: names?.find(name)?.hex ?? '',
+      qty: it.qty % n ? it.qty : it.qty / n,
+      price: (k ? each : cents - each * (n - 1)) / 100,
+    }));
+    editing.items.splice(i, 1, ...lines);
+  }
+
   async function save(e: Event) {
     e.preventDefault();
     if (!editing) return;
@@ -90,6 +112,7 @@
       const p = $state.snapshot(editing) as Purchase;
       if (p.bundle) p.items.forEach((i) => (i.price = 0));
       await savePurchase(p);
+      forgetColourNames();
       editing = null;
       toast('ok', 'Purchase saved');
       await load();
@@ -104,6 +127,7 @@
     confirmDelete = null;
     try {
       await deletePurchase(id);
+      forgetColourNames();
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -157,7 +181,7 @@
         </tr>
       </thead>
       <tbody>
-        {#each ed.items as it, i (i)}
+        {#each ed.items as it, i (it)}
           <tr>
             <td>
               <select bind:value={it.kind}>
@@ -169,8 +193,12 @@
             <td class="details">
               {#if it.kind === 'filament'}
                 <input list="materials" bind:value={it.material} class="w-mat" placeholder="PLA" title="Material" required />
-                <input type="color" bind:value={it.color} title="Colour" />
-                <input bind:value={it.color_name} class="w-cname" placeholder="colour name" />
+                <ColourField bind:color={it.color} bind:name={it.color_name} />
+                {#if nameParts(it.color_name).length > 1}
+                  <button type="button" title="A pack of several spools: one line for each colour, quantity and price shared out" onclick={() => splitColours(it)}
+                    >Split into {nameParts(it.color_name).length} lines</button
+                  >
+                {/if}
                 <label class="inline"><input type="number" min="1" bind:value={it.unit_g} class="w-g" /> g/spool</label>
               {:else}
                 <input bind:value={it.size} class="w-size" placeholder={it.kind === 'nozzle' ? '0.4 hardened' : it.kind === 'plate' ? 'Textured PEI' : 'size / type'} />
@@ -319,11 +347,6 @@
     gap: 6px;
     align-items: center;
   }
-  input[type='color'] {
-    width: 40px;
-    height: 32px;
-    padding: 2px;
-  }
   .w-brand {
     width: 120px;
   }
@@ -332,9 +355,6 @@
   }
   .w-mat {
     width: 80px;
-  }
-  .w-cname {
-    width: 120px;
   }
   .w-g {
     width: 80px;

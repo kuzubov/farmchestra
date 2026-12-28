@@ -11,10 +11,11 @@ import (
 
 // allowed are the internet hosts that may appear in the source, and why.
 var allowed = map[string]string{
-	"github.com":        "link to the project's source code (About page), opened by the user",
-	"lucide.dev":        "license notice of the icons, a comment",
-	"wiki.bambulab.com": "link to Bambu's error code wiki next to an error, opened by the user",
-	"e.bambulab.com":    "address of Bambu's error code catalog, shown as text for a manual download",
+	"github.com":               "link to the project's source code (About page), opened by the user",
+	"lucide.dev":               "license notice of the icons, a comment",
+	"openfilamentdatabase.org": "credit of the colour names (About page), opened by the user",
+	"wiki.bambulab.com":        "link to Bambu's error code wiki next to an error, opened by the user",
+	"e.bambulab.com":           "address of Bambu's error code catalog, shown as text for a manual download",
 }
 
 // local hosts are fine: they are this computer or the local network.

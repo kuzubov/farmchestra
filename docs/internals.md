@@ -266,7 +266,11 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   1 hour a day = 4.2%), filament used by material and colour, money spent; per printer; the last 12
   months. Purchases - orders of filament, nozzles, build plates, printer parts and other consumables:
   date, shop, link, bundle (one price for everything) or prices per line, currency; filament lines
-  carry brand, material, colour, spools and weight. Filament stock - by material and colour (all
+  carry brand, material, colour, spools and weight. A colour name sets the colour (web/src/lib/colours.ts):
+  first names of own purchases and counts, then the table colourTable.ts (made by build/colour_names.py from
+  open filament data, loaded by the browser when a colour field is shown), then the longest known part of the
+  name; a colour picked by hand stays. An unknown name leaves the colour empty, which cannot be saved.
+  Filament stock - by material and colour (all
   brands together, colours that look alike are one line): the last shelf count or the first purchase,
   plus purchases, minus what the prints used since (slicer weights, not weighed; prints before are
   not counted); filament printed that is in no line is listed apart. A shelf count ("Count") sets the

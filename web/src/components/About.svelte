@@ -29,6 +29,12 @@
     the internet. Links on this page open in your browser only when you click them.
   </p>
   <p>
+    Colour names from the
+    <a href="https://openfilamentdatabase.org" target="_blank" rel="noopener noreferrer">Open Filament Database</a>,
+    <a href="https://github.com/Donkie/SpoolmanDB" target="_blank" rel="noopener noreferrer">SpoolmanDB</a>,
+    color-name-list and the xkcd colour survey.
+  </p>
+  <p>
     Source code, documentation and releases:
     <a href={sourceURL} target="_blank" rel="noopener noreferrer">{sourceURL}</a>
   </p>

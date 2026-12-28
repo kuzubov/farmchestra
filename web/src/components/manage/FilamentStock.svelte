@@ -5,6 +5,8 @@
   import { addFilamentCount, deleteFilamentCount, getStock } from '../../lib/api';
   import type { Stock } from '../../lib/api';
   import Blocks from '../Blocks.svelte';
+  import ColourField from '../ColourField.svelte';
+  import { forgetColourNames } from '../../lib/colours';
   import { toast } from '../../lib/toasts.svelte';
 
   let stock = $state<Stock | null>(null);
@@ -35,7 +37,7 @@
     return t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   }
 
-  function startCount(key: string, material = '', color = '#FFFFFF', color_name = '', leftG?: number) {
+  function startCount(key: string, material = '', color = '', color_name = '', leftG?: number) {
     form = { key, material, color, color_name, kg: leftG !== undefined ? Math.max(0, Math.round(leftG / 100) / 10) : null, note: '' };
   }
 
@@ -51,6 +53,7 @@
         grams: Math.round(form.kg * 1000),
         note: form.note,
       });
+      forgetColourNames();
       form = null;
       await load();
     } catch (err) {
@@ -63,6 +66,7 @@
   async function removeCount(id: number) {
     try {
       await deleteFilamentCount(id);
+      forgetColourNames();
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -74,8 +78,7 @@
   <form class="countform" onsubmit={saveCount}>
     {#if isNew}
       <input list="materials-stock" bind:value={f.material} placeholder="PLA" class="w-mat" required />
-      <input type="color" bind:value={f.color} title="Colour" />
-      <input bind:value={f.color_name} placeholder="colour name" class="w-cname" />
+      <ColourField bind:color={f.color} bind:name={f.color_name} />
     {/if}
     <label>on the shelf now <input type="number" min="0" step="0.05" bind:value={f.kg} class="w-kg" required /> kg</label>
     <input bind:value={f.note} placeholder="note" class="w-note" />
@@ -280,16 +283,8 @@
     gap: 6px;
     color: var(--text-dim);
   }
-  input[type='color'] {
-    width: 40px;
-    height: 32px;
-    padding: 2px;
-  }
   .w-mat {
     width: 80px;
-  }
-  .w-cname {
-    width: 130px;
   }
   .w-kg {
     width: 80px;
