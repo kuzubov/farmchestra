@@ -43,7 +43,22 @@ A simulated printer is built in for trying Farmchestra without hardware.
   electricity), reports (work by hour, month summary), plates and nozzles with wear.
 - **Printers find themselves:** network scan, one access code tried on every new Bambu printer, printers that
   changed their IP address are found again automatically. No static addresses needed.
+- **Themes:** light and dark, seasons and holidays, changing by themselves with day and night; every screen has its own.
 - **Phone friendly:** every client is a web page; open `http://farmchestra.local` on any device in the network.
+
+## Themes
+
+[![Spring, summer, autumn and winter themes, by day and by night](site/img/themes-seasons.jpg)](https://kuzubov.github.io/farmchestra/themes.html)
+
+24 themes for the farm's pages and the wall monitor: Light, Paper, Dark and Black; the four seasons, Halloween, Christmas,
+New Year and Easter, Hearts, and Gears and cars, each by day and by night. Choose in **Settings > This browser > Appearance**;
+every browser keeps its own choice.
+
+- **Day and night:** by the clock, at the real sunrise and sunset, or as the device is set.
+- **Seasons** can change by themselves, from the first of the month or from the equinox and solstice.
+- **Holidays** are off until you tick them; then they come on their days, which you can change.
+
+All pictures and what each setting does: [Themes](https://kuzubov.github.io/farmchestra/themes.html).
 
 ## Install
 
@@ -65,6 +80,7 @@ see [Verify a download](https://kuzubov.github.io/farmchestra/verify.html).
 ## Documentation
 
 - [Getting started](https://kuzubov.github.io/farmchestra/start.html)
+- [Themes](https://kuzubov.github.io/farmchestra/themes.html): light and dark, seasons, holidays, day and night
 - [Network use and privacy](https://kuzubov.github.io/farmchestra/privacy.html): every connection Farmchestra makes
 - [How it works](docs/internals.md) and the [HTTP API](docs/api.md)
 - [Changelog](CHANGELOG.md)
