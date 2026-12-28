@@ -1,37 +1,70 @@
 <script lang="ts">
   // Theme of this browser: one theme, or a day and a night theme that change by themselves.
-  import { setTheme, theme, themes } from '../lib/theme.svelte';
-  import type { ThemeMode } from '../lib/theme.svelte';
+  import { fmtClock } from '../lib/format';
+  import { region } from '../lib/region.svelte';
+  import { resolveTheme, setTheme, theme, themePreview, themes } from '../lib/theme.svelte';
+  import type { Theme, ThemeMode } from '../lib/theme.svelte';
 
   const c = $derived(theme.choice);
   const modes: { id: ThemeMode; label: string; hint: string }[] = [
     { id: 'one', label: 'One theme', hint: 'always the same' },
     { id: 'time', label: 'Day and night by the clock', hint: 'changes at the times you set' },
+    { id: 'sun', label: 'Real day and night', hint: 'changes at sunrise and sunset' },
     { id: 'device', label: 'As the device', hint: 'follows the light or dark setting of this computer or phone' },
   ];
+  // The day list has no night pictures and the night list no day ones; the plain themes are in both.
+  type Part = '' | 'day' | 'night';
+  function groups(part: Part): { label: string; themes: Theme[] }[] {
+    const fit = themes.filter((t) => !part || !t.scene || t.id.endsWith('-' + part));
+    const fun = ['hearts', 'gears'];
+    return [
+      { label: 'Plain', themes: fit.filter((t) => !t.scene) },
+      { label: 'Seasons', themes: fit.filter((t) => t.scene && !fun.includes(t.scene) && (t.scene === 'season') === bySeason) },
+      { label: 'Just for fun', themes: fit.filter((t) => t.scene && fun.includes(t.scene)) },
+    ];
+  }
+  const title = (t: Theme, part: Part) => (part && t.scene ? t.name.replace(/, (day|night)$/, '') : t.name);
+  const bySeason = $derived((c.mode === 'one' ? [c.one] : [c.day, c.night]).some((id) => id.startsWith('season-')));
+  // On: the season of today for all that is chosen. Off: it stays with the season it is now.
+  function setBySeason(on: boolean) {
+    const night = themes.find((t) => t.id === theme.current)?.tone === 'dark';
+    if (on) setTheme(c.mode === 'one' ? { one: night ? 'season-night' : 'season-day' } : { day: 'season-day', night: 'season-night' });
+    else setTheme({ one: resolveTheme(c.one), day: resolveTheme(c.day), night: resolveTheme(c.night) });
+  }
   const now = $derived(themes.find((t) => t.id === theme.current)?.name ?? '');
 </script>
 
-{#snippet choose(label: string, value: string, set: (id: string) => void)}
+{#snippet choose(label: string, part: Part, value: string, set: (id: string) => void)}
   <fieldset>
     <legend>{label}</legend>
-    <div class="grid">
-      {#each themes as t (t.id)}
-        <button class="card" class:on={value === t.id} aria-pressed={value === t.id} onclick={() => set(t.id)}>
-          <!-- A small page in the colours of that theme. -->
-          <span class="pic" data-theme={t.id} data-tone={t.tone} aria-hidden="true">
-            <span class="top"><i></i><i></i><i></i></span>
-            <span class="row">
-              {#each ['printing', 'paused', 'failed'] as s (s)}
-                <span class="box" style="--c: var(--st-{s})"><b></b><u></u></span>
-              {/each}
+    {#each groups(part) as g (g.label)}
+      <div class="kind dim">{g.label}</div>
+      <div class="grid">
+        {#each g.themes as t (t.id)}
+          <button class="card" class:on={value === t.id} aria-pressed={value === t.id} onclick={() => set(t.id)}>
+            <!-- A small page in the colours of that theme. -->
+            <span class="pic" data-theme={resolveTheme(t.id)} data-tone={t.tone} aria-hidden="true">
+              {#if t.scene}
+                {#key resolveTheme(t.id)}
+                  {#await themePreview(t.id) then picture}
+                    <!-- Our own drawing from scenes.js. -->
+                    <span class="scene">{@html picture}</span>
+                  {:catch}{/await}
+                {/key}
+              {/if}
+              <span class="top"><i></i><i></i><i></i></span>
+              <span class="row">
+                {#each ['printing', 'paused', 'failed'] as s (s)}
+                  <span class="box" style="--c: var(--st-{s})"><b></b><u></u></span>
+                {/each}
+              </span>
+              <span class="btn"></span>
             </span>
-            <span class="btn"></span>
-          </span>
-          {t.name}
-        </button>
-      {/each}
-    </div>
+            {title(t, part)}
+          </button>
+        {/each}
+      </div>
+    {/each}
   </fieldset>
 {/snippet}
 
@@ -48,8 +81,16 @@
     {/each}
   </div>
 
+  <label class="auto">
+    <input type="checkbox" checked={bySeason} onchange={(e) => setBySeason(e.currentTarget.checked)} />
+    <span>
+      <b>Change the season by itself</b>
+      <span class="dim">now {region.season}; when the seasons begin is set in <a class="link" href="#/settings/region">Region</a></span>
+    </span>
+  </label>
+
   {#if c.mode === 'one'}
-    {@render choose('Theme', c.one, (id) => setTheme({ one: id }))}
+    {@render choose('Theme', '', c.one, (id) => setTheme({ one: id }))}
   {:else}
     {#if c.mode === 'time'}
       <div class="times">
@@ -57,8 +98,18 @@
         <label>Night from <input type="time" value={c.nightFrom} onchange={(e) => setTheme({ nightFrom: e.currentTarget.value })} /></label>
       </div>
     {/if}
-    {@render choose('Day', c.day, (id) => setTheme({ day: id }))}
-    {@render choose('Night', c.night, (id) => setTheme({ night: id }))}
+    {#if c.mode === 'sun'}
+      <p>
+        {#if region.sun.rise || region.sun.set}
+          Today: sunrise {region.sun.rise ? fmtClock(region.sun.rise) : '-'}, sunset {region.sun.set ? fmtClock(region.sun.set) : '-'}{region.place.city ? `, ${region.place.city}` : ''}
+        {:else}
+          Today the sun does not rise or set at this place.
+        {/if}
+        <a class="link" href="#/settings/region">Change the place</a>
+      </p>
+    {/if}
+    {@render choose('Day', 'day', c.day, (id) => setTheme({ day: id }))}
+    {@render choose('Night', 'night', c.night, (id) => setTheme({ night: id }))}
     <p class="dim">Now: {now}</p>
   {/if}
 </section>
@@ -79,6 +130,20 @@
     align-items: baseline;
     gap: 8px;
   }
+  .auto {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .link {
+    color: var(--link);
+    text-decoration: underline;
+  }
+  .kind {
+    margin: 10px 0 6px;
+    font-size: 12px;
+  }
   .times {
     display: flex;
     flex-wrap: wrap;
@@ -95,6 +160,7 @@
     padding: 0;
     margin-bottom: 6px;
     font-weight: 600;
+    font-size: 15px;
   }
   .grid {
     display: grid;
@@ -116,12 +182,25 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    height: 88px;
+    position: relative;
+    height: 100px;
     margin-bottom: 6px;
     border: 1px solid var(--border);
     border-radius: 5px;
-    background: var(--bg);
+    background: linear-gradient(var(--bg) 45%, var(--sky));
     overflow: hidden;
+  }
+  .pic > :not(.scene) {
+    position: relative;
+  }
+  .scene :global(svg) {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    height: 40px;
+    aspect-ratio: 1280 / 240;
+    transform: translateX(-50%);
+    overflow: visible;
   }
   .top {
     display: flex;

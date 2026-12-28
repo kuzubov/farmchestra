@@ -269,6 +269,9 @@ aside h2 { font-size: 14px; text-transform: uppercase; color: var(--muted); marg
 .tile.s-bed .tile-job { color: var(--bed); }
 main[hidden] { display: none; }
 
+/* Themes with a picture behind the page: the events get a panel, they would lie on the landscape. */
+[data-scene] aside { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; align-self: start; }
+
 /* What needs a person now: stopped prints first, then things to check. */
 .sound { background: var(--panel-2); text-decoration: none; line-height: 1.4; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 .sound.on { border-color: var(--printing); }

@@ -24,6 +24,7 @@
   import PrinterGroups from '../components/PrinterGroups.svelte';
   import NetworkScan from '../components/NetworkScan.svelte';
   import ThemeSettings from '../components/ThemeSettings.svelte';
+  import RegionSettings from '../components/RegionSettings.svelte';
   import About from '../components/About.svelte';
 
   let { item }: { item?: string } = $props();
@@ -53,7 +54,10 @@
     },
     {
       label: 'This browser',
-      items: [{ id: 'look', label: 'Appearance', hint: 'Theme, day and night' }],
+      items: [
+        { id: 'look', label: 'Appearance', hint: 'Theme, day and night, seasons' },
+        { id: 'region', label: 'Region', hint: 'Place, start of the seasons' },
+      ],
     },
     {
       label: 'Server',
@@ -203,6 +207,8 @@
       <ElectricitySettings />
     {:else if current === 'look'}
       <ThemeSettings />
+    {:else if current === 'region'}
+      <RegionSettings />
     {:else if current === 'power'}
       <FarmPower />
     {:else if current === 'data'}

@@ -5,8 +5,12 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 ## [Unreleased]
 
 - Themes: Settings > This browser > Appearance. Light, Paper (warm light), Dark (as before) and Black (high contrast). One theme always, a day and a
-  night theme that change at the times you set, or as the computer or phone is set. Kept in each browser, so the phone at the printers and the
+  night theme that change at the times you set or at the real sunrise and sunset, or as the computer or phone is set. Kept in each browser, so the phone at the printers and the
   office can differ. The wall monitor follows the theme of the browser it is open in; its "Theme" button leads to the choice.
+- Themes with a picture behind the page, each for day and night: Spring, Summer, Autumn, Winter, Hearts, Gears and cars. A tick makes the
+  season change by itself. Panels stay plain, state colours mean the same as in every theme.
+- Settings > This browser > Region: the place for sunrise and sunset (the city of the device's time zone, another city or coordinates; worked out in the
+  browser, nothing is asked from the internet), and whether seasons begin on the 1st of the month or at the equinoxes and solstices.
 - Reports are printed and saved as PDF in the light colours, whatever theme is on.
 
 ## [1.2.4] - 2026-12-28

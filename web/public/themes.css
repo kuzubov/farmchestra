@@ -17,6 +17,8 @@
   --border: #2a313b;
   /* Inputs and selects. */
   --field: var(--bg);
+  /* The page at its lower edge, for the themes with a picture. */
+  --sky: var(--bg);
   --text: #e6e9ee;
   --text-dim: #8b95a3;
   --accent: #3b82f6;
@@ -99,6 +101,7 @@
   --danger: #c21f1f;
   --teal: #0f766e;
   --field: var(--surface);
+  --sky: var(--bg);
   --on-warn: #fff;
   --on-st-bed: #fff;
   --tint-danger: color-mix(in srgb, var(--danger) 10%, var(--surface));
@@ -134,4 +137,241 @@
   --selected: #f3dfcb;
   --st-idle: #6a5f4d;
   --st-offline: #b3a88f;
+}
+
+/*
+ * Themes with a picture behind the page (scenes.js): seasons, hearts, gears, each for day and night.
+ * --sky is the colour of the page at its lower edge. Panels stay plain, so the data reads as in any theme.
+ */
+[data-theme$='-night'] {
+  --st-failed: #ff7b7b;
+  --st-idle: #9fb0c6;
+  --st-finished: #bda6ff;
+  --st-offline: #66758c;
+  --danger: #ff7b7b;
+  --on-danger: #2a0000;
+}
+
+[data-theme='spring-day'] {
+  --bg: #dff1f7;
+  --sky: #fbe6ef;
+  --surface: #ffffff;
+  --surface-2: #f4eef4;
+  --border: #dccfda;
+  --text: #26202a;
+  --text-dim: #645a6b;
+  --accent: #b8336f;
+  --on-accent: #fff;
+  --link: #b8336f;
+  --selected: #f6e4ec;
+}
+
+[data-theme='spring-night'] {
+  --bg: #1b1730;
+  --sky: #3a2446;
+  --surface: #241f3b;
+  --surface-2: #312a4c;
+  --border: #43395f;
+  --text: #f1ebf7;
+  --text-dim: #b1a6c4;
+  --accent: #f08bb8;
+  --on-accent: #2b0f1f;
+  --link: #f08bb8;
+  --selected: #4d3554;
+}
+
+[data-theme='summer-day'] {
+  --bg: #bfe8f7;
+  --sky: #fff0c2;
+  --surface: #ffffff;
+  --surface-2: #e8f5f8;
+  --border: #bcd9e2;
+  --text: #12292f;
+  --text-dim: #405b64;
+  --accent: #00708f;
+  --on-accent: #fff;
+  --link: #00708f;
+  --selected: #deecf0;
+}
+
+[data-theme='summer-night'] {
+  --bg: #0a2036;
+  --sky: #27466b;
+  --surface: #10293f;
+  --surface-2: #183651;
+  --border: #28496a;
+  --text: #e8f3fa;
+  --text-dim: #9ab6ca;
+  --accent: #ffb454;
+  --on-accent: #2b1a00;
+  --link: #ffb454;
+  --selected: #404543;
+}
+
+[data-theme='autumn-day'] {
+  --bg: #f6e3c0;
+  --sky: #f9cf9c;
+  --surface: #fffaf0;
+  --surface-2: #f6e9d2;
+  --border: #dcc39a;
+  --text: #2e1d10;
+  --text-dim: #674f37;
+  --accent: #a8420f;
+  --on-accent: #fff;
+  --link: #a8420f;
+  --selected: #f4e2d3;
+}
+
+[data-theme='autumn-night'] {
+  --bg: #20130f;
+  --sky: #4a2418;
+  --surface: #2b1b15;
+  --surface-2: #3a261d;
+  --border: #553829;
+  --text: #f8ebdf;
+  --text-dim: #c4a893;
+  --accent: #f08a3c;
+  --on-accent: #2a1100;
+  --link: #f08a3c;
+  --selected: #52311d;
+}
+
+[data-theme='winter-day'] {
+  --bg: #dbe9f6;
+  --sky: #f3f8fd;
+  --surface: #ffffff;
+  --surface-2: #eaf1f8;
+  --border: #c3d3e3;
+  --text: #13212f;
+  --text-dim: #506477;
+  --accent: #1c62a8;
+  --on-accent: #fff;
+  --link: #1c62a8;
+  --selected: #e1ebf4;
+}
+
+[data-theme='winter-night'] {
+  --bg: #0b1730;
+  --sky: #24406b;
+  --surface: #12213d;
+  --surface-2: #1b2e50;
+  --border: #2c456d;
+  --text: #eaf2fc;
+  --text-dim: #a0b5d0;
+  --accent: #8fd0ff;
+  --on-accent: #06223a;
+  --link: #8fd0ff;
+  --selected: #2b4464;
+}
+
+[data-theme='hearts-day'] {
+  --bg: #ffe0ea;
+  --sky: #ffd0e0;
+  --surface: #fffafc;
+  --surface-2: #ffeaf1;
+  --border: #f2bccf;
+  --text: #3a1424;
+  --text-dim: #7a4459;
+  --accent: #c01a5d;
+  --on-accent: #fff;
+  --link: #c01a5d;
+  --selected: #f7dde7;
+}
+
+[data-theme='hearts-night'] {
+  --bg: #2a0f1e;
+  --sky: #4b1834;
+  --surface: #37162a;
+  --surface-2: #481f37;
+  --border: #653049;
+  --text: #ffeaf2;
+  --text-dim: #d6a8bc;
+  --accent: #ff7aad;
+  --on-accent: #3a0a1f;
+  --link: #ff7aad;
+  --selected: #5f2a44;
+}
+
+[data-theme='gears-day'] {
+  --bg: #d6e9fb;
+  --sky: #c3dcf6;
+  --surface: #fbfdff;
+  --surface-2: #e6f0fa;
+  --border: #b2cbe4;
+  --text: #10243a;
+  --text-dim: #48617b;
+  --accent: #1660b8;
+  --on-accent: #fff;
+  --link: #1660b8;
+  --selected: #dde9f6;
+}
+
+[data-theme='gears-night'] {
+  --bg: #0c1c30;
+  --sky: #173556;
+  --surface: #132740;
+  --surface-2: #1c3553;
+  --border: #2d4d73;
+  --text: #e6f1fc;
+  --text-dim: #9db6d0;
+  --accent: #5cb2ff;
+  --on-accent: #04203a;
+  --link: #5cb2ff;
+  --selected: #224366;
+}
+
+/* The picture. Its layers are described in scenes.js. --ground is the height of the landscape; on a narrow
+   screen the landscape is wider than the page and shows its middle. */
+:root {
+  --ground: max(18.75vw, 150px);
+}
+.farm-scene {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(var(--bg) 45%, var(--sky));
+}
+.farm-scene > svg {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: var(--ground);
+  aspect-ratio: 1280 / 240;
+  max-width: none;
+  transform: translateX(-50%);
+  overflow: visible;
+}
+.farm-scene .star {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #fff;
+}
+.farm-scene .fall {
+  position: absolute;
+  aspect-ratio: 1;
+}
+.farm-scene .fall svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+/* The picture is the background of the page. */
+[data-scene] body {
+  background: transparent;
+}
+/* At the end of a long page the landscape is seen whole, with no text over it. */
+[data-scene] main {
+  padding-bottom: calc(var(--ground) + 12px);
+}
+@media print {
+  .farm-scene {
+    display: none;
+  }
+  [data-scene] main {
+    padding-bottom: 0;
+  }
 }

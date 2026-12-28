@@ -4,10 +4,12 @@ export interface Theme {
   id: string;
   name: string;
   tone: 'light' | 'dark';
+  /** The picture behind the page: spring, hearts, ...; "season" stands for the season it is now. */
+  scene?: string;
 }
 
-/** one = always the same; time = day and night by the clock; device = as the device is set. */
-export type ThemeMode = 'one' | 'time' | 'device';
+/** one = always the same; time = day and night by the clock; sun = by sunrise and sunset; device = as the device is set. */
+export type ThemeMode = 'one' | 'time' | 'sun' | 'device';
 
 export interface ThemeChoice {
   mode: ThemeMode;
@@ -24,6 +26,8 @@ declare global {
     farmTheme: {
       themes: Theme[];
       isDay(now: string, dayFrom: string, nightFrom: string): boolean;
+      resolve(id: string): string;
+      preview(id: string): Promise<string>;
       choice(): ThemeChoice;
       current(): string;
       set(change: Partial<ThemeChoice>): void;
@@ -36,6 +40,8 @@ const farm = window.farmTheme;
 
 export const themes = farm.themes;
 export const setTheme = farm.set;
+export const resolveTheme = farm.resolve;
+export const themePreview = farm.preview;
 export const theme = $state({ choice: farm.choice(), current: farm.current() });
 
 farm.onChange(() => {
