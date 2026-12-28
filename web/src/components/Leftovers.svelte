@@ -318,23 +318,23 @@
     border-color: var(--accent);
   }
   .slot.put {
-    border-color: #22c55e;
+    border-color: var(--ok);
   }
   .slot.asks {
-    border-color: #f59e0b;
+    border-color: var(--st-bed);
   }
   .do {
     font-size: 18px;
     font-weight: 700;
   }
   .do.hold {
-    color: #f59e0b;
+    color: var(--st-bed);
   }
   .sw {
     width: 30px;
     height: 30px;
     border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.4);
+    border: 1px solid var(--swatch-line);
     flex: none;
   }
   .sw.small {
@@ -368,6 +368,6 @@
     font-weight: 700;
   }
   .warn {
-    color: #f59e0b;
+    color: var(--st-bed);
   }
 </style>

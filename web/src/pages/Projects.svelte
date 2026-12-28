@@ -450,11 +450,11 @@
   .tag.on {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .cat.on .dim,
   .tag.on .dim {
-    color: #dbe7ff;
+    color: color-mix(in srgb, var(--on-accent) 85%, var(--accent));
   }
   .check {
     display: flex;
@@ -479,7 +479,7 @@
   select {
     font: inherit;
     color: var(--text);
-    background: var(--bg);
+    background: var(--field);
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 6px 8px;
@@ -527,7 +527,7 @@
   .views button.on {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .grid {
     display: grid;
@@ -664,7 +664,7 @@
     position: fixed;
     inset: 0;
     z-index: 50;
-    background: rgba(15, 18, 22, 0.8);
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
     display: flex;
     align-items: center;
     justify-content: center;

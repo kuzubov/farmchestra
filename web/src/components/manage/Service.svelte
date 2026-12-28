@@ -411,6 +411,6 @@
     padding: 2px 8px;
     border-radius: 10px;
     background: var(--warn);
-    color: #000;
+    color: var(--on-warn);
   }
 </style>

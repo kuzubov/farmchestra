@@ -236,7 +236,7 @@
   .seg button.on {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .tiles {
     display: grid;
@@ -307,12 +307,15 @@
   }
   .tval {
     position: absolute;
-    left: 6px;
-    top: 0;
+    /* Lies half on the bar, half off it: its own ground reads on both. */
+    left: 3px;
+    top: 1px;
+    padding: 0 4px;
+    border-radius: 3px;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 14px;
     color: var(--text);
-    text-shadow: 0 0 3px var(--bg);
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
   }
   .cols {
     display: grid;

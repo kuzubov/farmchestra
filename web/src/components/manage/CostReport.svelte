@@ -403,7 +403,7 @@
   .seg button.on {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .prices {
     margin-bottom: var(--gap);
@@ -482,7 +482,7 @@
     font-weight: 600;
   }
   .part {
-    color: var(--warn, #e0a100);
+    color: var(--warn);
   }
   .check {
     display: flex;

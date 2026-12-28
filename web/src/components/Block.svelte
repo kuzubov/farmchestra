@@ -217,7 +217,7 @@
   .widths .on {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   /* While arranging, blocks are cut short: the whole page is easier to see. */
   .arranging .body {

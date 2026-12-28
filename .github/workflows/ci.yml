@@ -40,6 +40,8 @@ jobs:
         run: go test ./...
       - name: Third-party notices are up to date
         run: python3 build/third_party.py --check
+      - name: Themes are readable
+        run: python3 build/check_themes.py
       - name: English and ASCII only
         run: |
           bad="$(LC_ALL=C grep -rlI '[^[:print:][:space:]]' --exclude-dir=node_modules --exclude-dir=dist \

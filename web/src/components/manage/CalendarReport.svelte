@@ -317,7 +317,7 @@
   .seg button.on {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .tiles {
     display: grid;

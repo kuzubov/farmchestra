@@ -92,6 +92,6 @@
     color: var(--danger);
   }
   .warn {
-    color: var(--warn, #d97706);
+    color: var(--warn);
   }
 </style>

@@ -14,6 +14,9 @@
   <meta name="apple-mobile-web-app-title" content="Monitor">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="stylesheet" href="style.css">
+  <!-- The themes of the farm's UI; without a built UI the monitor stays dark. -->
+  <link rel="stylesheet" href="/themes.css">
+  <script src="/theme.js"></script>
 </head>
 <body>
   <header>
@@ -33,6 +36,7 @@
         </button>
       </div>
       <button id="order" class="sound" title="Order of the printers: by what they need (hands first, then the next to finish) or as added">Order: by state</button>
+      <a class="sound" href="/#/settings/look" title="Theme of this browser: light, dark, day and night">Theme</a>
       <button id="sound" class="sound" title="A sound when a print stops or finishes (the browser needs one click to allow it)">Sound: off</button>
       <span id="conn" class="conn bad">connecting</span>
       <span id="clock" class="clock"></span>
@@ -48,7 +52,7 @@
   </main>
   <section id="cams" class="cams" hidden></section>
   <template id="tile-tpl">
-    <div class="tile">
+    <div class="tile" data-tone="dark">
       <img alt="">
       <div class="tile-msg"></div>
       <div class="tile-top"><span class="tile-name"></span><span class="badge"></span></div>

@@ -122,7 +122,7 @@
     border: 1px solid var(--border);
   }
   .state.on {
-    color: #fff;
+    color: var(--on-danger);
     background: var(--danger);
     border-color: var(--danger);
   }
@@ -146,7 +146,7 @@
   .modes button.sel {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .small {
     font-size: 12px;

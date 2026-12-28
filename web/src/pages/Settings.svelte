@@ -23,6 +23,7 @@
   import NightSettings from '../components/NightSettings.svelte';
   import PrinterGroups from '../components/PrinterGroups.svelte';
   import NetworkScan from '../components/NetworkScan.svelte';
+  import ThemeSettings from '../components/ThemeSettings.svelte';
   import About from '../components/About.svelte';
 
   let { item }: { item?: string } = $props();
@@ -49,6 +50,10 @@
     {
       label: 'Costs',
       items: [{ id: 'electricity', label: 'Electricity', hint: 'Price per kWh, printer watts' }],
+    },
+    {
+      label: 'This browser',
+      items: [{ id: 'look', label: 'Appearance', hint: 'Theme, day and night' }],
     },
     {
       label: 'Server',
@@ -196,6 +201,8 @@
       <ErrorCatalog />
     {:else if current === 'electricity'}
       <ElectricitySettings />
+    {:else if current === 'look'}
+      <ThemeSettings />
     {:else if current === 'power'}
       <FarmPower />
     {:else if current === 'data'}
@@ -318,7 +325,7 @@
     background: var(--surface-2);
   }
   .list a.on {
-    background: #1d2a3d;
+    background: var(--selected);
     box-shadow: inset 3px 0 0 var(--accent);
   }
   .body :global(section.panel) {
@@ -415,7 +422,7 @@
   select {
     font: inherit;
     color: var(--text);
-    background: var(--bg);
+    background: var(--field);
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 6px 8px;

@@ -88,6 +88,6 @@
     width: 70px;
   }
   .err {
-    color: var(--err, var(--warn));
+    color: var(--warn);
   }
 </style>

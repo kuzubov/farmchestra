@@ -131,7 +131,7 @@
     padding: 2px 8px;
     border-radius: 10px;
     background: var(--danger);
-    color: #fff;
+    color: var(--on-danger);
   }
   .conn.up {
     background: transparent;

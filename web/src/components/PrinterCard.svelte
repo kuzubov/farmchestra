@@ -164,7 +164,7 @@
     padding: 0 5px;
     border-radius: 6px;
     background: var(--danger);
-    color: #fff;
+    color: var(--on-danger);
   }
   .storage-warn {
     color: var(--warn);

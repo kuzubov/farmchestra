@@ -184,6 +184,6 @@
   .sides .small-btn.on {
     color: var(--text);
     border-color: var(--accent);
-    background: #1d2a3d;
+    background: var(--selected);
   }
 </style>

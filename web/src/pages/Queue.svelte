@@ -1386,7 +1386,7 @@
     border-radius: var(--radius);
   }
   .stockbar .fil.short {
-    border-color: var(--bad, #ef4444);
+    border-color: var(--danger);
   }
   .head {
     display: flex;
@@ -1609,11 +1609,11 @@
   }
   .ends.late,
   .plan .late {
-    color: #f59e0b;
+    color: var(--st-bed);
   }
   .planned {
-    color: #22c55e;
-    border: 1px solid #22c55e;
+    color: var(--ok);
+    border: 1px solid var(--ok);
     border-radius: 8px;
     padding: 0 6px;
   }

@@ -89,7 +89,7 @@
     background: var(--surface-2);
   }
   .list a.on {
-    background: #1d2a3d;
+    background: var(--selected);
     box-shadow: inset 3px 0 0 var(--accent);
   }
   @media (max-width: 760px) {

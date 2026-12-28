@@ -1,0 +1,137 @@
+/*
+ * Themes, for the farm's UI and the wall monitor (which adds a few of its own colours in its style.css).
+ * Every colour of the UI is a variable set here; components never name a colour of their own,
+ * except for colours that are data (filament) and the report sheets, which are white paper.
+ * Selectors are not tied to the page root: the previews in Settings wear a theme too.
+ * :root holds the "dark" theme and what all themes share; the others change colours only.
+ * A new theme: a block here and a line in theme.js.
+ *
+ * State colours (--st-*, --ok, --warn, --danger) mean the same in every theme. They are used as text on
+ * --surface, so they need a contrast of 4.5 to it; build/check_themes.py checks that.
+ */
+:root,
+[data-tone='dark'] {
+  --bg: #0f1216;
+  --surface: #171b21;
+  --surface-2: #1f242c;
+  --border: #2a313b;
+  /* Inputs and selects. */
+  --field: var(--bg);
+  --text: #e6e9ee;
+  --text-dim: #8b95a3;
+  --accent: #3b82f6;
+  --link: #93c5fd;
+  --selected: #1d2a3d;
+
+  --st-printing: #22c55e;
+  --st-paused: #eab308;
+  --st-preparing: #38bdf8;
+  --st-failed: #ef4444;
+  --st-finished: #a78bfa;
+  --st-idle: #64748b;
+  --st-calibrating: #06b6d4;
+  --st-bed: #f59e0b;
+  --st-offline: #3a404a;
+
+  --ok: #22c55e;
+  --warn: #eab308;
+  --danger: #ef4444;
+  --teal: #5eead4;
+
+  /* Text on a filled button or badge of that colour. */
+  --on-accent: #fff;
+  --on-danger: #fff;
+  --on-warn: #1a1400;
+  --on-st-bed: #1a1400;
+
+  /* The big green "done" buttons, white text in every theme. */
+  --go: #15803d;
+  /* Second group of linked spools, white text. */
+  --link-2: #8e5bd8;
+
+  --tint-danger: color-mix(in srgb, var(--danger) 18%, var(--surface));
+  --tint-warn: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  --tint-warn-strong: color-mix(in srgb, var(--warn) 26%, var(--surface));
+  --tint-bed: color-mix(in srgb, var(--st-bed) 14%, var(--surface));
+
+  /* Ring around a filament colour, so that white and black spools have an edge. */
+  --swatch-line: rgba(255, 255, 255, 0.4);
+  --shadow: rgba(0, 0, 0, 0.4);
+
+  --radius: 8px;
+  --gap: 12px;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color-scheme: dark;
+}
+
+[data-theme='black'] {
+  --bg: #000000;
+  --surface: #0c0c0d;
+  --surface-2: #1a1a1c;
+  --border: #38383e;
+  --text: #ffffff;
+  --text-dim: #a8a8b0;
+  --accent: #2dd4bf;
+  --on-accent: #00201c;
+  --link: #7ff0e0;
+  --selected: #0d302c;
+  --st-failed: #ff6b6b;
+  --st-idle: #8593a8;
+  --st-offline: #4a505a;
+  --danger: #ff6b6b;
+  --on-danger: #2a0000;
+}
+
+/* What every light theme shares: darker state colours, so that they read on white. */
+[data-tone='light'] {
+  --st-printing: #13742f;
+  --st-paused: #8a5a00;
+  --st-preparing: #0369a1;
+  --st-failed: #c21f1f;
+  --st-finished: #6b35cf;
+  --st-idle: #566170;
+  --st-calibrating: #0b6b7d;
+  --st-bed: #9a4d00;
+  --st-offline: #a3acb8;
+  --ok: #13742f;
+  --warn: #8a5a00;
+  --danger: #c21f1f;
+  --teal: #0f766e;
+  --field: var(--surface);
+  --on-warn: #fff;
+  --on-st-bed: #fff;
+  --tint-danger: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  --tint-warn: color-mix(in srgb, var(--warn) 11%, var(--surface));
+  --tint-warn-strong: color-mix(in srgb, var(--warn) 24%, var(--surface));
+  --tint-bed: color-mix(in srgb, var(--st-bed) 11%, var(--surface));
+  --swatch-line: rgba(0, 0, 0, 0.35);
+  --shadow: rgba(0, 0, 0, 0.18);
+  color-scheme: light;
+}
+
+[data-theme='light'] {
+  --bg: #eef1f5;
+  --surface: #ffffff;
+  --surface-2: #e9edf2;
+  --border: #cfd6df;
+  --text: #171c23;
+  --text-dim: #566170;
+  --accent: #1d5fd6;
+  --link: #1d5fd6;
+  --selected: #dfe9fb;
+}
+
+[data-theme='paper'] {
+  --bg: #efe8da;
+  --surface: #fbf7ee;
+  --surface-2: #eee6d6;
+  --border: #d6cab3;
+  --text: #2b251c;
+  --text-dim: #6a5f4d;
+  --accent: #9a4a1c;
+  --link: #9a4a1c;
+  --selected: #f3dfcb;
+  --st-idle: #6a5f4d;
+  --st-offline: #b3a88f;
+}

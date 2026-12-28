@@ -83,6 +83,7 @@ gofmt -l .                     # no output
 go vet ./...
 go test ./...
 cd web && npm run check
+python build/check_themes.py           # every theme of the UI is readable (contrast)
 python build/third_party.py --check    # after dependency changes: python build/third_party.py
 ```
 

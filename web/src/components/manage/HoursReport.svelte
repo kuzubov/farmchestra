@@ -335,7 +335,7 @@
   }
   .seg button.on {
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .nav {
     display: flex;

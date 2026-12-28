@@ -89,9 +89,9 @@
     border-radius: var(--radius);
   }
   .choice.sel {
-    background: #1e3a5f;
+    background: var(--selected);
     border: 1px solid var(--accent);
-    color: #fff;
+    color: var(--text);
   }
   div.choice {
     border: 1px solid var(--accent);
@@ -111,7 +111,7 @@
     align-self: flex-start;
     background: none;
     border: none;
-    color: #93c5fd;
+    color: var(--link);
     padding: 0;
     cursor: pointer;
   }

@@ -253,7 +253,7 @@
   .seg button.on {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   .tiles {
     display: grid;
@@ -378,7 +378,7 @@
     text-align: center;
     border-radius: 50%;
     background: var(--warn);
-    color: #000;
+    color: var(--on-warn);
     font-weight: 700;
     font-size: 11px;
     margin-right: 4px;

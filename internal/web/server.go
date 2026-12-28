@@ -192,7 +192,8 @@ func (s *Server) appHandler() http.Handler {
 		if _, err = fs.Stat(app, "index.html"); err == nil {
 			files := http.FileServer(http.FS(app))
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+				switch r.URL.Path {
+				case "/", "/index.html", "/theme.js", "/themes.css": // names without a hash: always check for a new version
 					w.Header().Set("Cache-Control", "no-cache")
 				}
 				files.ServeHTTP(w, r)

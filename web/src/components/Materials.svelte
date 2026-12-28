@@ -156,11 +156,12 @@
     font-size: 10px;
     font-weight: 700;
     line-height: 14px;
-    color: #fff;
+    color: var(--on-accent);
     background: var(--accent);
   }
   .link.l2 {
-    background: #8e5bd8;
+    background: var(--link-2);
+    color: #fff;
   }
   /* A spool with a chip: the printer reads what it is, the farm counts it by itself. */
   .chip {

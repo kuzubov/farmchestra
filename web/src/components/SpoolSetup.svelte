@@ -132,13 +132,13 @@
   }
   .line.on {
     border: 3px solid var(--accent);
-    background: #1e3a5f;
+    background: var(--selected);
   }
   .sw {
     width: 26px;
     height: 26px;
     border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.4);
+    border: 1px solid var(--swatch-line);
     flex: none;
   }
   .prof {
@@ -150,6 +150,6 @@
     min-height: 40px;
   }
   .warn {
-    color: #f59e0b;
+    color: var(--st-bed);
   }
 </style>

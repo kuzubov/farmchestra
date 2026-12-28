@@ -130,11 +130,12 @@
     border-radius: 9px;
     font-size: 12px;
     font-weight: 700;
-    color: #fff;
+    color: var(--on-accent);
     background: var(--accent);
   }
   .link.l2 {
-    background: #8e5bd8;
+    background: var(--link-2);
+    color: #fff;
   }
   .chip {
     display: inline-flex;
@@ -142,7 +143,7 @@
     gap: 2px;
     font-size: 12px;
     font-weight: 600;
-    color: #5eead4;
+    color: var(--teal);
   }
   .slot {
     display: flex;
@@ -152,7 +153,7 @@
     padding: 10px 4px;
     border: 2px solid var(--border);
     border-radius: 12px;
-    background: var(--panel, rgba(255, 255, 255, 0.03));
+    background: color-mix(in srgb, var(--text) 3%, transparent);
     min-width: 0;
   }
   button.slot {
@@ -166,15 +167,15 @@
   .mark {
     font-size: 12px;
     font-weight: 700;
-    color: #93c5fd;
+    color: var(--link);
     text-align: center;
   }
   .slot.empty {
     border-style: dashed;
   }
   .slot.hit {
-    border: 4px solid #f59e0b;
-    background: rgba(245, 158, 11, 0.12);
+    border: 4px solid var(--st-bed);
+    background: color-mix(in srgb, var(--st-bed) 12%, transparent);
     animation: pulse 1.2s ease-in-out infinite;
   }
   .name {
@@ -186,7 +187,7 @@
     width: 52px;
     height: 52px;
     border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.35);
+    border: 2px solid var(--swatch-line);
     background: #444;
   }
   .spool.none {
@@ -197,7 +198,7 @@
     background: repeating-linear-gradient(45deg, #555, #555 6px, #777 6px, #777 12px);
   }
   .spool.want {
-    border: 3px dashed #fff;
+    border: 3px dashed var(--text);
   }
   .what {
     font-size: 13px;
@@ -210,13 +211,13 @@
   .here {
     font-size: 13px;
     font-weight: 800;
-    color: #f59e0b;
+    color: var(--st-bed);
     letter-spacing: 0.04em;
   }
   @keyframes pulse {
     50% {
-      border-color: #fbbf24;
-      background: rgba(245, 158, 11, 0.25);
+      border-color: var(--st-bed);
+      background: color-mix(in srgb, var(--st-bed) 25%, transparent);
     }
   }
 </style>

@@ -634,16 +634,16 @@
     text-decoration: none;
   }
   .chip.crit {
-    background: #3a1414;
+    background: var(--tint-danger);
     border-color: var(--danger);
     font-weight: 600;
   }
   .chip.warn {
-    background: #2d2408;
+    background: var(--tint-warn);
     border-color: var(--warn);
   }
   .chip.bed {
-    background: #2d2208;
+    background: var(--tint-bed);
     border-color: var(--st-bed);
   }
   .chip.off {
@@ -659,13 +659,13 @@
     gap: 18px;
   }
   .blocked {
-    border-color: #eab308;
-    color: #facc15;
+    border-color: var(--warn);
+    color: var(--warn);
     animation: sound-blink 1.2s ease-in-out infinite;
   }
   @keyframes sound-blink {
     50% {
-      background: #3d2f06;
+      background: var(--tint-warn-strong);
     }
   }
   .task.critical {
@@ -705,15 +705,15 @@
   }
   .tag.critical {
     background: var(--danger);
-    color: #fff;
+    color: var(--on-danger);
   }
   .tag.warning {
     background: var(--warn);
-    color: #1a1400;
+    color: var(--on-warn);
   }
   .tag.notice {
     background: var(--st-bed);
-    color: #1a1400;
+    color: var(--on-st-bed);
   }
   .cols {
     display: grid;
@@ -756,7 +756,7 @@
     padding: 0;
   }
   .sprinter.need .shead span:last-child {
-    color: #f59e0b;
+    color: var(--st-bed);
   }
   .confirmbar {
     position: sticky;
@@ -772,8 +772,8 @@
     font-size: 20px;
     font-weight: 700;
     border-radius: var(--radius);
-    background: #15803d;
-    border: 1px solid #22c55e;
+    background: var(--go);
+    border: 1px solid var(--ok);
     color: #fff;
   }
   .runout {
@@ -799,7 +799,7 @@
     height: 32px;
     border-radius: 50%;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-weight: 800;
     font-size: 18px;
     flex: none;
@@ -808,22 +808,22 @@
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.4);
+    border: 2px solid var(--swatch-line);
     flex: none;
   }
   .slotname {
     font-size: 28px;
-    color: #f59e0b;
+    color: var(--st-bed);
   }
   .slotstate {
     font-size: 17px;
     font-weight: 600;
   }
   .slotstate.ok {
-    color: #4ade80;
+    color: var(--ok);
   }
   .slotstate.warn {
-    color: #f59e0b;
+    color: var(--st-bed);
   }
   .confirm {
     display: flex;
@@ -835,8 +835,8 @@
     font-size: 19px;
     font-weight: 700;
     border-radius: var(--radius);
-    background: #15803d;
-    border: 1px solid #22c55e;
+    background: var(--go);
+    border: 1px solid var(--ok);
     color: #fff;
   }
   .confirm:disabled {
@@ -863,7 +863,7 @@
     color: var(--text-dim);
   }
   .slot.on {
-    color: #fff;
+    color: var(--text);
   }
   .dot {
     width: 56px;

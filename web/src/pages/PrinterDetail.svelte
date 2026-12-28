@@ -445,6 +445,6 @@
     border: 1px solid var(--border);
   }
   .dialog .note {
-    color: #f59e0b;
+    color: var(--st-bed);
   }
 </style>

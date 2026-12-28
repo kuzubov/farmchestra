@@ -76,7 +76,7 @@
     border-radius: var(--radius);
     background: var(--surface-2);
     border-left: 4px solid var(--ok);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 4px 16px var(--shadow);
     cursor: pointer;
     touch-action: pan-y;
     user-select: none;

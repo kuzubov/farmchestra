@@ -990,7 +990,7 @@
   textarea {
     font: inherit;
     color: var(--text);
-    background: var(--bg);
+    background: var(--field);
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 6px 8px;
@@ -1301,7 +1301,7 @@
     position: fixed;
     inset: 0;
     z-index: 50;
-    background: rgba(15, 18, 22, 0.8);
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
     display: flex;
     align-items: center;
     justify-content: center;

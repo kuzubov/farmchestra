@@ -83,7 +83,7 @@
     height: 34px;
     border-radius: 50%;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-weight: 700;
     font-size: 18px;
   }
@@ -102,8 +102,8 @@
     font-size: 18px;
     font-weight: 700;
     border-radius: var(--radius);
-    background: #15803d;
-    border: 1px solid #22c55e;
+    background: var(--go);
+    border: 1px solid var(--ok);
     color: #fff;
   }
 </style>
