@@ -2,6 +2,7 @@
   // Live camera view settings: the server decodes the H2 series cameras (RTSP)
   // and the Creality K2 camera (WebRTC) and sends them on as MJPEG; a smaller
   // picture gives more frames a second for the same network and server load.
+  import { say } from '../lib/lang';
   import { cameraSettings, saveCameraSettings } from '../lib/api';
   import type { CameraSettings } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
@@ -30,7 +31,7 @@
     saving = true;
     try {
       await saveCameraSettings({ width: Number(width), fps: Number(fps) });
-      toast('ok', 'Camera settings saved; they apply to live views opened from now on');
+      toast('ok', say('Camera settings saved; they apply to live views opened from now on'));
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -39,7 +40,7 @@
     }
   }
 
-  const widthName = (w: number) => (w ? `${w} px wide` : 'as the camera sends it');
+  const widthName = (w: number) => (w ? say`${w} px wide` : say('as the camera sends it'));
 </script>
 
 <section class="panel">
@@ -65,7 +66,7 @@
         >Frames a second <input class="num mono" type="number" min="1" max="30" bind:value={fps} /></label
       >
       <button class="primary" disabled={!changed || saving || fps < 1 || fps > 30} onclick={save}
-        >{saving ? 'Saving...' : 'Save'}</button
+        >{saving ? say('Saving...') : say('Save')}</button
       >
     </div>
   {:else}

@@ -2,6 +2,8 @@
   // Server settings: a menu of groups and items on the left, the chosen item on the right.
   // Printers (list, add by network scan or by hand, groups), printing (slicers, senders,
   // cameras, error codes), costs (electricity) and the server (power, data folder, backups).
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { addPrinter, removePrinter, sendCommand, updatePrinter } from '../lib/api';
   import type { AddPrinterRequest } from '../lib/api';
   import { live } from '../lib/live.svelte';
@@ -27,46 +29,47 @@
   import HolidaySettings from '../components/HolidaySettings.svelte';
   import RegionSettings from '../components/RegionSettings.svelte';
   import About from '../components/About.svelte';
+  import { fmtClock } from '../lib/units';
 
   let { item }: { item?: string } = $props();
 
   const groups: { label: string; items: { id: string; label: string; hint: string }[] }[] = [
     {
-      label: 'Printers',
+      label: say('Printers'),
       items: [
-        { id: 'printers', label: 'Printers in the farm', hint: 'Rename, identify, remove' },
-        { id: 'add', label: 'Add a printer', hint: 'Network scan or by hand' },
-        { id: 'groups', label: 'Printer groups', hint: 'Groups for projects' },
+        { id: 'printers', label: say('Printers in the farm'), hint: say('Rename, identify, remove') },
+        { id: 'add', label: say('Add a printer'), hint: say('Network scan or by hand') },
+        { id: 'groups', label: say('Printer groups'), hint: say('Groups for projects') },
       ],
     },
     {
-      label: 'Printing',
+      label: say('Prints'),
       items: [
-        { id: 'slicers', label: 'Slicers and presets', hint: 'Presets per printer model, screen picture, spool chips' },
-        { id: 'queue', label: 'Print queue', hint: 'Working hours, quiet hours, night window' },
-        { id: 'intake', label: 'Sending from programs', hint: 'Generators, knowledge pack' },
-        { id: 'cameras', label: 'Cameras', hint: 'Live view quality' },
-        { id: 'errors', label: 'Error code catalog', hint: 'Bambu error texts' },
+        { id: 'slicers', label: say('Slicers and presets'), hint: say('Presets per printer model, screen picture, spool chips') },
+        { id: 'queue', label: say('Print queue'), hint: say('Working hours, quiet hours, night window') },
+        { id: 'intake', label: say('Sending from programs'), hint: say('Generators, knowledge pack') },
+        { id: 'cameras', label: say('Cameras'), hint: say('Live view quality') },
+        { id: 'errors', label: say('Error code catalog'), hint: say('Bambu error texts') },
       ],
     },
     {
-      label: 'Costs',
-      items: [{ id: 'electricity', label: 'Electricity', hint: 'Price per kWh, printer watts' }],
+      label: say('Costs'),
+      items: [{ id: 'electricity', label: say('Electricity'), hint: say('Price per kWh, printer watts') }],
     },
     {
-      label: 'This browser',
+      label: say('This browser'),
       items: [
-        { id: 'look', label: 'Appearance', hint: 'Theme, day and night, seasons, holidays' },
-        { id: 'region', label: 'Region', hint: 'Place, start of the seasons' },
+        { id: 'look', label: say('Appearance'), hint: say('Theme, day and night, seasons, holidays') },
+        { id: 'region', label: say('Region'), hint: say('Language, clock, dates, weight, place') },
       ],
     },
     {
-      label: 'Server',
+      label: say('Server'),
       items: [
-        { id: 'power', label: 'Farm power', hint: 'Restart, shut down' },
-        { id: 'data', label: 'Data folder', hint: 'Where everything is kept' },
-        { id: 'backups', label: 'Database backup', hint: 'Daily copies' },
-        { id: 'about', label: 'About', hint: 'Version, license, source code' },
+        { id: 'power', label: say('Farm power'), hint: say('Restart, shut down') },
+        { id: 'data', label: say('Data folder'), hint: say('Where everything is kept') },
+        { id: 'backups', label: say('Database backup'), hint: say('Daily copies') },
+        { id: 'about', label: say('About'), hint: say('Version, license, source code') },
       ],
     },
   ];
@@ -90,7 +93,7 @@
     identifying[p.id] = true;
     try {
       const r = await sendCommand(p.id, 'identify');
-      toast('ok', `#${p.label}: ${r.message === 'bed' ? 'moved its bed' : 'blinked its light'}`);
+      toast('ok', `#${p.label}: ${r.message === 'bed' ? say('moved its bed') : say('blinked its light')}`);
     } catch (err) {
       toast('error', `#${p.label}: ${(err as Error).message}`, 7000);
     } finally {
@@ -102,7 +105,7 @@
     confirmRemove = null;
     try {
       await removePrinter(p.id);
-      toast('ok', `#${p.label} removed from the farm`);
+      toast('ok', say`#${p.label} removed from the farm`);
     } catch (err) {
       toast('error', `#${p.label}: ${(err as Error).message}`, 7000);
     }
@@ -134,7 +137,7 @@
       const req: AddPrinterRequest = { ...form };
       if (req.brand !== 'bambu') delete req.access_code;
       const p = await addPrinter(req);
-      toast('ok', `Added as #${p.label}. Watch the shelf: it blinks or moves its bed.`, 9000);
+      toast('ok', say`Added as #${p.label}. Watch the shelf: it blinks or moves its bed.`, 9000);
       form = { brand: form.brand, host: '', access_code: '', label: '', name: '' };
       location.hash = '#/settings/printers'; // to see it in the list
     } catch (err) {
@@ -145,7 +148,7 @@
   }
 
   function fmtTime(t: string): string {
-    return new Date(t).toLocaleTimeString();
+    return fmtClock(t, true);
   }
 </script>
 
@@ -186,7 +189,7 @@
           {/if}
           <label>Number <input class="w-label" bind:value={form.label} maxlength="32" placeholder="auto" /></label>
           <label>Name <input bind:value={form.name} maxlength="64" placeholder="model" /></label>
-          <button class="primary" type="submit" disabled={submitting}>{submitting ? 'Connecting...' : 'Add'}</button>
+          <button class="primary" type="submit" disabled={submitting}>{submitting ? say('Connecting...') : say('Add')}</button>
         </form>
       </section>
     {:else if current === 'groups'}
@@ -265,7 +268,7 @@
                       <button
                         disabled={!p.online || identifying[p.id]}
                         title="Blink the light (or move the bed on printers without a light)"
-                        onclick={() => identify(p)}>{identifying[p.id] ? '...' : 'Identify'}</button
+                        onclick={() => identify(p)}>{identifying[p.id] ? '...' : say('Identify')}</button
                       >
                       <button onclick={() => startEdit(p)}>Rename</button>
                       <button class="danger" onclick={() => (confirmRemove = p.id)}>Remove</button>
@@ -281,7 +284,7 @@
             {#each onboardEvents as e (e.id ?? e.time + e.printer_id)}
               <li>
                 <span class="dim">{fmtTime(e.time)}</span>
-                #{live.printers[e.printer_id]?.label ?? '?'}: {e.message}
+                #{live.printers[e.printer_id]?.label ?? '?'}: {serverText(e.message)}
               </li>
             {/each}
           </ul>

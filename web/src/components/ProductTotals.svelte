@@ -2,10 +2,12 @@
   // What was printed of a product: whole sets and prints per variant, and the
   // one-off orders made for it (also those already deleted). On a one-off
   // order: the catalog product it belongs to, with a picker to link it.
+  import { say } from '../lib/lang';
   import { getProductTotals, listProjects, setProjectParent } from '../lib/api';
   import type { PrintCount, Project, ProductTotals, ProjectSummary } from '../lib/api';
   import { projectHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
+  import { fmtDate, fmtNum, fmtWeight } from '../lib/units';
 
   let { project, onchange }: { project: Project; onchange?: () => void } = $props();
 
@@ -46,24 +48,22 @@
     }
   }
 
-  function fmtDate(s?: string): string {
+  function when(s?: string): string {
     if (!s) return '';
     const d = new Date(s);
-    return d.getFullYear() < 2000 ? '' : d.toLocaleDateString();
+    return d.getFullYear() < 2000 ? '' : fmtDate(d);
   }
   function prints(c: PrintCount): string {
-    return c.failed ? `${c.good} + ${c.failed} failed` : `${c.good}`;
+    return c.failed ? say`${c.good} + ${c.failed} failed` : `${c.good}`;
   }
-  function grams(g: number): string {
-    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
-  }
+  const grams = fmtWeight;
   function hours(h: number): string {
-    return h < 1 ? `${Math.round(h * 60)} min` : `${h.toFixed(1)} h`;
+    return h < 1 ? say`${Math.round(h * 60)} min` : `${fmtNum(h, 1)} h`;
   }
 </script>
 
 <section class="panel">
-  <h3>{oneOff ? 'Order' : 'Printed'}</h3>
+  <h3>{oneOff ? say('Order') : say('Printed')}</h3>
 
   {#if oneOff}
     <div class="parent">
@@ -108,12 +108,12 @@
               <td class="num">{prints(v)}</td>
               <td class="num">{grams(v.grams)}</td>
               <td class="num">{hours(v.hours)}</td>
-              <td class="num dim">{fmtDate(v.last)}</td>
+              <td class="num dim">{when(v.last)}</td>
             </tr>
           {/each}
           {#if totals.variants.length > 1}
             <tr class="sum">
-              <td>{oneOff ? 'Order' : 'Own variants'}</td>
+              <td>{oneOff ? say('Order') : say('Own variants')}</td>
               <td class="num strong">{totals.own.sets}</td>
               <td></td>
               <td class="num">{prints(totals.own)}</td>
@@ -144,7 +144,7 @@
               <tr>
                 <td>
                   {#if o.deleted}
-                    <span title={`Deleted ${fmtDate(o.deleted_at)}: its files are gone, its prints are kept`}
+                    <span title={say`Deleted ${when(o.deleted_at)}: its files are gone, its prints are kept`}
                       >{o.name} <span class="mono dim">{o.code}</span>
                       {#if o.order_ref}<span class="dim small">order {o.order_ref}</span>{/if}
                       <span class="dim small">deleted</span></span
@@ -156,11 +156,11 @@
                   {#if o.variants.length}<span class="dim small"> {o.variants.map((v) => v.name).join(', ')}</span>{/if}
                 </td>
                 <td class="num strong">{o.sets}</td>
-                <td class="num dim">{fmtDate(o.created_at)}</td>
+                <td class="num dim">{when(o.created_at)}</td>
                 <td class="num">{prints(o)}</td>
                 <td class="num">{grams(o.grams)}</td>
                 <td class="num">{hours(o.hours)}</td>
-                <td class="num dim">{fmtDate(o.last)}</td>
+                <td class="num dim">{when(o.last)}</td>
               </tr>
             {/each}
             <tr class="sum">

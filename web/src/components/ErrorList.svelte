@@ -1,6 +1,8 @@
 <script lang="ts">
   // Printer errors colored by level. With `editable` each code gets a level selector
   // that sets a farm-wide rule, and ignored codes can be revealed.
+  import { serverText } from '../lib/region.svelte';
+  import { plural, say } from '../lib/lang';
   import { allErrors, visibleErrors } from '../lib/format';
   import { deleteHMSRule, setHMSRule } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
@@ -15,11 +17,11 @@
   const shown = $derived(showIgnored ? all : visibleErrors(p));
 
   const levels: { id: Level | 'default'; title: string }[] = [
-    { id: 'default', title: 'Default level' },
-    { id: 'critical', title: 'Critical' },
-    { id: 'warning', title: 'Warning' },
-    { id: 'info', title: 'Reminder' },
-    { id: 'ignore', title: 'Ignore' },
+    { id: 'default', title: say('Default level') },
+    { id: 'critical', title: say('Critical') },
+    { id: 'warning', title: say('Warning') },
+    { id: 'info', title: say('Reminder') },
+    { id: 'ignore', title: say('Ignore') },
   ];
 
   async function change(e: HMSError, value: string) {
@@ -27,12 +29,12 @@
       if (value === 'default') {
         await deleteHMSRule(e.code);
       } else {
-        const note = prompt(`Note for ${e.code} (optional, shown on every printer):`, e.note ?? '');
+        const note = prompt(say`Note for ${e.code} (optional, shown on every printer):`, e.note ?? '');
         if (note === null) return;
         await setHMSRule(e.code, value as Level, note);
       }
       void live.loadRules();
-      toast('ok', `${e.code}: ${levels.find((l) => l.id === value)?.title} for all printers`);
+      toast('ok', say`${e.code}: ${levels.find((l) => l.id === value)?.title} for all printers`);
     } catch (err) {
       toast('error', (err as Error).message, 6000);
     }
@@ -45,7 +47,7 @@
       <li class={e.level || 'critical'}>
         <span class="dot"></span>
         <span class="text" title={compact ? [e.code, e.text, e.note].filter(Boolean).join(' - ') : undefined}>
-          {e.text || e.note || (compact ? `HMS ${e.code}` : 'No text for this code (see Settings > Error code catalog)')}
+          {serverText(e.text) || e.note || (compact ? `HMS ${e.code}` : say('No text for this code (see Settings > Error code catalog)'))}
           {#if !compact && e.text && e.note}<span class="note">{e.note}</span>{/if}
         </span>
         {#if !compact}
@@ -74,7 +76,7 @@
   </ul>
   {#if editable && hidden}
     <button class="link dim" onclick={() => (showIgnored = !showIgnored)}>
-      {showIgnored ? 'Hide ignored' : `${hidden} ignored code${hidden > 1 ? 's' : ''} hidden - show`}
+      {showIgnored ? say('Hide ignored') : plural(hidden, '{0} ignored code hidden - show', '{0} ignored codes hidden - show')}
     </button>
   {/if}
 {/if}

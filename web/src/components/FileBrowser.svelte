@@ -1,10 +1,13 @@
 <script lang="ts">
   // Browses one folder of the printer storage at a time; deletes selected files.
+  import { serverText } from '../lib/region.svelte';
+  import { plural, say } from '../lib/lang';
   import { untrack } from 'svelte';
   import { archiveFiles, deleteFiles, listFiles } from '../lib/api';
   import { fmtBytes, storageCategories } from '../lib/format';
   import { toast } from '../lib/toasts.svelte';
   import type { FileEntry, Status } from '../lib/types';
+  import { fmtDateTime } from '../lib/units';
 
   let { p }: { p: Status } = $props();
 
@@ -77,8 +80,8 @@
         chosen.map((f) => f.path),
       );
       const rej = r.rejected ?? [];
-      if (rej.length) toast('warn', `Deleted ${r.deleted}; not deleted: ${rej.map((x) => `${x.path} (${x.reason})`).join('; ')}`, 9000);
-      else toast('ok', `#${p.label}: deleted ${r.deleted} file${r.deleted === 1 ? '' : 's'}`);
+      if (rej.length) toast('warn', say`Deleted ${r.deleted}; not deleted: ${rej.map((x) => `${x.path} (${serverText(x.reason)})`).join('; ')}`, 9000);
+      else toast('ok', plural(r.deleted, '#{1}: deleted {0} file', '#{1}: deleted {0} files', p.label));
       await load(dir);
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -95,7 +98,7 @@
         p.id,
         chosen.map((f) => f.path),
       );
-      toast('ok', `#${p.label}: moving ${chosen.length} file(s) to the server, see the progress above`);
+      toast('ok', say`#${p.label}: files are moving to the server (${chosen.length}), see the progress above`);
       selected = {};
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -107,10 +110,10 @@
 
   const taskRunning = $derived(!!p.storage_task && (!p.storage_task.finished_at || p.storage_task.finished_at.startsWith('0001')));
 
-  function fmtDate(t: string): string {
+  function when(t: string): string {
     const d = new Date(t);
     if (!isFinite(d.getTime()) || d.getFullYear() < 2000) return '';
-    return d.toLocaleString([], { year: '2-digit', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return fmtDateTime(d, { year: true });
   }
 </script>
 
@@ -143,11 +146,11 @@
   {:else}
     <div class="actions">
       {#if confirming === 'delete'}
-        <span class="ask">Delete {chosen.length} file{chosen.length === 1 ? '' : 's'} ({fmtBytes(chosenBytes)}) from the printer for good?</span>
-        <button class="danger solid" disabled={deleting} onclick={remove}>{deleting ? 'Deleting...' : 'Delete'}</button>
+        <span class="ask">{plural(chosen.length, 'Delete {0} file ({1}) from the printer for good?', 'Delete {0} files ({1}) from the printer for good?', fmtBytes(chosenBytes))}</span>
+        <button class="danger solid" disabled={deleting} onclick={remove}>{deleting ? say('Deleting...') : say('Delete')}</button>
         <button disabled={deleting} onclick={() => (confirming = '')}>Cancel</button>
       {:else if confirming === 'archive'}
-        <span class="ask-ok">Copy {chosen.length} file{chosen.length === 1 ? '' : 's'} ({fmtBytes(chosenBytes)}) to the server, then delete them from the printer?</span>
+        <span class="ask-ok">{plural(chosen.length, 'Copy {0} file ({1}) to the server, then delete it from the printer?', 'Copy {0} files ({1}) to the server, then delete them from the printer?', fmtBytes(chosenBytes))}</span>
         <button class="primary" disabled={deleting} onclick={archive}>Move to server</button>
         <button disabled={deleting} onclick={() => (confirming = '')}>Cancel</button>
       {:else}
@@ -193,7 +196,7 @@
               {/if}
             </td>
             <td class="num">{fmtBytes(f.size)}</td>
-            <td class="dim">{fmtDate(f.modified)}</td>
+            <td class="dim">{when(f.modified)}</td>
             <td class="dim">{storageCategories[f.category] ?? f.category}</td>
           </tr>
         {/each}

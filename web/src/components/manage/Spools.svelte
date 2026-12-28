@@ -1,6 +1,7 @@
 <script lang="ts">
   // The spools with a chip one by one: where each is and what is left on it by
   // the farm's count, which goes on in any slot of any printer.
+  import { plural, say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { editSpool, getSpoolUses, getSpools, type SpoolChange, type SpoolEnd, type SpoolInfo, type SpoolList, type SpoolUse } from '../../lib/api';
   import { slotName, spoolGrams } from '../../lib/format';
@@ -8,6 +9,7 @@
   import { toast } from '../../lib/toasts.svelte';
   import Blocks from '../Blocks.svelte';
   import Icon from '../Icon.svelte';
+  import { fmtDate, fmtGrams, fmtNum } from '../../lib/units';
 
   let list = $state<SpoolList | null>(null);
   let showEmpty = $state(false);
@@ -38,11 +40,12 @@
   const ended = $derived(
     (list?.runouts ?? []).filter((r) => r.spool && r.start_g > 0 && (r.start_src === 'full' || r.start_src === 'person')),
   );
+  const factorPct = $derived(list ? fmtNum(Math.abs(Math.round((list.factor.k - 1) * 1000) / 10), 1) : '');
   const nameOf = (r: SpoolEnd) => list?.spools.find((s) => s.uuid === r.spool)?.name || r.type;
   /** Counted and left over, less what was on it by the label. */
   const diff = (r: SpoolEnd) => Math.round(r.counted_g + Math.max(r.over_g, 0) - r.start_g);
 
-  const day = (t?: string) => (t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
+  const day = (t?: string) => (t ? fmtDate(t, { year: false }) : '');
 
   function place(s: SpoolInfo): string {
     const p = live.printers[s.printer_id ?? ''];
@@ -50,18 +53,18 @@
   }
 
   function from(s: SpoolInfo): string {
-    const g = `${Math.round(s.start_g)} g`;
+    const g = `${fmtGrams(s.start_g)}`;
     switch (s.start_src) {
       case 'full':
-        return `new, ${g} by the chip, ${day(s.started_at)}`;
+        return say`new, ${g} by the chip, ${day(s.started_at)}`;
       case 'printer':
-        return `${g} by the AMS, ${day(s.started_at)}`;
+        return say`${g} by the AMS, ${day(s.started_at)}`;
       case 'person':
-        return `${g} entered, ${day(s.started_at)}`;
+        return say`${g} entered, ${day(s.started_at)}`;
       case 'guess':
-        return `new, ${g} by the chip`;
+        return say`new, ${g} by the chip`;
     }
-    return 'the chip gives no weight: enter it';
+    return say('the chip gives no weight: enter it');
   }
 
   async function change(s: SpoolInfo, c: SpoolChange) {
@@ -108,12 +111,12 @@
     <td>
       <span class="swatch" style:background={'#' + s.color}></span>
       <strong>{s.name || s.type}</strong>
-      <span class="dim mono small" title={`Chip ${s.uuid}`}>chip {s.uuid.slice(0, 6)}</span>
+      <span class="dim mono small" title={say`Chip ${s.uuid}`}>chip {s.uuid.slice(0, 6)}</span>
       {#if s.note}<div class="dim small">{s.note}</div>{/if}
     </td>
     <td>
       {#if s.here}{place(s)}{#if s.picked}<div class="dim small">picked by a person</div>{/if}
-      {:else}<span class="dim">{place(s) ? `last ${place(s)}, ${day(s.seen_at)}` : ''}</span>{/if}
+      {:else}<span class="dim">{place(s) ? say`last ${place(s)}, ${day(s.seen_at)}` : ''}</span>{/if}
     </td>
     <td class="num left">
       {#if s.emptied_at}
@@ -124,9 +127,9 @@
       {/if}
     </td>
     <td class="small dim">{from(s)}</td>
-    <td class="num small dim">{s.printer_g >= 0 ? `${s.printer_g} g, ${day(s.printer_at)}` : ''}</td>
+    <td class="num small dim">{s.printer_g >= 0 ? `${fmtGrams(s.printer_g)}, ${day(s.printer_at)}` : ''}</td>
     <td class="num">
-      {#if s.prints}<button class="link" onclick={() => toggle(s)}>{Math.round(s.used_g)} g in {s.prints} {s.prints === 1 ? 'print' : 'prints'}</button>{/if}
+      {#if s.prints}<button class="link" onclick={() => toggle(s)}>{plural(s.prints, '{1} in {0} print', '{1} in {0} prints', fmtGrams(s.used_g))}</button>{/if}
     </td>
     <td class="acts">
       {#if !s.emptied_at}
@@ -138,7 +141,7 @@
   {#if s.emptied_at}
     <tr class="sub">
       <td colspan="7">
-        {s.runout?.by_person && s.runout.at === s.emptied_at ? 'Written off' : 'Ran out'} {day(s.emptied_at)}.
+        {s.runout?.by_person && s.runout.at === s.emptied_at ? say('Written off') : say('Ran out')} {day(s.emptied_at)}.
         {#if s.here}<strong>It is in {place(s)} now.</strong>{/if}
         <button disabled={saving} onclick={() => change(s, { left_g: s.weight_g || 1000 })}>Refilled, full</button>
         <button disabled={saving} onclick={() => change(s, { empty: false })}>It is not empty</button>
@@ -196,8 +199,8 @@
                 <td class="dim small">{day(u.started_at)}</td>
                 <td>{p ? `${p.label} ${slotName(p, u)}` : ''}</td>
                 <td>{u.name}</td>
-                <td class="dim">{u.open ? 'printing' : u.result}{u.seq > 0 ? `, from ${Math.round(u.from_pct)}%` : ''}</td>
-                <td class="num">{u.grams < 0 ? '?' : `${u.grams.toFixed(1)} g`}</td>
+                <td class="dim">{u.open ? 'printing' : u.result}{u.seq > 0 ? say`, from ${Math.round(u.from_pct)}%` : ''}</td>
+                <td class="num">{u.grams < 0 ? '?' : `${fmtGrams(u.grams, 1)}`}</td>
               </tr>
             {/each}
           </tbody>
@@ -225,9 +228,9 @@
   <Blocks
     page="spools"
     blocks={[
-      { id: 'chips', title: 'Spools with a chip', width: 3 },
-      { id: 'ended', title: 'Counted against the label', width: 3, show: ended.length > 0 },
-      { id: 'empty', title: 'Empty spools', width: 3, show: showEmpty && empty.length > 0 },
+      { id: 'chips', title: say('Spools with a chip'), width: 3 },
+      { id: 'ended', title: say('Counted against the label'), width: 3, show: ended.length > 0 },
+      { id: 'empty', title: say('Empty spools'), width: 3, show: showEmpty && empty.length > 0 },
     ]}
   >
     {#snippet children(id)}
@@ -246,8 +249,11 @@
           </p>
           <p class="dim note">
             {#if all.factor.k !== 1}
-              Learned from {all.factor.spools} spools used up: they gave {all.factor.k > 1 ? 'more' : 'less'} than counted, so what prints
-              take is counted {Math.abs(Math.round((all.factor.k - 1) * 1000) / 10)}% {all.factor.k > 1 ? 'higher' : 'lower'}.
+              {#if all.factor.k > 1}
+                Learned from {all.factor.spools} spools used up: they gave more than counted, so what prints take is counted {factorPct}% higher.
+              {:else}
+                Learned from {all.factor.spools} spools used up: they gave less than counted, so what prints take is counted {factorPct}% lower.
+              {/if}
             {:else}
               After {all.factor.need} spools followed from new to the end the count is corrected by them (now {all.factor.spools}).
             {/if}
@@ -268,13 +274,13 @@
                       <span class="swatch" style:background={'#' + r.color}></span>
                       <strong>{nameOf(r)}</strong> <span class="dim mono small">{r.spool?.slice(0, 6)}</span>
                     </td>
-                    <td class="dim">{r.by_person ? 'written off' : 'ran out'} {day(r.at)}</td>
-                    <td class="num">{Math.round(r.start_g)} g</td>
-                    <td class="num">{Math.round(r.counted_g)} g</td>
-                    <td class="num">{r.by_person ? (r.over_g < 0 ? '?' : `${Math.round(r.over_g)} g`) : ''}</td>
+                    <td class="dim">{r.by_person ? say('written off') : say('ran out')} {day(r.at)}</td>
+                    <td class="num">{fmtGrams(r.start_g)}</td>
+                    <td class="num">{fmtGrams(r.counted_g)}</td>
+                    <td class="num">{r.by_person ? (r.over_g < 0 ? '?' : `${fmtGrams(r.over_g)}`) : ''}</td>
                     <td class="num left">
                       {#if r.by_person && r.over_g < 0}<span class="dim">?</span>
-                      {:else}{diff(r) > 0 ? '+' : ''}{diff(r)} g ({((diff(r) / r.start_g) * 100).toFixed(1)}%){/if}
+                      {:else}{diff(r) > 0 ? '+' : ''}{fmtGrams(diff(r))} ({fmtNum((diff(r) / r.start_g) * 100, 1)}%){/if}
                     </td>
                   </tr>
                 {/each}
@@ -295,7 +301,7 @@
     {/snippet}
   </Blocks>
   {#if empty.length}
-    <button class="link" onclick={() => (showEmpty = !showEmpty)}>{showEmpty ? 'Hide' : 'Show'} the empty spools ({empty.length})</button>
+    <button class="link" onclick={() => (showEmpty = !showEmpty)}>{showEmpty ? say('Hide') : say('Show')} the empty spools ({empty.length})</button>
   {/if}
 {/if}
 

@@ -2,6 +2,7 @@
   // The owner's side of the farm: reports on the work done, what was bought,
   // the filament left on the shelf, the spools with a chip, the build plates one by one, the nozzles, the other parts that wear,
   // the service of the printers.
+  import { say } from '../lib/lang';
   import type { ManagerTab } from '../lib/router.svelte';
   import ArrangeButton from '../components/ArrangeButton.svelte';
   import Reports from '../components/manage/ReportsPage.svelte';
@@ -16,14 +17,14 @@
   let { tab, report }: { tab: ManagerTab; report?: string } = $props();
 
   const tabs: { id: ManagerTab; label: string }[] = [
-    { id: 'reports', label: 'Reports' },
-    { id: 'purchases', label: 'Purchases' },
-    { id: 'stock', label: 'Filament stock' },
-    { id: 'spools', label: 'Spools' },
-    { id: 'plates', label: 'Build plates' },
-    { id: 'nozzles', label: 'Nozzles' },
-    { id: 'parts', label: 'Consumables' },
-    { id: 'service', label: 'Service' },
+    { id: 'reports', label: say('Reports') },
+    { id: 'purchases', label: say('Purchases') },
+    { id: 'stock', label: say('Filament stock') },
+    { id: 'spools', label: say('Spools') },
+    { id: 'plates', label: say('Build plates') },
+    { id: 'nozzles', label: say('Nozzles') },
+    { id: 'parts', label: say('Consumables') },
+    { id: 'service', label: say('Service') },
   ];
 </script>
 

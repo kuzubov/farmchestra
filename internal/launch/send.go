@@ -814,7 +814,7 @@ func (s *Sender) Commit(ctx context.Context, id string) (Result, error) {
 	} else {
 		data["run"] = p.Run
 	}
-	msg := fmt.Sprintf("print sent: %s (project %s %s, %s, %s)", remote, p.Code, p.Name, where, tl)
+	msg := fmt.Sprintf("print sent: %s (project %s %s, %s, %s)", remote, p.Code, p.Name, tl, where)
 	kind := "print_sent"
 	if err != nil {
 		msg = fmt.Sprintf("print not started: %s: %v", remote, err)

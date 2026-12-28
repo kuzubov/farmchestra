@@ -1,6 +1,7 @@
 <script lang="ts">
   // Slicer accuracy: how long finished prints really took against the slicer's time, and how much
   // filament they used against its weight (where the printer measures it).
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { estimateReport } from '../../lib/api';
   import type { Accuracy, EstimateReport } from '../../lib/api';
@@ -8,6 +9,7 @@
   import type { Period } from '../../lib/period';
   import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDateTime, fmtHours } from '../../lib/units';
 
   const key = 'reports.estimates.period';
   let period = $state<Period>(savedPeriod(key, 'all'));
@@ -32,19 +34,17 @@
   function diff(r: number): string {
     if (!r) return '-';
     const d = Math.round((r - 1) * 100);
-    return d === 0 ? 'same' : `${d > 0 ? '+' : ''}${d}%`;
+    return d === 0 ? say('same') : `${d > 0 ? '+' : ''}${d}%`;
   }
-  function hours(h: number): string {
-    return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
-  }
+  const hours = fmtHours;
   function dur(min: number): string {
-    if (min < 60) return `${Math.round(min)} min`;
+    if (min < 60) return say`${Math.round(min)} min`;
     const h = Math.floor(min / 60);
     const m = Math.round(min % 60);
-    return m ? `${h} h ${m} min` : `${h} h`;
+    return m ? say`${h} h ${m} min` : `${h} h`;
   }
   function when(s: string): string {
-    return new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return fmtDateTime(s);
   }
   function range(a: Accuracy): string {
     return a.prints > 1 ? `${diff(a.low)} .. ${diff(a.high)}` : '';
@@ -79,7 +79,7 @@
           <td class="num strong">{a.prints ? diff(a.median) : '-'}</td>
           <td>
             {#if a.prints}
-              <div class="scale" title={`most prints ${diff(a.low)} to ${diff(a.high)}, usual ${diff(a.median)}`}>
+              <div class="scale" title={say`most prints ${diff(a.low)} to ${diff(a.high)}, usual ${diff(a.median)}`}>
                 <div class="mid"></div>
                 <div class="span" style:left={`${pos(a.low)}%`} style:width={`${pos(a.high) - pos(a.low)}%`}></div>
                 <div class="dot" style:left={`${pos(a.median)}%`}></div>
@@ -119,17 +119,17 @@
     <div class="tile">
       <div class="v">{t.prints ? diff(t.median) : '-'}</div>
       <div class="k">a usual print against the slicer's time</div>
-      <div class="s dim">{t.prints ? `most between ${range(t) || diff(t.median)}` : 'no finished prints with a slicer time'}</div>
+      <div class="s dim">{t.prints ? say`most between ${range(t) || diff(t.median)}` : say('no finished prints with a slicer time')}</div>
     </div>
     <div class="tile">
       <div class="v">{t.prints ? diff(t.ratio) : '-'}</div>
       <div class="k">all prints together</div>
-      <div class="s dim">{t.prints ? `${hours(t.real_h)} real, slicer said ${hours(t.est_h)}` : ''}</div>
+      <div class="s dim">{t.prints ? say`${hours(t.real_h)} real, slicer said ${hours(t.est_h)}` : ''}</div>
     </div>
     <div class="tile">
       <div class="v">{t.gram_prints ? diff(t.gram_ratio) : '-'}</div>
       <div class="k">filament against the slicer</div>
-      <div class="s dim">{t.gram_prints ? `${t.gram_prints} prints the printer measured` : 'no printer measured it yet'}</div>
+      <div class="s dim">{t.gram_prints ? say`${t.gram_prints} prints the printer measured` : say('no printer measured it yet')}</div>
     </div>
     <div class="tile">
       <div class="v">{t.prints}</div>
@@ -141,21 +141,21 @@
   <Blocks
     page="report-estimates"
     blocks={[
-      { id: 'printers', title: 'By printer', width: 3 },
-      { id: 'models', title: 'By printer model', width: 3, show: report.models.length > 1 },
-      { id: 'prints', title: 'Prints', width: 3, show: report.jobs.length > 0 },
+      { id: 'printers', title: say('By printer'), width: 3 },
+      { id: 'models', title: say('By printer model'), width: 3, show: report.models.length > 1 },
+      { id: 'prints', title: say('Prints'), width: 3, show: report.jobs.length > 0 },
     ]}
   >
     {#snippet children(id)}
       {#if id === 'printers'}
         <section class="panel">
           <h3>By printer</h3>
-          {#if rep.printers.length}{@render accTable(rep.printers, 'Printer', true)}{:else}<p class="dim">Nothing to compare yet.</p>{/if}
+          {#if rep.printers.length}{@render accTable(rep.printers, say('Printer'), true)}{:else}<p class="dim">Nothing to compare yet.</p>{/if}
         </section>
       {:else if id === 'models'}
         <section class="panel">
           <h3>By printer model</h3>
-          {@render accTable(rep.models, 'Model', false)}
+          {@render accTable(rep.models, say('Model'), false)}
         </section>
       {:else if id === 'prints'}
         <section class="panel">

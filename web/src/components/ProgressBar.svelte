@@ -1,6 +1,7 @@
 <script lang="ts">
   import { exactProgress, live } from '../lib/live.svelte';
   import type { Status } from '../lib/types';
+  import { fmtNum } from '../lib/units';
 
   let { p, showText = true }: { p: Status; showText?: boolean } = $props();
   const value = $derived(exactProgress(p, live.now));
@@ -10,7 +11,7 @@
   <div class="bar" class:paused={p.state === 'paused'}>
     <div class="fill" style="width: {value}%"></div>
   </div>
-  {#if showText}<span class="pct mono">{value.toFixed(2)}%</span>{/if}
+  {#if showText}<span class="pct mono">{fmtNum(value, 2)}%</span>{/if}
 </div>
 
 <style>

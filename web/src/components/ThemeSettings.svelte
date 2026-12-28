@@ -1,16 +1,17 @@
 <script lang="ts">
   // Theme of this browser: one theme, or a day and a night theme that change by themselves.
-  import { fmtClock } from '../lib/format';
+  import { say } from '../lib/lang';
   import { region } from '../lib/region.svelte';
   import { holidayDays, resolveTheme, setTheme, theme, themePreview, themes } from '../lib/theme.svelte';
   import type { Theme, ThemeMode } from '../lib/theme.svelte';
+  import { fmtClock, fmtDate } from '../lib/units';
 
   const c = $derived(theme.choice);
   const modes: { id: ThemeMode; label: string; hint: string }[] = [
-    { id: 'one', label: 'One theme', hint: 'always the same' },
-    { id: 'time', label: 'Day and night by the clock', hint: 'changes at the times you set' },
-    { id: 'sun', label: 'Real day and night', hint: 'changes at sunrise and sunset' },
-    { id: 'device', label: 'As the device', hint: 'follows the light or dark setting of this computer or phone' },
+    { id: 'one', label: say('One theme'), hint: say('always the same') },
+    { id: 'time', label: say('Day and night by the clock'), hint: say('changes at the times you set') },
+    { id: 'sun', label: say('Real day and night'), hint: say('changes at sunrise and sunset') },
+    { id: 'device', label: say('As the device'), hint: say('follows the light or dark setting of this computer or phone') },
   ];
   // The day list has no night pictures and the night list no day ones; the plain themes are in both.
   type Part = '' | 'day' | 'night';
@@ -19,13 +20,13 @@
     const fun = ['hearts', 'gears'];
     const feasts = Object.keys(c.holidays);
     return [
-      { label: 'Plain', themes: fit.filter((t) => !t.scene) },
-      { label: 'Seasons', themes: fit.filter((t) => t.scene && !fun.includes(t.scene) && !feasts.includes(t.scene) && (t.scene === 'season') === bySeason) },
-      { label: 'Holidays', themes: fit.filter((t) => t.scene && feasts.includes(t.scene)) },
-      { label: 'Just for fun', themes: fit.filter((t) => t.scene && fun.includes(t.scene)) },
+      { label: say('Plain'), themes: fit.filter((t) => !t.scene) },
+      { label: say('Seasons'), themes: fit.filter((t) => t.scene && !fun.includes(t.scene) && !feasts.includes(t.scene) && (t.scene === 'season') === bySeason) },
+      { label: say('Holidays'), themes: fit.filter((t) => t.scene && feasts.includes(t.scene)) },
+      { label: say('Just for fun'), themes: fit.filter((t) => t.scene && fun.includes(t.scene)) },
     ];
   }
-  const title = (t: Theme, part: Part) => (part && t.scene ? t.name.replace(/, (day|night)$/, '') : t.name);
+  const title = (t: Theme, part: Part) => say(part && t.scene ? t.name.replace(/, (day|night)$/, '') : t.name);
   const bySeason = $derived((c.mode === 'one' ? [c.one] : [c.day, c.night]).some((id) => id.startsWith('season-')));
   // On: the season of today for all that is chosen. Off: it stays with the season it is now.
   function setBySeason(on: boolean) {
@@ -33,8 +34,8 @@
     if (on) setTheme(c.mode === 'one' ? { one: night ? 'season-night' : 'season-day' } : { day: 'season-day', night: 'season-night' });
     else setTheme({ one: resolveTheme(c.one), day: resolveTheme(c.day), night: resolveTheme(c.night) });
   }
-  const nameOf = (scene: string) => themes.find((t) => t.scene === scene)!.name.replace(/, (day|night)$/, '');
-  const dayName = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+  const nameOf = (scene: string) => say(themes.find((t) => t.scene === scene)!.name.replace(/, (day|night)$/, ''));
+  const dayName = (d: Date) => fmtDate(d, { month: 'long', year: false });
   const now = $derived(themes.find((t) => t.id === theme.current)?.name ?? '');
 </script>
 
@@ -93,12 +94,12 @@
     <input type="checkbox" checked={bySeason} onchange={(e) => setBySeason(e.currentTarget.checked)} />
     <span>
       <b>Change the season by itself</b>
-      <span class="dim">now {region.season}; when the seasons begin is set in <a class="link" href="#/settings/region">Region</a></span>
+      <span class="dim">now {say(region.season)}; when the seasons begin is set in <a class="link" href="#/settings/region">Region</a></span>
     </span>
   </label>
 
   {#if c.mode === 'one'}
-    {@render choose('Theme', '', c.one, (id) => setTheme({ one: id }))}
+    {@render choose(say('Theme'), '', c.one, (id) => setTheme({ one: id }))}
   {:else}
     {#if c.mode === 'time'}
       <div class="times">
@@ -116,8 +117,8 @@
         <a class="link" href="#/settings/region">Change the place</a>
       </p>
     {/if}
-    {@render choose('Day', 'day', c.day, (id) => setTheme({ day: id }))}
-    {@render choose('Night', 'night', c.night, (id) => setTheme({ night: id }))}
+    {@render choose(say('Day'), 'day', c.day, (id) => setTheme({ day: id }))}
+    {@render choose(say('Night'), 'night', c.night, (id) => setTheme({ night: id }))}
     <p class="dim">Now: {now}</p>
   {/if}
 </section>

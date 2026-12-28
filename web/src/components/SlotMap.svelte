@@ -1,6 +1,7 @@
 <script lang="ts">
   // Every slot of a printer drawn big (for a phone at the printer): what each
   // slot holds, and the slot a person has to put a spool in.
+  import { say } from '../lib/lang';
   import Icon from './Icon.svelte';
   import { linkText, slotName, trayLeft } from '../lib/format';
   import type { Status, Tray } from '../lib/types';
@@ -32,7 +33,7 @@
       trays: p.trays.filter((t) => t.unit === u.id).sort((a, b) => a.slot - b.slot),
     }));
     const ext = p.trays.filter((t) => t.unit < 0);
-    if (ext.length) out.push({ key: 'ext', name: 'External spool', trays: ext });
+    if (ext.length) out.push({ key: 'ext', name: say('External spool'), trays: ext });
     return out;
   });
 
@@ -51,7 +52,7 @@
     if (t.empty) return 'empty';
     if (t.reading) return 'reading...';
     if (t.spool?.told) return t.spool.name || t.spool.type || '?';
-    if (t.unidentified) return 'spool in';
+    if (t.unidentified) return say('spool in');
     return t.brand || t.type || '?';
   }
 </script>
@@ -91,11 +92,11 @@
                 ><Icon name="link" size={13} />{t.linked}</span
               >{/if}
             {#if !t.empty && (t.rfid || t.spool?.uuid)}
-              <span class="chip" title={t.rfid ? 'Spool with a chip' : 'The spool a person picked'}
+              <span class="chip" title={t.rfid ? say('Spool with a chip') : say('The spool a person picked')}
                 >{#if t.rfid}<Icon name="nfc" size={13} />{/if}{trayLeft(t)}</span
               >
             {/if}
-            {#if hit && !onpick}<span class="here">{fresh(t) ? 'IN' : 'PUT HERE'}</span>{/if}
+            {#if hit && !onpick}<span class="here">{fresh(t) ? 'IN' : say('PUT HERE')}</span>{/if}
             {#if marks[`${t.unit}:${t.slot}`]}<span class="mark">{marks[`${t.unit}:${t.slot}`]}</span>{/if}
           </svelte:element>
         {/each}

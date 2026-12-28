@@ -1,6 +1,7 @@
 <script lang="ts">
   // Camera recording policy of a printer: off by default; a person can record the
   // next print or always - after reading why it is usually not worth it.
+  import { say } from '../lib/lang';
   import { setRecording } from '../lib/api';
   import { fmtBytes } from '../lib/format';
   import { toast } from '../lib/toasts.svelte';
@@ -21,7 +22,7 @@
   function moveTime(bytes: number): string {
     if (!p.transfer_rate) return '';
     const min = Math.round(bytes / p.transfer_rate / 60);
-    return min < 90 ? `${min} min` : `${Math.round(min / 60)} h`;
+    return min < 90 ? say`${min} min` : `${Math.round(min / 60)} h`;
   }
 
   async function apply(m: Mode) {
@@ -30,7 +31,7 @@
       await setRecording(p.id, m);
       toast(
         'ok',
-        `#${p.label}: ${m === 'off' ? 'recording off' : m === 'once' ? 'recording the next print only' : 'recording every print'}`,
+        `#${p.label}: ${m === 'off' ? say('recording off') : m === 'once' ? say('recording the next print only') : say('recording every print')}`,
       );
     } catch (err) {
       toast('error', (err as Error).message, 6000);
@@ -89,7 +90,7 @@
       </ul>
       <div class="buttons">
         <button class="primary" disabled={busy} onclick={() => apply(asking as Mode)}>
-          {asking === 'always' ? 'Record every print anyway' : 'Record the next print anyway'}
+          {asking === 'always' ? say('Record every print anyway') : say('Record the next print anyway')}
         </button>
         <button disabled={busy} onclick={() => (asking = '')}>Cancel</button>
       </div>

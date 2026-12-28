@@ -2,6 +2,7 @@
   // Operator downtime: how long printers stood with a finished print on the bed, waiting for hands.
   // The waits are the amber marks of "Work by hour": from a print's end to "Bed is clear", the next
   // print, the printer going off or the farm server stopping.
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { downtimeReport } from '../../lib/api';
   import type { DowntimeReport, PrinterDowntime } from '../../lib/api';
@@ -9,6 +10,7 @@
   import type { Period } from '../../lib/period';
   import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDateTime, fmtHours } from '../../lib/units';
 
   const key = 'reports.downtime.period';
   let period = $state<Period>(savedPeriod(key));
@@ -30,25 +32,23 @@
   onMount(() => void load());
 
   function dur(min: number): string {
-    if (min < 60) return `${Math.round(min)} min`;
+    if (min < 60) return say`${Math.round(min)} min`;
     const h = Math.floor(min / 60);
     const m = Math.round(min % 60);
-    return m ? `${h} h ${m} min` : `${h} h`;
+    return m ? say`${h} h ${m} min` : `${h} h`;
   }
-  function hours(h: number): string {
-    return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
-  }
+  const hours = fmtHours;
   function pct(x: number): string {
     return `${Math.round(x * 100)}%`;
   }
   function when(s: string): string {
-    return new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return fmtDateTime(s);
   }
   const howText: Record<string, string> = {
-    cleared: '"Bed is clear" pressed',
-    next: 'next print started',
-    off: 'printer switched off',
-    server: 'farm server stopped',
+    cleared: say('"Bed is clear" pressed'),
+    next: say('next print started'),
+    off: say('printer switched off'),
+    server: say('farm server stopped'),
   };
   function hows(p: PrinterDowntime): string {
     return Object.entries(p.by_how)
@@ -56,7 +56,7 @@
       .map(([k, n]) => `${n} ${howText[k] ?? k}`)
       .join(', ');
   }
-  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const weekdays = [say('Mon'), say('Tue'), say('Wed'), say('Thu'), say('Fri'), say('Sat'), say('Sun')];
   const hourMax = $derived(report ? Math.max(0.1, ...report.by_hour) : 1);
   const dayMax = $derived(report ? Math.max(0.1, ...report.by_weekday) : 1);
   const shareMax = $derived(report ? Math.max(0.01, ...report.printers.map((p) => p.share)) : 1);
@@ -92,7 +92,7 @@
     <div class="tile">
       <div class="v">{t.waits ? dur(t.median_min) : '-'}</div>
       <div class="k">a usual wait (median)</div>
-      <div class="s dim">{t.waits ? `average ${dur(t.avg_min)}` : ''}</div>
+      <div class="s dim">{t.waits ? say`average ${dur(t.avg_min)}` : ''}</div>
     </div>
     <div class="tile">
       <div class="v">{t.waits ? dur(t.max_min) : '-'}</div>
@@ -108,10 +108,10 @@
   <Blocks
     page="report-downtime"
     blocks={[
-      { id: 'printers', title: 'By printer', width: 3 },
-      { id: 'hours', title: 'When the waits happen', width: 2 },
-      { id: 'days', title: 'By day of the week', width: 1 },
-      { id: 'longest', title: 'Longest waits', width: 3, show: report.longest.length > 0 },
+      { id: 'printers', title: say('By printer'), width: 3 },
+      { id: 'hours', title: say('When the waits happen'), width: 2 },
+      { id: 'days', title: say('By day of the week'), width: 1 },
+      { id: 'longest', title: say('Longest waits'), width: 3, show: report.longest.length > 0 },
     ]}
   >
     {#snippet children(id)}
@@ -141,7 +141,7 @@
                   <td class="num">{p.waits ? dur(p.max_min) : '-'}</td>
                   <td class="num dim">{hours(p.print_h)}</td>
                   <td>
-                    <div class="track" title={`${pct(p.share)} of printing + waiting`}>
+                    <div class="track" title={say`${pct(p.share)} of printing + waiting`}>
                       <div class="fill wait" style:width={`${(p.share / shareMax) * 100}%`}></div>
                       <span class="tval">{pct(p.share)}</span>
                     </div>
@@ -157,7 +157,7 @@
           <h3>When the waits happen <span class="dim count">hours of waiting by hour of the day</span></h3>
           <div class="cols" role="list">
             {#each rep.by_hour as v, h (h)}
-              <div class="col" role="listitem" title={`${String(h).padStart(2, '0')}:00 - ${hours(v)} waited`}>
+              <div class="col" role="listitem" title={say`${String(h).padStart(2, '0')}:00 - ${hours(v)} waited`}>
                 <div class="colbar"><div class="colfill wait" style:height={`${(v / hourMax) * 100}%`}></div></div>
                 <div class="collabel dim">{h % 3 === 0 ? h : ''}</div>
               </div>
@@ -169,7 +169,7 @@
           <h3>By day of the week</h3>
           <div class="cols days" role="list">
             {#each rep.by_weekday as v, d (d)}
-              <div class="col" role="listitem" title={`${weekdays[d]} - ${hours(v)} waited`}>
+              <div class="col" role="listitem" title={say`${weekdays[d]} - ${hours(v)} waited`}>
                 <div class="colbar"><div class="colfill wait" style:height={`${(v / dayMax) * 100}%`}></div></div>
                 <div class="collabel dim">{weekdays[d]}</div>
               </div>

@@ -1,17 +1,19 @@
 <script lang="ts">
   // What was printed in a period: good prints, hours and filament by category, product and variant,
   // the most printed variants, and the end-of-print photos. Built on the cost report's data.
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { costReport } from '../../lib/api';
   import type { CostProject, CostReport, CostSum, CostVariant } from '../../lib/api';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtHours, fmtWeight } from '../../lib/units';
 
   type Period = 'month' | 'last_month' | '30' | 'all';
   const periods: { id: Period; label: string }[] = [
-    { id: 'month', label: 'This month' },
-    { id: 'last_month', label: 'Last month' },
-    { id: '30', label: 'Last 30 days' },
-    { id: 'all', label: 'All time' },
+    { id: 'month', label: say('This month') },
+    { id: 'last_month', label: say('Last month') },
+    { id: '30', label: say('Last 30 days') },
+    { id: 'all', label: say('All time') },
   ];
   let period = $state<Period>((localStorage.getItem('reports.printed.period') as Period) || 'month');
   let report = $state<CostReport | null>(null);
@@ -49,15 +51,10 @@
   }
   onMount(() => void load());
 
-  function kg(g: number): string {
-    if (!g) return '0 g';
-    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
-  }
-  function hours(h: number): string {
-    return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
-  }
+  const kg = fmtWeight;
+  const hours = fmtHours;
   function projectName(p: CostProject): string {
-    return p.name || p.code || 'unknown';
+    return p.name || p.code || say('unknown');
   }
 
   type Group = { name: string; sum: CostSum; projects: CostProject[] };
@@ -69,7 +66,7 @@
     if (!report) return [] as Group[];
     const by = new Map<string, Group>();
     for (const p of report.projects) {
-      const name = p.id === 0 ? 'Not sent by the farm' : p.one_off ? 'One-off orders' : p.category || 'No category';
+      const name = p.id === 0 ? say('Not sent by the farm') : p.one_off ? say('One-off orders') : p.category || say('No category');
       let g = by.get(name);
       if (!g) {
         g = { name, sum: emptySum(), projects: [] };
@@ -121,7 +118,7 @@
     <div class="tile">
       <div class="v">{t.good}</div>
       <div class="k">good prints</div>
-      <div class="s dim">{t.failed ? `${t.failed} not good` : 'none failed'}</div>
+      <div class="s dim">{t.failed ? say`${t.failed} not good` : say('none failed')}</div>
     </div>
     <div class="tile">
       <div class="v">{products}</div>
@@ -170,7 +167,7 @@
     <section class="panel">
       <h3>
         {g.name}
-        <span class="dim count">{g.sum.good} good{g.sum.failed ? `, ${g.sum.failed} not` : ''} &middot; {hours(g.sum.hours)} &middot; {kg(g.sum.grams)}</span>
+        <span class="dim count">{g.sum.good} good{g.sum.failed ? say`, ${g.sum.failed} not` : ''} &middot; {hours(g.sum.hours)} &middot; {kg(g.sum.grams)}</span>
       </h3>
       <div class="cards">
         {#each g.projects as p (p.id)}

@@ -3,12 +3,14 @@
   // (Call operator in the queue): big, which spool goes into which slot and
   // what comes out. "Spools are in" names the slots on the printer from the
   // stock colours (a tagged spool the printer read itself is left alone).
+  import { say } from '../lib/lang';
   import { closeLoad, setSlot } from '../lib/api';
   import type { LoadCall } from '../lib/api';
   import { slotProfile } from '../lib/filament';
   import { toast } from '../lib/toasts.svelte';
   import type { Status, SystemFilament } from '../lib/types';
   import SlotMap from './SlotMap.svelte';
+  import { fmtGrams } from '../lib/units';
 
   let { p, call, filaments, ondone }: { p: Status; call: LoadCall; filaments: SystemFilament[]; ondone: () => void } =
     $props();
@@ -43,7 +45,7 @@
     try {
       if (!failed) {
         await closeLoad(call.id);
-        toast('ok', 'Slots named; the print can start from the queue', 5000);
+        toast('ok', say('Slots named; the print can start from the queue'), 5000);
       }
       ondone();
     } catch (err) {
@@ -75,12 +77,12 @@
       <strong>{what(i)}</strong>
       <span>into</span>
       <strong class="slotname">{i.slot_name}</strong>
-      {#if i.grams}<span class="dim">({Math.round(i.grams)} g needed)</span>{/if}
+      {#if i.grams}<span class="dim">({fmtGrams(i.grams)} needed)</span>{/if}
     </div>
   {/each}
   <SlotMap {p} {marks} {paint} />
   <div class="buttons">
-    <button class="go" disabled={busy} onclick={done}>{busy ? 'Setting...' : 'Spools are in'}</button>
+    <button class="go" disabled={busy} onclick={done}>{busy ? say('Setting...') : say('Spools are in')}</button>
     <button class="big" disabled={busy} onclick={cancel}>Not needed</button>
   </div>
 </div>

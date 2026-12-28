@@ -4,11 +4,13 @@
   // the person picks the one it came from, or "don't know which printer" (the plate then counts one
   // good print less, no printer is charged). With a single print (job), only what is wrong is asked.
   // "Print it again" takes the print back from its task plate, so the queue prints the plate once more.
+  import { say } from '../lib/lang';
   import { onMount } from 'svelte';
   import { markJobBad, platePrints, setJobGood, setJobKindsGood, setTaskPlate, unmarkJobBad } from '../lib/api';
   import type { PlatePrint } from '../lib/api';
   import { defects } from '../lib/defects';
   import { toast } from '../lib/toasts.svelte';
+  import { fmtDateTime } from '../lib/units';
 
   interface PlateRef {
     plate: number;
@@ -65,7 +67,7 @@
   });
 
   function when(s: string): string {
-    return new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return fmtDateTime(s);
   }
   const pic = (p: PlatePrint) => p.photo_id || p.sliced_id;
   const canUnknown = $derived(!!plateRef && plateRef.done > 0 && !prints.some((p) => p.kinds));
@@ -84,7 +86,7 @@
       } else {
         await markJobBad(pick, why, reprint);
       }
-      toast('ok', serial ? 'Counted; the missing products will be printed' : reprint || pick === 'unknown' ? 'Marked bad; the plate will be printed again' : 'Marked bad', 5000);
+      toast('ok', serial ? say('Counted; the missing products will be printed') : reprint || pick === 'unknown' ? say('Marked bad; the plate will be printed again') : say('Marked bad'), 5000);
       onclose(true);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -98,7 +100,7 @@
     try {
       await unmarkJobBad(p.job_id);
       changed = true;
-      toast('ok', 'The print counts as good again', 4000);
+      toast('ok', say('The print counts as good again'), 4000);
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -176,7 +178,7 @@
               <div class="pinfo">
                 <b>Don't know which printer</b>
                 <div class="dim small">
-                  {canUnknown ? 'The plate counts one good print (serial task: one product) less; no printer is charged.' : 'No good print of this plate is counted.'}
+                  {canUnknown ? say('The plate counts one good print (serial task: one product) less; no printer is charged.') : say('No good print of this plate is counted.')}
                 </div>
               </div>
             </label>
@@ -190,7 +192,7 @@
         Bad products of this print
         {#if picked?.kinds}
           <select bind:value={badKind}>
-            {#each picked.kinds as k, i (i)}{#if k.pieces}<option value={i}>{k.name || `kind ${i + 1}`}</option>{/if}{/each}
+            {#each picked.kinds as k, i (i)}{#if k.pieces}<option value={i}>{k.name || say`kind ${i + 1}`}</option>{/if}{/each}
           </select>
         {/if}
         <input type="number" min="1" max={goodNow} bind:value={badPieces} />
@@ -200,7 +202,7 @@
     <div class="why">
       <select bind:value={defect}>
         <option value="" disabled>What is wrong?</option>
-        {#each defects as d (d)}<option value={d}>{d}</option>{/each}
+        {#each defects as d (d)}<option value={d}>{say(d)}</option>{/each}
         <option value="__other">Something else...</option>
       </select>
       {#if defect === '__other'}
@@ -212,7 +214,7 @@
     {#if pick !== 'unknown' && !serial}
       <label class="check">
         <input type="checkbox" bind:checked={reprint} />
-        Print it again {job && !task ? '(when it came from the queue)' : '(the task gets the plate back)'}
+        Print it again {job && !task ? say('(when it came from the queue)') : say('(the task gets the plate back)')}
       </label>
     {/if}
 

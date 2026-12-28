@@ -1,11 +1,13 @@
 <script lang="ts">
   // Filament use: grams per week, per material and colour, and how long the stock lasts at the
   // pace of the last 30 days (stock from Purchases and shelf counts, use = what prints planned).
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { filamentReport } from '../../lib/api';
   import type { FilamentLine, FilamentReport } from '../../lib/api';
   import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDate, fmtGrams, fmtWeight } from '../../lib/units';
 
   const choices = [8, 12, 26, 52];
   let weeks = $state(Number(localStorage.getItem('reports.filament.weeks')) || 12);
@@ -26,23 +28,20 @@
   }
   onMount(() => void load());
 
-  function kg(g: number): string {
-    if (!g) return '0';
-    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
-  }
+  const kg = (g: number) => (g ? fmtWeight(g) : '0');
   function weekLabel(iso: string): string {
-    return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return fmtDate(iso, { year: false });
   }
   function days(l: FilamentLine): string {
-    if (!l.in_stock) return 'not in stock';
-    if (l.left_g <= 0) return 'none left';
-    if (l.days_left === undefined) return 'not used lately';
+    if (!l.in_stock) return say('not in stock');
+    if (l.left_g <= 0) return say('none left');
+    if (l.days_left === undefined) return say('not used lately');
     const d = l.days_left;
-    return d >= 365 ? 'over a year' : `${Math.round(d)} days`;
+    return d >= 365 ? say('over a year') : say`${Math.round(d)} days`;
   }
   function runOut(l: FilamentLine): string {
     if (!l.run_out) return '';
-    return new Date(l.run_out).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return fmtDate(l.run_out, { year: false });
   }
   function name(l: FilamentLine): string {
     return `${l.material} ${l.color_name || l.color}`;
@@ -107,16 +106,16 @@
     <div class="tile">
       <div class="v">{kg(t.last30)}</div>
       <div class="k">used in the last {report.pace_days} days</div>
-      <div class="s dim">{Math.round(t.per_day)} g a day</div>
+      <div class="s dim">{fmtGrams(t.per_day)} a day</div>
     </div>
     <div class="tile">
       <div class="v">{kg(t.left_g)}</div>
       <div class="k">in stock</div>
-      <div class="s dim">{t.per_day > 0 ? `about ${Math.round(t.left_g / t.per_day)} days at this pace` : ''}</div>
+      <div class="s dim">{t.per_day > 0 ? say`about ${Math.round(t.left_g / t.per_day)} days at this pace` : ''}</div>
     </div>
     <div class="tile" class:warn-tile={low.length > 0}>
       <div class="v">{low.length}</div>
-      <div class="k">{low.length === 1 ? 'colour runs out' : 'colours run out'} within 2 weeks</div>
+      <div class="k">{low.length === 1 ? say('colour runs out') : say('colours run out')} within 2 weeks</div>
       <div class="s dim">{low.map(name).join(', ')}</div>
     </div>
   </div>
@@ -124,8 +123,8 @@
   <Blocks
     page="report-filament"
     blocks={[
-      { id: 'weeks', title: 'Grams per week', width: 3 },
-      { id: 'lines', title: 'By material and colour', width: 3 },
+      { id: 'weeks', title: say('Grams per week'), width: 3 },
+      { id: 'lines', title: say('By material and colour'), width: 3 },
     ]}
   >
     {#snippet children(id)}
@@ -135,7 +134,7 @@
           <svg viewBox={`0 0 ${W} ${H}`} class="chart" role="img" aria-label="Filament used per week">
             {#each ticks as v (v)}
               <line x1={padL} x2={W} y1={y(v)} y2={y(v)} class="grid" />
-              <text x={padL - 6} y={y(v) + 4} class="axis" text-anchor="end">{v >= 1000 ? `${v / 1000} kg` : `${v} g`}</text>
+              <text x={padL - 6} y={y(v) + 4} class="axis" text-anchor="end">{fmtWeight(v)}</text>
             {/each}
             {#each rep.weeks as w, i (w)}
               {@const g = t.weekly[i]}
@@ -202,7 +201,7 @@
                     </td>
                     <td class="num">{kg(l.last7)}</td>
                     <td class="num">{kg(l.last30)}</td>
-                    <td class="num">{l.per_day ? `${Math.round(l.per_day)} g` : '-'}</td>
+                    <td class="num">{l.per_day ? `${fmtGrams(l.per_day)}` : '-'}</td>
                     <td class="num">{l.in_stock ? kg(l.left_g) : '-'}</td>
                     <td class="nowrap">
                       {#if l.low}<span class="flag" aria-hidden="true">!</span>{/if}

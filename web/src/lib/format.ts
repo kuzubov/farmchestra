@@ -1,4 +1,6 @@
+import { say } from './lang';
 import type { FarmEvent, HMSError, HMSRule, Level, Status, Tray } from './types';
+import { fmtClock, fmtDate, fmtGrams, fmtNum } from './units';
 
 export function fmtMinutes(min: number | undefined | null): string {
   if (min == null || min < 0) return '';
@@ -17,7 +19,7 @@ export function fmtBytes(n: number): string {
     v /= 1024;
     i++;
   }
-  return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
+  return `${fmtNum(v, v >= 100 ? 0 : 1)} ${units[i]}`;
 }
 
 /** "5 min ago", "3 h ago", "2 d ago". */
@@ -25,38 +27,34 @@ export function fmtAgo(t: string | number, now: number): string {
   const ms = now - (typeof t === 'string' ? Date.parse(t) : t);
   if (!isFinite(ms)) return '';
   const min = Math.floor(ms / 60000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min} min ago`;
+  if (min < 1) return say('just now');
+  if (min < 60) return say`${min} min ago`;
   const h = Math.floor(min / 60);
-  if (h < 48) return `${h} h ago`;
-  return `${Math.floor(h / 24)} d ago`;
+  if (h < 48) return say`${h} h ago`;
+  return say`${Math.floor(h / 24)} d ago`;
 }
 
 export const storageCategories: Record<string, string> = {
-  prints: 'Print files',
-  video: 'Camera recordings',
-  timelapse: 'Timelapse',
-  system: 'Printer system',
-  other: 'Other',
+  prints: say('Print files'),
+  video: say('Camera recordings'),
+  timelapse: say('Timelapse'),
+  system: say('Printer system'),
+  other: say('Other'),
 };
 
 /** Storage problem worth showing on the card, or "". */
 export function storageProblem(p: Status): string {
   switch (p.storage_state) {
     case 'none':
-      return 'No storage card/drive';
+      return say('No storage card/drive');
     case 'abnormal':
-      return 'Storage card/drive error';
+      return say('Storage card/drive error');
     case 'readonly':
-      return 'Storage is read-only';
+      return say('Storage is read-only');
   }
   const s = p.storage;
-  if (s && s.total > 0 && s.free >= 0 && s.free / s.total < 0.1) return `Storage almost full: ${fmtBytes(s.free)} free`;
+  if (s && s.total > 0 && s.free >= 0 && s.free / s.total < 0.1) return say`Storage almost full: ${fmtBytes(s.free)} free`;
   return '';
-}
-
-export function fmtClock(d: Date): string {
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 /** "1h 20m (14:35)" while printing or paused, otherwise "". */
@@ -94,15 +92,15 @@ export function farmState(p: Status): FarmState {
 }
 
 export const farmStateLabel: Partial<Record<FarmState, string>> = {
-  bed: 'remove print',
-  idle: 'ready',
+  bed: say('remove print'),
+  idle: say('ready'),
 };
 
 /** Shown job name: the printer's own calibration has a technical file name. */
 export function jobTitle(p: Status): string {
-  if (p.state === 'calibrating') return 'Calibration';
+  if (p.state === 'calibrating') return say('Calibration');
   const plate = p.job_plate ? ` (${p.job_plate.plate}${p.job_plate.name ? `.${p.job_plate.name}` : ''})` : '';
-  return (p.job || 'Printing') + plate;
+  return (p.job || say('Printing')) + plate;
 }
 
 /** Level from the severity group of a code (mirrors hms.DefaultLevel on the server). */
@@ -128,7 +126,7 @@ export function allErrors(p: Status): HMSError[] {
   if (p.print_error) {
     out.push({
       code: p.print_error,
-      text: p.print_error_text ? `Print error: ${p.print_error_text}` : '',
+      text: p.print_error_text ? say`Print error: ${p.print_error_text}` : '',
       level: p.print_error_level || 'critical',
     });
   }
@@ -156,7 +154,7 @@ export function trayUnsure(t: Tray): boolean {
 export function slotName(p: Status, t: { unit: number; slot: number; extruder?: number }): string {
   if (t.unit < 0) {
     const ex = p.extruders?.find((e) => e.id === t.extruder);
-    return ex?.label ? `Ext ${ex.label}` : 'Ext';
+    return ex?.label ? say`Ext ${ex.label}` : say('Ext');
   }
   const idx = Math.max(0, p.ams.findIndex((u) => u.id === t.unit));
   return p.brand === 'creality'
@@ -168,12 +166,12 @@ export function slotName(p: Status, t: { unit: number; slot: number; extruder?: 
 export function linkText(p: Status, t: Tray): string {
   if (!t.linked) return '';
   const others = (p.trays ?? []).filter((o) => o.linked === t.linked && o !== t).map((o) => slotName(p, o));
-  return `Linked ${t.linked} with ${others.join(', ')}: when one runs out the printer goes on with the next`;
+  return say`Linked ${t.linked} with ${others.join(', ')}: when one runs out the printer goes on with the next`;
 }
 
 /** What is left on a spool by the farm's count; '?' marks a spool counted as new that may have been used before. */
 export function spoolGrams(s: { left_g: number | null; start_src: string }): string {
-  return s.left_g === null ? '' : `${s.left_g} g${s.start_src === 'guess' ? '?' : ''}`;
+  return s.left_g === null ? '' : `${fmtGrams(s.left_g)}${s.start_src === 'guess' ? '?' : ''}`;
 }
 
 /** Grams left in a slot as far as known: the farm's count, else what the printer read; -1 = not known. */
@@ -194,25 +192,25 @@ export function trayLeft(t: Tray): string {
 
 export function trayTitle(p: Status, t: Tray): string {
   const name = slotName(p, t);
-  if (t.empty && t.active) return `${name}: loaded, filament type not set`;
-  if (t.empty) return `${name}: empty`;
+  if (t.empty && t.active) return say`${name}: loaded, filament type not set`;
+  if (t.empty) return say`${name}: empty`;
   if (t.spool?.told) {
-    return `${name}: ${t.spool.name || t.spool.type}${t.spool.color ? ' #' + t.spool.color : ''} (leftovers mode: the printer was told another colour)`;
+    return say`${name}: ${t.spool.name || t.spool.type}${t.spool.color ? ' #' + t.spool.color : ''} (leftovers mode: the printer was told another colour)`;
   }
-  if (t.unidentified) return `${name}: filament in, but the printer does not know what it is`;
+  if (t.unidentified) return say`${name}: filament in, but the printer does not know what it is`;
   return [
-    `${name}: ${t.brand || t.type} #${t.color}${t.rfid ? ' (spool with a chip)' : ''}`,
-    t.unverified ? 'Spool changed, not confirmed: the printer may show the old spool' : '',
+    `${name}: ${t.brand || t.type} #${t.color}${t.rfid ? say(' (spool with a chip)') : ''}`,
+    t.unverified ? say('Spool changed, not confirmed: the printer may show the old spool') : '',
     linkText(p, t),
-    t.spool?.empty ? 'This spool ran out before: see Manager > Spools' : '',
+    t.spool?.empty ? say('This spool ran out before: see Manager > Spools') : '',
     t.spool?.left_g !== undefined && !t.spool.empty
-      ? `Left by the farm's count: ${spoolGrams({ left_g: t.spool.left_g, start_src: t.spool.guess ? 'guess' : '' })}`
+      ? say`Left by the farm's count: ${spoolGrams({ left_g: t.spool.left_g, start_src: t.spool.guess ? 'guess' : '' })}`
       : '',
-    t.spool?.picked ? 'Which spool it is was said by a person' : '',
-    t.remain_g >= 0 ? `Left by the printer: ~${t.remain_g} g of ${t.weight_g} g` : '',
-    t.profile_id ? `Profile: ${t.profile_id}${t.product_id ? ' / ' + t.product_id : ''}` : '',
-    t.nozzle_min ? `Nozzle: ${t.nozzle_min}-${t.nozzle_max}\u00b0` : '',
-    t.spool_uuid ? `Spool: ${t.spool_uuid}` : '',
+    t.spool?.picked ? say('Which spool it is was said by a person') : '',
+    t.remain_g >= 0 ? say`Left by the printer: ~${fmtGrams(t.remain_g)} of ${fmtGrams(t.weight_g ?? 0)}` : '',
+    t.profile_id ? say`Profile: ${t.profile_id}${t.product_id ? ' / ' + t.product_id : ''}` : '',
+    t.nozzle_min ? say`Nozzle: ${t.nozzle_min}-${t.nozzle_max}\u00b0` : '',
+    t.spool_uuid ? say`Spool: ${t.spool_uuid}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -235,10 +233,10 @@ export const stateOrder = [
 export function dayTime(at?: string): string {
   if (!at) return '';
   const d = new Date(at);
-  const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const hm = fmtClock(d);
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((day(d) - day(new Date())) / 86400000);
   if (days === 0) return hm;
-  if (days === 1) return `tomorrow ${hm}`;
-  return `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${hm}`;
+  if (days === 1) return say`tomorrow ${hm}`;
+  return `${fmtDate(d, { weekday: 'short', year: false })} ${hm}`;
 }

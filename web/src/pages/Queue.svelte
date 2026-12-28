@@ -5,6 +5,8 @@
   // still to start; under the colour rule "manual" the person also picks the slot
   // for each colour of the file. The plate is sliced at start. A finished print
   // counts the plate as done; failed or stopped prints go back to "left".
+  import { serverText } from '../lib/region.svelte';
+  import { plural, say } from '../lib/lang';
   import { tick } from 'svelte';
   import {
     callOperator,
@@ -52,6 +54,7 @@
   import { live } from '../lib/live.svelte';
   import { printerHref, projectHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
+  import { fmtClock, fmtDateTime, fmtGrams, fmtWeight } from '../lib/units';
 
   let { project = undefined, variant = undefined, task = undefined }: { project?: number; variant?: string; task?: number } = $props();
 
@@ -183,29 +186,29 @@
   }
 
   const printText: Record<TaskPrint['state'], string> = {
-    sending: 'slicing and sending',
+    sending: say('slicing and sending'),
     printing: 'printing',
     paused: 'paused',
-    on_bed: 'done, on the bed',
+    on_bed: say('done, on the bed'),
   };
   const bedResult: Record<string, string> = {
-    finished: 'done, on the bed',
-    failed: 'stopped by the printer, on the bed',
-    canceled: 'stopped by a person, on the bed',
+    finished: say('done, on the bed'),
+    failed: say('stopped by the printer, on the bed'),
+    canceled: say('stopped by a person, on the bed'),
   };
 
   function when(s: string): string {
     const d = new Date(s);
     return d.toDateString() === new Date().toDateString()
-      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      ? fmtClock(d)
+      : fmtDateTime(d);
   }
 
   const ruleText: Record<ColorRule, string> = {
-    file: 'colours as in the file',
-    manual: 'colours chosen at start',
-    same: 'same colours on every plate',
-    one: 'one spool for all colours',
+    file: say('colours as in the file'),
+    manual: say('colours chosen at start'),
+    same: say('same colours on every plate'),
+    one: say('one spool for all colours'),
   };
 
   // picksSlots: under these rules a person picks the slot of every filament at start.
@@ -222,7 +225,7 @@
     }
     const groups = [...by.values()].filter((g) => g.length > 1);
     if (!groups.length) return '';
-    return `Filaments ${groups.map((g) => g.join(' + ')).join(', ')} from one spool: the plate is sliced again in one colour, with no colour changes.`;
+    return say`Filaments ${groups.map((g) => g.join(' + ')).join(', ')} from one spool: the plate is sliced again in one colour, with no colour changes.`;
   }
 
   // setAllSlots: under "one spool" one choice sets the slot of every filament.
@@ -265,9 +268,7 @@
     }
     return { items: [...byKey.values()].sort((a, b) => b.g - a.g), unknown, timeS };
   }
-  function grams(g: number): string {
-    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
-  }
+  const grams = fmtWeight;
   function fileColour(t: QueueTask, slot: number): string {
     return t.filaments.find((f) => f.slot === slot)?.color || 'transparent';
   }
@@ -284,7 +285,7 @@
   function resetColours(t: QueueTask) {
     act(
       () => updateTask(t.id, { name: rawName(t), notes: t.notes, colors: t.colors, reset_colors: true }),
-      'Colours reset: the next plate started fixes them again',
+      say('Colours reset: the next plate started fixes them again'),
     );
   }
 
@@ -318,7 +319,7 @@
     }
   }
 
-  const productsText = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
+  const productsText = (n: number) => plural(n, '{0} product', '{0} products');
   const validPieces = (n: number | null | undefined) => Number.isInteger(n) && n! >= 1 && n! <= 10000;
   // Opened from a product page: #/queue?project=5&variant=50mm
   $effect(() => {
@@ -343,7 +344,7 @@
       });
       adding = false;
       if (project) location.hash = '#/queue';
-      toast('ok', 'Task added to the queue');
+      toast('ok', say('Task added to the queue'));
       await load();
     } catch (err) {
       toast('error', (err as Error).message);
@@ -402,12 +403,12 @@
       const [stock, wear] = await Promise.all([stockLines(), slotWear(p.id)]);
       const plan = planLoad(p, pc.check, stock, wear);
       if (!plan.items.length) {
-        toast('error', `No slot is free for ${plan.unplaced.join(', ')}`, 8000);
+        toast('error', say`No slot is free for ${plan.unplaced.join(', ')}`, 8000);
         return;
       }
       await callOperator({ printer_id: p.id, task_id: t.id, task_name: t.name, plate: pc.plate, items: plan.items });
       const what = plan.items.map((i) => `${i.material} ${i.color_name || '#' + i.color} -> ${i.slot_name}`).join(', ');
-      toast('ok', `Operator called to #${p.label}: ${what}${plan.unplaced.length ? `; no slot for ${plan.unplaced.join(', ')}` : ''}`, 8000);
+      toast('ok', say`Operator called to #${p.label}: ${what}${plan.unplaced.length ? `; no slot for ${plan.unplaced.join(', ')}` : ''}`, 8000);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
     } finally {
@@ -418,14 +419,14 @@
   function oneSpool(t: QueueTask) {
     act(
       () => updateTask(t.id, { name: rawName(t), notes: t.notes, colors: 'one' }),
-      'One spool: every colour of the file prints from one spool of the material, sliced in one colour',
+      say('One spool: every colour of the file prints from one spool of the material, sliced in one colour'),
     );
   }
 
   function anyColour(t: QueueTask) {
     act(
       () => updateTask(t.id, { name: rawName(t), notes: t.notes, colors: 'manual' }),
-      'Any colour: choose the slot for each colour (another material is sliced again for it), then start',
+      say('Any colour: choose the slot for each colour (another material is sliced again for it), then start'),
     );
   }
 
@@ -456,7 +457,7 @@
   // gives one, its name.
   function plateText(t: QueueTask, plate: number, name?: string): string {
     const n = name || t.plates.find((p) => p.plate === plate)?.name;
-    return n ? `plate ${plate} (${n})` : `plate ${plate}`;
+    return n ? say`plate ${plate} (${n})` : say`plate ${plate}`;
   }
 
   // The pieces one print gives, by the model of each slicer project of a serial task.
@@ -569,7 +570,7 @@
 
   function trayLabel(printerID: string, t: Tray): string {
     const p = live.printers[printerID];
-    const left = trayGrams(t) >= 0 ? ` (${trayGrams(t)} g left)` : '';
+    const left = trayGrams(t) >= 0 ? say` (${fmtGrams(trayGrams(t))} left)` : '';
     return `${p ? slotName(p, t) : `${t.unit}/${t.slot}`} ${t.type ?? '?'} #${t.color ?? ''}${left}`;
   }
 
@@ -592,9 +593,9 @@
       if (trayGrams(n.tray) >= n.used) continue;
       const p = live.printers[c.printer_id];
       const name = p ? slotName(p, n.tray) : `${n.tray.unit}/${n.tray.slot}`;
-      const what = n.nums.length > 1 ? `filaments ${n.nums.join(', ')}` : `filament ${n.nums[0]}`;
+      const what = n.nums.length > 1 ? say`filaments ${n.nums.join(', ')}` : say`filament ${n.nums[0]}`;
       out.push(
-        `Not enough filament in ${name}: about ${trayGrams(n.tray)} g left, the print needs ${Math.round(n.used)} g (${what}).`,
+        say`Not enough filament in ${name}: about ${fmtGrams(trayGrams(n.tray))} left, the print needs ${fmtGrams(n.used)} (${what}).`,
       );
     }
     return out;
@@ -691,8 +692,8 @@
     if (!res.ok || !res.id || !res.result) {
       starting = null;
       if (soundOn()) failTone();
-      const why = res.result?.problems?.map((i) => i.text).join(' ') || res.error || 'not sliced';
-      toast('error', `Not started: ${why}`, 9000);
+      const why = res.result?.problems?.map((i) => serverText(i.text)).join(' ') || res.error || say('not sliced');
+      toast('error', say`Not started: ${why}`, 9000);
       await load();
       return;
     }
@@ -711,12 +712,12 @@
     for (const k of byHand) if (k.startsWith(`${t.id}:`)) byHand.delete(k); // the next plate: a new choice
     if (soundOn()) (res.ok ? sentTone : failTone)();
     if (res.ok) {
-      toast(res.confirmed ? 'ok' : 'warn', res.message || `${plateText(t, plate)} started on #${c.label}`);
+      toast(res.confirmed ? 'ok' : 'warn', res.message || say`${plateText(t, plate)} started on #${c.label}`);
       const low = res.result?.warnings?.filter((i) => i.code === 'filament_low').map((i) => i.text) ?? [];
       if (low.length) toast('warn', low.join(' '), 12000);
     } else {
-      const why = res.result?.problems?.map((i) => i.text).join(' ') || res.error || 'not started';
-      toast('error', `Not started: ${why}`, 9000);
+      const why = res.result?.problems?.map((i) => serverText(i.text)).join(' ') || res.error || say('not started');
+      toast('error', say`Not started: ${why}`, 9000);
     }
     await load();
   }
@@ -765,7 +766,7 @@
       <label
         >Variant
         <select bind:value={draft.variant}>
-          {#each variants as v (v.name)}<option value={v.name}>{v.name || 'Main'}</option>{/each}
+          {#each variants as v (v.name)}<option value={v.name}>{v.name || say('Main')}</option>{/each}
         </select>
       </label>
     {/if}
@@ -773,8 +774,8 @@
       <div class="dim small">
         Slicer projects for:
         {#each chosen.models as m, i (m.model)}
-          {i ? ', ' : ''}<b>{m.model}</b> ({m.plates.length} plate{m.plates.length === 1 ? '' : 's'}{m.plates.some((p) => p.pieces)
-            ? `, ${m.plates.map((p) => p.pieces || '?').join(' + ')} pcs`
+          {i ? ', ' : ''}<b>{m.model}</b> ({plural(m.plates.length, '{0} plate', '{0} plates')}{m.plates.some((p) => p.pieces)
+            ? say`, ${m.plates.map((p) => p.pieces || '?').join(' + ')} pcs`
             : ''}{m.time_s ? `, ${time(m.time_s)}` : ''})
         {/each}
         <br />They are alternatives: each plate is printed on whichever of these printers you choose.
@@ -876,8 +877,8 @@
     <div class="trow">
       <button
         class="fold"
-        title={unfolded ? 'Fold the task' : 'Show the task'}
-        aria-label={unfolded ? 'Fold the task' : 'Show the task'}
+        title={unfolded ? say('Fold the task') : say('Show the task')}
+        aria-label={unfolded ? say('Fold the task') : say('Show the task')}
         aria-expanded={unfolded}
         onclick={() => toggle(t, i)}><Icon name={unfolded ? 'chevron-down' : 'chevron-right'} size={16} /></button
       >
@@ -890,12 +891,12 @@
       <a class="small" href={projectHref(t.project_id)}>{t.project_code}{t.variant ? ' / ' + t.variant : ''}</a>
       {#if t.project_order}<span class="badge" title="Shop order number">order {t.project_order}</span>{/if}
       <span class="badge" title="Filament rule">{ruleText[t.colors] ?? t.colors}</span>
-      {#if t.night}<span class="badge" title={`Long plates are proposed to start in the night window${nightText}`}>night</span>{/if}
+      {#if t.night}<span class="badge" title={say`Long plates are proposed to start in the night window${nightText}`}>night</span>{/if}
       {#if t.status === 'paused'}<span class="badge warn">paused</span>{/if}
       {#if t.due_at && t.status !== 'done'}<span class="badge" class:warn={t.due && t.due.ready < t.due.of} title="When the series should be ready">by {endText(t.due_at)}</span>{/if}
       {#if t.quiet}<span class="badge" title="No printing in the quiet hours{q ? ` (${q.hours.quiet.from}-${q.hours.quiet.to})` : ''}">quiet</span>{/if}
       {#if t.pieces}<a class="badge" href="#/production" title="A row of this series (Production page): prints until enough good products are made">series{t.series ? `: ${t.series}` : ''}</a>{/if}
-      <span class="dim small">{sum.done} / {sum.copies} {t.pieces ? 'good products' : 'plates done'}{sum.printing ? `, ${sum.printing} printing` : ''}</span>
+      <span class="dim small">{sum.done} / {sum.copies} {t.pieces ? say('good products') : say('plates done')}{sum.printing ? say`, ${sum.printing} printing` : ''}</span>
       <span class="spacer"></span>
       <button title="Earlier" disabled={i === 0} onclick={() => move(t, -1)}>&uarr;</button>
       <button title="Later" disabled={i === open.length - 1} onclick={() => move(t, 1)}>&darr;</button>
@@ -924,7 +925,7 @@
       {/if}
       {#if confirmDelete === t.id}
         <span class="ask small">Remove the task?</span>
-        <button class="danger solid" onclick={() => ((confirmDelete = null), act(() => deleteTask(t.id), 'Task removed'))}
+        <button class="danger solid" onclick={() => ((confirmDelete = null), act(() => deleteTask(t.id), say('Task removed')))}
           >Remove</button
         >
         <button onclick={() => (confirmDelete = null)}>Cancel</button>
@@ -964,12 +965,12 @@
       {#each [need(t, true), need(t, false)] as nd, k (k)}
         {#if k === 0 ? t.plates.some((p) => p.left > 0) : true}
           <div class="fils need">
-            <span class="dim">{k === 0 ? 'Left to print:' : 'Whole task:'}</span>
+            <span class="dim">{k === 0 ? say('Left to print:') : say('Whole task:')}</span>
             {#each nd.items as f (f.key)}
               {@const sk = k === 0 && t.status === 'active' ? stockOf(t, f.key) : {}}
-              <span class="fil" title={t.colors === 'one' ? 'one spool for all colours' : `${f.type} ${f.color}`}
+              <span class="fil" title={t.colors === 'one' ? say('one spool for all colours') : `${f.type} ${f.color}`}
                 >{#if f.color}<span class="dot" style:background={f.color}></span>{/if}{f.type}{t.colors === 'one'
-                  ? ' (one spool)'
+                  ? say(' (one spool)')
                   : ''}
                 <b>{grams(f.g)}</b>{#if sk.missing}<span class="bad small">&nbsp;not in stock</span>{:else if sk.line && f.g > sk.line.left_g}<span
                     class="bad small">&nbsp;stock {grams(Math.max(0, sk.line.left_g))}</span
@@ -977,7 +978,7 @@
               >
             {/each}
             {#if nd.timeS}<span class="dim small">{time(nd.timeS)} of printing</span>{/if}
-            {#if nd.unknown}<span class="warn small">+ {nd.unknown} plate{nd.unknown === 1 ? '' : 's'} not sliced yet</span>{/if}
+            {#if nd.unknown}<span class="warn small">{plural(nd.unknown, '+ {0} plate not sliced yet', '+ {0} plates not sliced yet')}</span>{/if}
           </div>
         {/if}
       {/each}
@@ -985,15 +986,15 @@
     {#if unfolded && (t.colors === 'same' || t.colors === 'one')}
       {@const fx = fixedColours(t)}
       <div class="fils">
-        <span class="dim">{t.colors === 'one' ? 'Colour:' : 'Colours:'}</span>
+        <span class="dim">{t.colors === 'one' ? say('Colour:') : say('Colours:')}</span>
         {#if fx.length}
           {#each fx as f (f.n)}
             {#if t.colors === 'one'}
-              <span class="fil" title={`Every plate of this task is printed in ${f.type} ${f.color}`}
+              <span class="fil" title={say`Every plate of this task is printed in ${f.type} ${f.color}`}
                 ><span class="dot" style:background={f.color}></span>{f.type}</span
               >
             {:else}
-              <span class="fil" title={`Filament ${f.n}: every plate is printed in ${f.type} ${f.color}`}
+              <span class="fil" title={say`Filament ${f.n}: every plate is printed in ${f.type} ${f.color}`}
                 ><span class="dot" style:background={f.color}></span>{f.n}: {f.type}</span
               >
             {/if}
@@ -1004,20 +1005,20 @@
         {:else}
           <span class="dim small"
             >{t.colors === 'one'
-              ? 'not fixed yet: the first plate started fixes the colour for all plates'
-              : 'not fixed yet: the first plate started fixes them for all plates'}</span
+              ? say('not fixed yet: the first plate started fixes the colour for all plates')
+              : say('not fixed yet: the first plate started fixes them for all plates')}</span
           >
         {/if}
       </div>
     {/if}
-    {#if t.problem}<div class="issue bad">{t.problem}</div>{/if}
+    {#if t.problem}<div class="issue bad">{serverText(t.problem)}</div>{/if}
     {#if t.prints.length}
       <div class="now small">
         {#each t.prints as p (p.printer_id)}
           <span class="pr {p.state}" class:err={p.error || (p.state === 'on_bed' && p.result !== 'finished')}>
             <a href={printerHref(p.printer_id)}><span class="label-chip">{p.label}</span></a>
             {plateText(t, p.plate)}: {p.state === 'on_bed' ? (bedResult[p.result ?? ''] ?? printText.on_bed) : printText[p.state]}
-            {#if p.error}<b class="bad">{p.error}</b>{/if}
+            {#if p.error}<b class="bad">{serverText(p.error)}</b>{/if}
           </span>
         {/each}
       </div>
@@ -1029,9 +1030,9 @@
       <div class="issues small">
         {#each t.issues as is (is.job_id)}
           <div>
-            <b class="bad">{plateText(t, is.plate, is.plate_name)} {is.result === 'canceled' ? 'stopped by a person' : is.result === 'rejected' ? 'came out bad, to print again' : 'failed'}</b>
+            <b class="bad">{plateText(t, is.plate, is.plate_name)} {is.result === 'canceled' ? say('stopped by a person') : is.result === 'rejected' ? say('came out bad, to print again') : 'failed'}</b>
             on <a href={printerHref(is.printer_id)}><span class="label-chip">{is.label || '?'}</span></a>
-            at {when(is.ended_at)}{is.reason ? `: ${is.reason}` : ''}
+            at {when(is.ended_at)}{is.reason ? `: ${serverText(is.reason)}` : ''}
           </div>
         {/each}
         <button class="small" title="The task is no longer shown red for these prints" onclick={() => act(() => taskIssuesSeen(t.id))}
@@ -1043,7 +1044,7 @@
     {#if unfolded}
     <table class="plates small">
       <thead>
-        <tr><th>Plate</th><th title={t.pieces ? 'Finished products one print gives' : undefined}>{t.pieces ? 'Products per plate' : 'Pieces'}</th><th>Time</th><th>Filament</th><th>{t.pieces ? 'Products needed' : 'Needed'}</th><th>{t.pieces ? 'Good' : 'Done'}</th><th>Left</th><th>Description</th><th>Printing</th></tr>
+        <tr><th>Plate</th><th title={t.pieces ? say('Finished products one print gives') : undefined}>{t.pieces ? say('Products per plate') : say('Pieces')}</th><th>Time</th><th>Filament</th><th>{t.pieces ? say('Products needed') : say('Needed')}</th><th>{t.pieces ? say('Good') : say('Done')}</th><th>Left</th><th>Description</th><th>Printing</th></tr>
       </thead>
       <tbody>
         {#each t.plates as p (p.plate)}
@@ -1055,7 +1056,7 @@
                   {@const most = [...new Set(Object.values(p.per_model ?? {}))].sort((a, b) => a - b)}
                   <span title="Laid out by the farm; the last plate takes only what is missing">up to {most.length > 1 ? `${most[0]}-${most.at(-1)}` : (most[0] ?? '?')}</span>
                 {:else}{#each perModels(t, p) as m (m.model)}
-                  <label class="per" title={`Finished products one print gives (${p.pieces || '?'} objects on the plate); prints already sent keep their number`}
+                  <label class="per" title={say`Finished products one print gives (${p.pieces || '?'} objects on the plate); prints already sent keep their number`}
                     ><input type="number" min="1" max="10000" value={m.n} onchange={(e) => perChange(t, p, m.model, e)} />
                     {#if perModels(t, p).length > 1}<span class="dim small">{m.model}</span>{/if}</label
                   >
@@ -1067,7 +1068,7 @@
             <td>{time(p.time_s)}</td>
             <td class="grams">
               {#each p.grams ?? [] as gr (gr.slot)}
-                <span title={`Filament ${gr.slot}`}><span class="dot" style:background={fileColour(t, gr.slot)}></span>{grams(gr.used_g)}</span>
+                <span title={say`Filament ${gr.slot}`}><span class="dot" style:background={fileColour(t, gr.slot)}></span>{grams(gr.used_g)}</span>
               {/each}
             </td>
             <td
@@ -1129,22 +1130,22 @@
               <b>Plan:</b> the task ends about <b class:late={lateHour(pl.done_at)}>{endText(pl.done_at)}</b>
               {#if pl.in_order_at}<span class="dim">(plates in number order: {endText(pl.in_order_at)})</span>{/if}
               {#if t.due && t.due_at}<span class:warn={t.due.ready < t.due.of}
-                  >- {t.due.ready} of {t.due.of} ready by {endText(t.due_at)}{t.due.first ? ` (${t.due.first} if it were first in the queue)` : ''}</span
+                  >- {t.due.ready} of {t.due.of} ready by {endText(t.due_at)}{t.due.first ? say` (${t.due.first} if it were first in the queue)` : ''}</span
                 >{/if}
-              {#if pl.note}<span class="warn">- {pl.note}</span>{/if}
+              {#if pl.note}<span class="warn">- {serverText(pl.note)}</span>{/if}
               {#if !pl.exact}<span class="dim">- a good split, maybe not the best</span>{/if}
-              {#if pl.unknown?.length}<span class="warn">- not sliced yet, left out: {pl.unknown.map((n) => `plate ${n}`).join(', ')}</span>{/if}
+              {#if pl.unknown?.length}<span class="warn">- not sliced yet, left out: {pl.unknown.map((n) => say`plate ${n}`).join(', ')}</span>{/if}
             </div>
             {#each pl.printers as pp (pp.printer_id)}
               <div class="plan-row">
                 <span class="label-chip">{pp.label}</span>
-                <span class="dim">{new Date(pp.free_at).getTime() <= Date.now() + 60000 ? 'free now' : `free ${endText(pp.free_at)}`}:</span>
+                <span class="dim">{new Date(pp.free_at).getTime() <= Date.now() + 60000 ? say('free now') : say`free ${endText(pp.free_at)}`}:</span>
                 {#if pp.plates.length}
                   {#each pp.plates.slice(0, planShown) as x, i (i)}<span title={`${endText(x.start_at)} - ${endText(x.end_at)}`}
-                      >{i ? (t.pieces ? ' + ' : ' > ') : ''}{waits(pp, i) ? `from ${endText(x.start_at)}: ` : ''}{t.pieces ? (t.plates.length > 1 ? `plate ${x.plate}: ${x.pieces}` : x.pieces) : x.plate}</span
+                      >{i ? (t.pieces ? ' + ' : ' > ') : ''}{waits(pp, i) ? say`from ${endText(x.start_at)}: ` : ''}{t.pieces ? (t.plates.length > 1 ? say`plate ${x.plate}: ${x.pieces}` : x.pieces) : x.plate}</span
                     >{/each}
-                  {#if pp.plates.length > planShown}<span class="dim">and {pp.plates.length - planShown} more plates{t.pieces ? `, ${pp.plates.reduce((n, x) => n + (x.pieces ?? 0), 0)} in all` : ''}</span>{/if}
-                  {#if t.pieces}{pp.plates.length === 1 && pp.plates[0].pieces === 1 ? 'product' : 'products'}{/if}
+                  {#if pp.plates.length > planShown}<span class="dim">and {pp.plates.length - planShown} more plates{t.pieces ? say`, ${pp.plates.reduce((n, x) => n + (x.pieces ?? 0), 0)} in all` : ''}</span>{/if}
+                  {#if t.pieces}{pp.plates.length === 1 && pp.plates[0].pieces === 1 ? say('product') : say('products')}{/if}
                   <span class="dim">- done {endText(pp.plates[pp.plates.length - 1].end_at)}</span>
                 {:else}
                   <span class="dim">nothing of this task</span>
@@ -1169,14 +1170,14 @@
               {#if c.switched && !c.cannot_print}
                 <span
                   class="dim small switched"
-                  title={`The variant's project is made for ${c.from}; the farm switches it to ${c.model} with the OrcaSlicer presets`}
+                  title={say`The variant's project is made for ${c.from}; the farm switches it to ${c.model} with the OrcaSlicer presets`}
                   >switched from {(c.from ?? '').replace(/^(Bambu Lab|Creality)\s+/i, '')}</span
                 >
               {/if}
               {#if c.cannot_print}
-                <span class="warn small">{c.reason}</span>
+                <span class="warn small">{serverText(c.reason)}</span>
               {:else if !c.free}
-                <span class="dim small">{c.reason}</span>
+                <span class="dim small">{serverText(c.reason)}</span>
               {:else if c.plates.length === 0}
                 <span class="dim small">free; its slicer project has none of the plates still to print</span>
               {:else}
@@ -1186,9 +1187,9 @@
                     onchange={(e) => (plateSel[key] = Number((e.currentTarget as HTMLSelectElement).value))}
                   >
                     {#each c.plates as p (p.plate)}<option value={p.plate}
-                        >{plateText(t, p.plate)}{p.end_at ? ` - ends ${endText(p.end_at)}` : ''}{p.plate === c.next
-                          ? ' - planned'
-                          : ''}{p.check.ok ? '' : ' - not ready'}</option
+                        >{plateText(t, p.plate)}{p.end_at ? say` - ends ${endText(p.end_at)}` : ''}{p.plate === c.next
+                          ? say(' - planned')
+                          : ''}{p.check.ok ? '' : say(' - not ready')}</option
                       >{/each}
                   </select>
                 {:else}
@@ -1215,7 +1216,7 @@
                   {#if starting === key}
                     <span class="warn small">
                       {#if phase === 'slicing'}
-                        {prep ? 'Waiting for confirmation...' : 'Slicing...'}
+                        {prep ? say('Waiting for confirmation...') : say('Slicing...')}
                       {:else}
                         Sending...
                         {#if lp?.storage_task?.kind === 'upload' && !lp.storage_task.finished_at && lp.storage_task.total_bytes}
@@ -1232,7 +1233,7 @@
                     <button
                       title="Call the operator to this printer: the operator page shows which spool to put into which slot (empty slots first), and the farm names the slots when the operator confirms"
                       disabled={calling !== null}
-                      onclick={() => callFor(t, c, pc)}>{calling === `${t.id}:${c.printer_id}` ? 'Calling...' : 'Call operator'}</button
+                      onclick={() => callFor(t, c, pc)}>{calling === `${t.id}:${c.printer_id}` ? say('Calling...') : say('Call operator')}</button
                     >
                   {/if}
                   {#if pc && colourOnly(t, pc.check.problems)}
@@ -1295,7 +1296,7 @@
               {:else if pc.check.filaments.length}
                 <div class="fils">
                   {#each pc.check.filaments as f (f.slot)}
-                    <span class="fil {f.match}" title={f.match === 'none' ? 'not loaded' : f.match === 'close' ? 'different shade' : 'loaded'}>
+                    <span class="fil {f.match}" title={f.match === 'none' ? say('not loaded') : f.match === 'close' ? say('different shade') : 'loaded'}>
                       <span class="dot" style:background={f.color || 'transparent'}></span>
                       {f.type}
                       {#if f.tray_name && f.match !== 'none'}<span class="dim">in {f.tray_name}</span>{/if}
@@ -1303,7 +1304,7 @@
                   {/each}
                 </div>
               {/if}
-              {#if !canStart(t, c, pc)}{#each pc.check.problems as is (is.text)}<div class="issue bad">{is.text}</div>{/each}{/if}
+              {#if !canStart(t, c, pc)}{#each pc.check.problems as is (is.text)}<div class="issue bad">{serverText(is.text)}</div>{/each}{/if}
               {#if picksSlots(t) && sharedSlots(t, c, pc)}<div class="issue note">{sharedSlots(t, c, pc)}</div>{/if}
               {#each warningsOf(t, c, pc) as text (text)}<div class="issue warn">{text}</div>{/each}
             {/if}
@@ -1341,7 +1342,7 @@
 {/if}
 
 {#if done.length}
-  <button class="link" onclick={() => (showDone = !showDone)}>{showDone ? 'Hide' : 'Show'} finished tasks ({done.length})</button>
+  <button class="link" onclick={() => (showDone = !showDone)}>{showDone ? say('Hide') : say('Show')} finished tasks ({done.length})</button>
   {#if showDone}
     {#each done as t (t.id)}
       {@const sum = totals(t)}
@@ -1352,17 +1353,17 @@
           {/if}
           <b>{t.name}</b>
           <a class="small" href={projectHref(t.project_id)}>{t.project_code}{t.variant ? ' / ' + t.variant : ''}</a>
-          <span class="good small">done {sum.done} / {sum.copies} {t.pieces ? 'products' : 'plates'}</span>
-          <span class="dim small">{t.done_at ? new Date(t.done_at).toLocaleString() : ''}</span>
+          <span class="good small">done {sum.done} / {sum.copies} {t.pieces ? say('products') : say('plates')}</span>
+          <span class="dim small">{t.done_at ? fmtDateTime(t.done_at, { year: true }) : ''}</span>
           <span class="spacer"></span>
           <button title="A copy turned out bad after it left the bed" onclick={() => (badFor = { t })}>Found a bad one</button>
           {#if !t.kinds}<button
-            title={t.pieces ? 'Print until one more product is made' : 'Print one more set'}
+            title={t.pieces ? say('Print until one more product is made') : say('Print one more set')}
             onclick={() => act(() => Promise.all(t.plates.map((p) => setTaskPlate(t.id, p.plate, p.copies + 1, p.done))))}
             
-            >{t.pieces ? 'One more product' : 'One more set'}</button
+            >{t.pieces ? say('One more product') : say('One more set')}</button
           >{/if}
-          <button class="danger" onclick={() => act(() => deleteTask(t.id), 'Task removed')}>Remove</button>
+          <button class="danger" onclick={() => act(() => deleteTask(t.id), say('Task removed'))}>Remove</button>
         </div>
       </div>
     {/each}

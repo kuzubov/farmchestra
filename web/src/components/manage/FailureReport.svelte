@@ -1,6 +1,8 @@
 <script lang="ts">
   // Failures: which prints went wrong (failed, canceled, or finished and found bad), where, why,
   // and what they wasted. Prints stopped before anything was printed are counted apart.
+  import { serverText } from '../../lib/region.svelte';
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { failureReport } from '../../lib/api';
   import type { FailSum, FailureReport } from '../../lib/api';
@@ -8,6 +10,8 @@
   import type { Period } from '../../lib/period';
   import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDateTime, fmtWeight } from '../../lib/units';
+  import { fmtHours } from '../../lib/units';
 
   const key = 'reports.failures.period';
   let period = $state<Period>(savedPeriod(key));
@@ -29,28 +33,22 @@
   }
   onMount(() => void load());
 
-  function kg(g: number): string {
-    if (!g) return '0 g';
-    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
-  }
-  function hours(h: number): string {
-    if (!h) return '0 h';
-    return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
-  }
+  const kg = fmtWeight;
+  const hours = (h: number) => (h ? fmtHours(h) : '0 h');
   function pct(x: number): string {
     return `${Math.round(x * 100)}%`;
   }
   function when(s: string): string {
-    return new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return fmtDateTime(s);
   }
   function kinds(s: FailSum): string {
     const out: string[] = [];
-    if (s.failed) out.push(`${s.failed} failed`);
-    if (s.canceled) out.push(`${s.canceled} stopped`);
-    if (s.rejected) out.push(`${s.rejected} came out bad`);
+    if (s.failed) out.push(say`${s.failed} failed`);
+    if (s.canceled) out.push(say`${s.canceled} stopped`);
+    if (s.rejected) out.push(say`${s.rejected} came out bad`);
     return out.join(', ');
   }
-  const kindText: Record<string, string> = { failed: 'failed', canceled: 'stopped', rejected: 'came out bad' };
+  const kindText: Record<string, string> = { failed: say('failed'), canceled: say('stopped'), rejected: say('came out bad') };
   const photo = (id: number) => `/media/${id}`;
   const rateMax = (list: FailSum[]) => Math.max(0.01, ...list.map((s) => s.rate));
   const projects = $derived(report ? (allProjects ? report.projects : report.projects.slice(0, 10)) : []);
@@ -81,7 +79,7 @@
               <td class="num">{s.prints}</td>
               <td class="num" title={kinds(s)}>{s.bad}</td>
               <td>
-                <div class="track" title={kinds(s) || 'no bad prints'}>
+                <div class="track" title={kinds(s) || say('no bad prints')}>
                   <div class="fill bad" style:width={`${(s.rate / max) * 100}%`}></div>
                   <span class="tval">{pct(s.rate)}</span>
                 </div>
@@ -95,7 +93,7 @@
     {/if}
     {#if more > 10}
       <button class="small no-print more" onclick={() => (allProjects = !allProjects)}
-        >{allProjects ? 'Show the first 10' : `Show all ${more}`}</button
+        >{allProjects ? say('Show the first 10') : say`Show all ${more}`}</button
       >
     {/if}
   </section>
@@ -127,7 +125,7 @@
       <div class="v">{t.bad} <span class="of dim">of {t.prints}</span></div>
       <div class="k">prints went wrong ({pct(t.rate)})</div>
       <div class="s dim">
-        {kinds(t) || 'none'}{#if report.unknown_bad}; and {report.unknown_bad} found bad, printer not known{/if}
+        {kinds(t) || say('none')}{#if report.unknown_bad}; and {report.unknown_bad} found bad, printer not known{/if}
       </div>
     </div>
     <div class="tile">
@@ -148,11 +146,11 @@
   <Blocks
     page="report-failures"
     blocks={[
-      { id: 'reasons', title: 'Reasons', width: 3 },
-      { id: 'printers', title: 'By printer', width: 2 },
-      { id: 'materials', title: 'By material', width: 1 },
-      { id: 'products', title: 'By product', width: 3 },
-      { id: 'bad', title: 'Bad prints', width: 3, show: report.list.length > 0 },
+      { id: 'reasons', title: say('Reasons'), width: 3 },
+      { id: 'printers', title: say('By printer'), width: 2 },
+      { id: 'materials', title: say('By material'), width: 1 },
+      { id: 'products', title: say('By product'), width: 3 },
+      { id: 'bad', title: say('Bad prints'), width: 3, show: report.list.length > 0 },
     ]}
   >
     {#snippet children(id)}
@@ -165,8 +163,8 @@
             {@const max = Math.max(1, ...rep.reasons.map((r) => r.bad))}
             <div class="reasons" role="list">
               {#each rep.reasons as r (r.name)}
-                <div class="rrow" role="listitem" title={`${kg(r.waste_g)}, ${hours(r.waste_h)} lost`}>
-                  <div class="rname" class:dim={r.name === 'no reason given'}>{r.name}</div>
+                <div class="rrow" role="listitem" title={say`${kg(r.waste_g)}, ${hours(r.waste_h)} lost`}>
+                  <div class="rname" class:dim={r.name === 'no reason given'}>{serverText(r.name)}</div>
                   <div class="track">
                     <div class="fill bad" style:width={`${(r.bad / max) * 100}%`}></div>
                     <span class="tval">{r.bad}</span>
@@ -178,11 +176,11 @@
           {/if}
         </section>
       {:else if id === 'printers'}
-        {@render groupTable('By printer', rep.printers, 'Printer')}
+        {@render groupTable(say('By printer'), rep.printers, say('Printer'))}
       {:else if id === 'materials'}
-        {@render groupTable('By material', rep.materials, 'Material')}
+        {@render groupTable(say('By material'), rep.materials, say('Material'))}
       {:else if id === 'products'}
-        {@render groupTable('By product', projects, 'Product', rep.projects.length)}
+        {@render groupTable(say('By product'), projects, say('Product'), rep.projects.length)}
       {:else if id === 'bad'}
         <section class="panel">
           <h3>Bad prints <span class="dim count">newest first</span></h3>
@@ -214,7 +212,7 @@
                   <td class="nowrap">
                     {kindText[f.kind] ?? f.kind}{#if f.kind !== 'rejected' && f.progress >= 0}{' '}<span class="dim small">at {f.progress}%</span>{/if}
                   </td>
-                  <td class:dim={f.reason === 'no reason given'}>{f.reason}</td>
+                  <td class:dim={f.reason === 'no reason given'}>{say(f.reason)}</td>
                   <td class="num">{kg(f.grams)}, {hours(f.hours)}</td>
                 </tr>
               {/each}

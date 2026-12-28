@@ -1,5 +1,6 @@
 <script lang="ts">
   // Chips of the spools: whether the farm has the AMS read them by itself.
+  import { say } from '../lib/lang';
   import { getChipAuto, setChipAuto } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
 
@@ -22,7 +23,7 @@
     try {
       await setChipAuto(v);
       on = v;
-      toast('ok', 'Saved');
+      toast('ok', say('Saved'));
     } catch (err) {
       toast('error', (err as Error).message, 7000);
       await load();

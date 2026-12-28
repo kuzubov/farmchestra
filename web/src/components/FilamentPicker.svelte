@@ -2,6 +2,7 @@
   // What filament is in a slot: one of the stock lines (bought, left on the
   // shelf), or - when it is not in the stock - a material and any colour.
   // Bambu printers also get the slicer preset (generic one by default).
+  import { say } from '../lib/lang';
   import { onMount, untrack } from 'svelte';
   import type { StockLine } from '../lib/api';
   import type { Status, SystemFilament, Tray } from '../lib/types';
@@ -13,7 +14,7 @@
   let {
     p,
     tray,
-    saveText = 'Save',
+    saveText = say('Save'),
     onsave,
     oncancel,
   }: {
@@ -135,7 +136,7 @@
     {/if}
 
     <div class="acts">
-      <button class="primary" disabled={!ready || busy} onclick={save}>{busy ? 'Saving...' : saveText}</button>
+      <button class="primary" disabled={!ready || busy} onclick={save}>{busy ? say('Saving...') : saveText}</button>
       {#if oncancel}<button onclick={oncancel} disabled={busy}>Cancel</button>{/if}
     </div>
   {/if}

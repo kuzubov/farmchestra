@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { farmState, farmStateLabel } from '../lib/format';
   import type { Status } from '../lib/types';
 
@@ -6,12 +8,12 @@
   const state = $derived(farmState(p));
   const title = $derived(
     state === 'bed' && p.bed_job
-      ? `${p.bed_job.name} (${p.bed_job.result}) is on the bed`
-      : [p.raw_state, p.stage].filter(Boolean).join(': '),
+      ? say`${p.bed_job.name} (${say(p.bed_job.result)}) is on the bed`
+      : [p.raw_state, serverText(p.stage)].filter(Boolean).join(': '),
   );
 </script>
 
-<span class="badge" style="--c: var(--st-{state}, var(--st-idle))" {title}>{farmStateLabel[state] ?? state}</span>
+<span class="badge" style="--c: var(--st-{state}, var(--st-idle))" {title}>{farmStateLabel[state] ?? say(state)}</span>
 
 <style>
   .badge {

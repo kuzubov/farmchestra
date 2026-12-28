@@ -2,6 +2,7 @@
   // Say what the spools in a printer's slots are, from the filament stock
   // (material and colour), instead of the printer's own colour palette. Taps
   // only make drafts; the page sends all drafts at once (Confirm).
+  import { say } from '../lib/lang';
   import type { StockLine } from '../lib/api';
   import type { PendingSlot, Status, SystemFilament, Tray } from '../lib/types';
   import KnownSpools from './KnownSpools.svelte';
@@ -58,7 +59,7 @@
 
   const marks = $derived(
     Object.fromEntries([
-      ...pending.filter((x) => x.printer_id === p.id).map((x) => [`${x.unit}:${x.slot}`, `after print: ${x.label}`]),
+      ...pending.filter((x) => x.printer_id === p.id).map((x) => [`${x.unit}:${x.slot}`, say`after print: ${x.label}`]),
       ...drafts.map((d) => [`${d.unit}:${d.slot}`, `-> ${stock[d.line]?.material ?? ''} ${stock[d.line] ? colorName(stock[d.line]) : ''}`]),
     ]),
   );

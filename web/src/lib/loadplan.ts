@@ -6,6 +6,7 @@
 // tubes and feeders (wear: grams by "unit:slot"). The
 // colour is the stock line's nearest colour of the material (the stock is the
 // one source of colours), else the file's.
+import { say } from './lang';
 import type { CheckResult, LoadItem, StockLine } from './api';
 import { dist } from './contrast';
 import { slotName, trayGrams } from './format';
@@ -55,7 +56,7 @@ export function planLoad(p: Status, check: CheckResult, stock: StockLine[], wear
       material: f.type.toUpperCase(),
       color,
       color_name: line?.color_name ?? '',
-      out: t.empty ? '' : `${t.type || 'unknown spool'}${t.color ? ' #' + t.color.slice(0, 6) : ''}`,
+      out: t.empty ? '' : `${t.type || say('unknown spool')}${t.color ? ' #' + t.color.slice(0, 6) : ''}`,
       grams: f.used_g ?? 0,
     };
     done.set(k, item);

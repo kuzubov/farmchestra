@@ -1,18 +1,20 @@
 <script lang="ts">
   // Cost price: what the prints of a period cost - filament by the purchase prices, electricity by
   // the print hours - by project, variant and print. Failed prints count into the project (waste).
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { costReport, saveCostSettings } from '../../lib/api';
   import type { CostPrint, CostProject, CostReport, CostSettings, CostSum, CostVariant } from '../../lib/api';
   import { toast } from '../../lib/toasts.svelte';
   import PowerMeter from './PowerMeter.svelte';
+  import { fmtDateTime, fmtGrams, fmtHours, fmtNum, fmtWeight } from '../../lib/units';
 
   type Period = 'month' | 'last_month' | '30' | 'all';
   const periods: { id: Period; label: string }[] = [
-    { id: 'month', label: 'This month' },
-    { id: 'last_month', label: 'Last month' },
-    { id: '30', label: 'Last 30 days' },
-    { id: 'all', label: 'All time' },
+    { id: 'month', label: say('This month') },
+    { id: 'last_month', label: say('Last month') },
+    { id: '30', label: say('Last 30 days') },
+    { id: 'all', label: say('All time') },
   ];
   let period = $state<Period>((localStorage.getItem('reports.cost.period') as Period) || 'all');
   let report = $state<CostReport | null>(null);
@@ -63,7 +65,7 @@
     saving = true;
     try {
       form = await saveCostSettings({ currency: form.currency, filament_kg: Number(form.filament_kg) });
-      toast('ok', 'Prices saved');
+      toast('ok', say('Prices saved'));
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -74,24 +76,20 @@
 
   const cur = $derived(report?.settings.currency ?? '');
   function money(v: number): string {
-    return `${v.toFixed(2)} ${cur}`;
+    return `${fmtNum(v, 2)} ${cur}`;
   }
-  function kg(g: number): string {
-    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
-  }
-  function hours(h: number): string {
-    return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
-  }
+  const kg = fmtWeight;
+  const hours = fmtHours;
   function outcome(s: CostSum): string {
-    return s.failed ? `${s.good} good, ${s.failed} not` : `${s.good} good`;
+    return s.failed ? say`${s.good} good, ${s.failed} not` : say`${s.good} good`;
   }
   function result(p: CostPrint): string {
-    if (p.result === 'finished') return p.rejected ? 'found bad' : 'good';
+    if (p.result === 'finished') return p.rejected ? say('found bad') : 'good';
     if (p.result === 'canceled') return 'stopped';
     return p.result;
   }
   function when(t: string): string {
-    return new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return fmtDateTime(t);
   }
   function toggle(key: string) {
     open[key] = !open[key];
@@ -105,8 +103,8 @@
   // A copy is known when every plate of the variant had a good print in the period.
   const whole = (v: CostVariant) => v.copy.plates > 0 && v.copy.priced === v.copy.plates;
   function copyTitle(v: CostVariant): string {
-    if (whole(v)) return `One good print of each of the ${v.copy.plates} plates, failed prints shared in`;
-    return `Only ${v.copy.priced} of ${v.copy.plates} plates had a good print in this period: the others are not counted`;
+    if (whole(v)) return say`One good print of each of the ${v.copy.plates} plates, failed prints shared in`;
+    return say`Only ${v.copy.priced} of ${v.copy.plates} plates had a good print in this period: the others are not counted`;
   }
   // The project row: the one variant's copy, else the cheapest and dearest whole copy of its variants.
   function copyRange(p: CostProject): string {
@@ -114,7 +112,7 @@
     if (!t.length) return '-';
     const lo = Math.min(...t);
     const hi = Math.max(...t);
-    return lo === hi ? money(lo) : `${lo.toFixed(2)} - ${money(hi)}`;
+    return lo === hi ? money(lo) : `${fmtNum(lo, 2)} - ${money(hi)}`;
   }
 </script>
 
@@ -137,7 +135,7 @@
   </label>
   <span class="grow"></span>
   <button class="no-print" class:on-btn={showPower} onclick={() => (showPower = !showPower)}>Electricity</button>
-  <button class="no-print" onclick={() => (showPrices = !showPrices)}>{showPrices ? 'Hide prices' : 'Prices'}</button>
+  <button class="no-print" onclick={() => (showPrices = !showPrices)}>{showPrices ? say('Hide prices') : say('Prices')}</button>
   <button class="no-print" onclick={() => window.print()}>Save as PDF</button>
 </div>
 
@@ -158,7 +156,7 @@
       Electricity ({money(report.settings.kwh_price)} per kWh) and printer power are set in <a href="#/settings/electricity">Settings &gt; Electricity</a>.
       Filament prices come from Purchases: an item's own price, else the order's price shared by weight.
     </p>
-    <button class="primary" disabled={saving} onclick={save}>{saving ? 'Saving...' : 'Save'}</button>
+    <button class="primary" disabled={saving} onclick={save}>{saving ? say('Saving...') : say('Save')}</button>
     {#if report.prices.length}
       <table class="plist">
         <tbody>
@@ -193,12 +191,12 @@
     <div class="tile">
       <div class="v">{money(t.power)}</div>
       <div class="k">electricity</div>
-      <div class="s dim">{t.kwh.toFixed(1)} kWh, {hours(t.hours)} printing</div>
+      <div class="s dim">{fmtNum(t.kwh, 1)} kWh, {hours(t.hours)} printing</div>
     </div>
     <div class="tile">
       <div class="v">{money(report.idle_cost)}</div>
       <div class="k">electricity while idle</div>
-      <div class="s dim">{report.idle_kwh.toFixed(1)} kWh, {hours(report.idle_hours)} on and not printing</div>
+      <div class="s dim">{fmtNum(report.idle_kwh, 1)} kWh, {hours(report.idle_hours)} on and not printing</div>
     </div>
     <div class="tile">
       <div class="v">{t.good ? money(t.per_good) : '-'}</div>
@@ -312,7 +310,7 @@
                     <tr class="print" class:failed={pl.good === 0}>
                       <td></td>
                       <td>
-                        {pl.plate ? `Plate ${pl.plate}` : 'Plate not known'}{#if pl.name}<span class="dim"> {pl.name}</span>{/if}
+                        {pl.plate ? say`Plate ${pl.plate}` : say('Plate not known')}{#if pl.name}<span class="dim"> {pl.name}</span>{/if}
                         <span class="dim small"> &middot; {pl.good} good of {pl.prints}</span>
                       </td>
                       <td></td>
@@ -338,9 +336,9 @@
                         <div>{when(pr.end)} &middot; printer {pr.label} &middot; <span class:bad-txt={pr.good === 0}>{result(pr)}</span></div>
                         <div class="fils">
                           {#each pr.filaments as f, i (i)}
-                            <span class="fil" title={`${f.material}: ${f.per_kg.toFixed(2)} ${cur}/kg${f.guessed ? ' (assumed price)' : ''}`}>
+                            <span class="fil" title={`${f.material}: ${fmtNum(f.per_kg, 2)} ${cur}/kg${f.guessed ? say(' (assumed price)') : ''}`}>
                               <span class="swatch" style:background={f.color}></span>
-                              {Math.round(f.grams)} g = {f.cost.toFixed(2)}{#if f.guessed}*{/if}
+                              {fmtGrams(f.grams)} = {fmtNum(f.cost, 2)}{#if f.guessed}*{/if}
                             </span>
                           {/each}
                         </div>
@@ -349,7 +347,7 @@
                       <td class="num">{kg(pr.grams)}</td>
                       <td class="num">{hours(pr.hours)}</td>
                       <td class="num">{money(pr.material)}</td>
-                      <td class="num" title={pr.metered ? 'From a meter reading of this print' : 'Print hours x the printer\'s power'}>
+                      <td class="num" title={pr.metered ? say('From a meter reading of this print') : say('Print hours x the printer\'s power')}>
                         {money(pr.power)}{#if pr.metered}<span class="tag">metered</span>{/if}
                       </td>
                       <td class="num">{money(pr.total)}</td>

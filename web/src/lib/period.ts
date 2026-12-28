@@ -1,12 +1,13 @@
+import { say } from './lang';
 // Report periods shared by the reports: [from, to] as YYYY-MM-DD ('' = open end).
 export type Period = 'month' | 'last_month' | '30' | '90' | 'all';
 
 export const periods: { id: Period; label: string }[] = [
-  { id: 'month', label: 'This month' },
-  { id: 'last_month', label: 'Last month' },
-  { id: '30', label: 'Last 30 days' },
-  { id: '90', label: 'Last 90 days' },
-  { id: 'all', label: 'All time' },
+  { id: 'month', label: say('This month') },
+  { id: 'last_month', label: say('Last month') },
+  { id: '30', label: say('Last 30 days') },
+  { id: '90', label: say('Last 90 days') },
+  { id: 'all', label: say('All time') },
 ];
 
 function iso(d: Date): string {

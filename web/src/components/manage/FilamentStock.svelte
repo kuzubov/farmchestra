@@ -1,6 +1,7 @@
 <script lang="ts">
   // Filament left on the shelf by material and colour (all brands and spools
   // together): bought or counted, minus what the prints used since.
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { addFilamentCount, deleteFilamentCount, deleteWriteOff, getStock, writeOffFilament } from '../../lib/api';
   import type { FilamentWriteOff, Stock, StockLine } from '../../lib/api';
@@ -8,6 +9,7 @@
   import ColourField from '../ColourField.svelte';
   import { forgetColourNames } from '../../lib/colours';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDate, fmtGrams, fmtWeight } from '../../lib/units';
 
   let stock = $state<Stock | null>(null);
   let showCounts = $state(false);
@@ -19,8 +21,8 @@
   // The write-off being entered, for a line.
   let off = $state<{ key: string; line: StockLine; grams: number | null; reason: FilamentWriteOff['reason']; note: string } | null>(null);
   const reasons: Record<FilamentWriteOff['reason'], string> = {
-    empty: 'used up, the count was off',
-    thrown: 'thrown away or given away',
+    empty: say('used up, the count was off'),
+    thrown: say('thrown away or given away'),
   };
 
   async function load() {
@@ -35,12 +37,12 @@
   function kg(g: number): string {
     const neg = g < 0;
     g = Math.abs(g);
-    const s = g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
+    const s = fmtWeight(g);
     return neg ? `-${s}` : s;
   }
 
   function day(t?: string): string {
-    return t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    return t ? fmtDate(t) : '';
   }
 
   function startCount(key: string, material = '', color = '', color_name = '', leftG?: number) {
@@ -84,7 +86,7 @@
     try {
       await writeOffFilament({ material: line.material, color: line.color, reason, note, ...(all ? { all } : { grams: off.grams ?? 0 }) });
       off = null;
-      toast('ok', `Written off: ${line.material} ${line.color_name || line.color}`);
+      toast('ok', say`Written off: ${line.material} ${line.color_name || line.color}`);
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -148,10 +150,10 @@
   <Blocks
     page="stock"
     blocks={[
-      { id: 'lines', title: 'Filament on the shelf', width: 3, show: shelf.length > 0 },
-      { id: 'unmatched', title: 'Printed with filament not in the stock', width: 3, show: stock.unmatched.length > 0 },
-      { id: 'offs', title: 'Written off', width: 3, show: showCounts && stock.writeoffs.length > 0 },
-      { id: 'counts', title: 'Counts made', width: 3, show: showCounts && stock.counts.length > 0 },
+      { id: 'lines', title: say('Filament on the shelf'), width: 3, show: shelf.length > 0 },
+      { id: 'unmatched', title: say('Printed with filament not in the stock'), width: 3, show: stock.unmatched.length > 0 },
+      { id: 'offs', title: say('Written off'), width: 3, show: showCounts && stock.writeoffs.length > 0 },
+      { id: 'counts', title: say('Counts made'), width: 3, show: showCounts && stock.counts.length > 0 },
     ]}
   >
     {#snippet children(id)}
@@ -176,10 +178,10 @@
                   </td>
                   <td class="dim">{l.brands.join(', ')}</td>
                   <td class="num left" class:low={l.left_g < 300} class:neg={l.left_g < 0}>{kg(l.left_g)}</td>
-                  <td class="num dim">{l.bought_g ? `${kg(l.bought_g)} (${l.spools} sp.)` : ''}</td>
-                  <td class="num dim" title={`${l.prints} prints`}>{l.used_g ? kg(l.used_g) : ''}</td>
+                  <td class="num dim">{l.bought_g ? say`${kg(l.bought_g)} (${l.spools} sp.)` : ''}</td>
+                  <td class="num dim" title={say`${l.prints} prints`}>{l.used_g ? kg(l.used_g) : ''}</td>
                   <td class="num dim">
-                    {l.ran_out ? `${l.ran_out} sp.` : ''}
+                    {l.ran_out ? say`${l.ran_out} sp.` : ''}
                     {#if l.off_g > 0}<div class="small">{kg(l.off_g)} written off</div>{/if}
                     {#if l.max_g >= 0 && l.left_g > l.max_g + 50}
                       <div class="over" title="Bought, less the spools that ended. More than this is only left if some of those spools were older.">
@@ -283,7 +285,7 @@
   </Blocks>
 
   {#if stock.counts.length || stock.writeoffs.length}
-    <button class="link" onclick={() => (showCounts = !showCounts)}>{showCounts ? 'Hide' : 'Show'} counts ({stock.counts.length}) and write-offs ({stock.writeoffs.length})</button>
+    <button class="link" onclick={() => (showCounts = !showCounts)}>{showCounts ? say('Hide') : say('Show')} counts ({stock.counts.length}) and write-offs ({stock.writeoffs.length})</button>
   {/if}
 {/if}
 

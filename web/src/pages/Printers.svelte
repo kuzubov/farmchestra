@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { say } from '../lib/lang';
   import { live } from '../lib/live.svelte';
   import { displayName, farmState, hasError } from '../lib/format';
   import PrinterCard from '../components/PrinterCard.svelte';
@@ -8,21 +9,21 @@
   type Filter = 'all' | 'printing' | 'paused' | 'bed' | 'ready' | 'problem' | 'offline';
 
   const filters: { id: Filter; title: string; test: (p: Status) => boolean }[] = [
-    { id: 'all', title: 'All', test: () => true },
+    { id: 'all', title: say('All'), test: () => true },
     {
       id: 'printing',
-      title: 'Printing',
+      title: say('Printing'),
       test: (p) => p.online && (p.state === 'printing' || p.state === 'preparing' || p.state === 'calibrating'),
     },
-    { id: 'paused', title: 'Paused', test: (p) => p.online && p.state === 'paused' },
+    { id: 'paused', title: say('Paused'), test: (p) => p.online && p.state === 'paused' },
     {
       id: 'ready',
-      title: 'Ready',
+      title: say('Ready'),
       test: (p) => farmState(p) === 'idle' && !hasError(p),
     },
-    { id: 'bed', title: 'Remove print', test: (p) => farmState(p) === 'bed' },
-    { id: 'problem', title: 'Problems', test: (p) => p.online && (hasError(p) || p.bed_job?.result === 'failed') },
-    { id: 'offline', title: 'Offline', test: (p) => !p.online },
+    { id: 'bed', title: say('Remove print'), test: (p) => farmState(p) === 'bed' },
+    { id: 'problem', title: say('Problems'), test: (p) => p.online && (hasError(p) || p.bed_job?.result === 'failed') },
+    { id: 'offline', title: say('Offline'), test: (p) => !p.online },
   ];
 
   // Remember the chosen filter between visits.
@@ -78,7 +79,7 @@
 {/if}
 
 {#if !live.list.length}
-  <p class="dim">{live.connected ? 'No printers configured.' : 'Connecting to the server...'}</p>
+  <p class="dim">{live.connected ? say('No printers configured.') : say('Connecting to the server...')}</p>
 {:else if !shown.length}
   <p class="dim">No printers match.</p>
 {:else}

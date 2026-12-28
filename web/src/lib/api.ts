@@ -1,4 +1,7 @@
+import { serverText } from './region.svelte';
+import { say } from './lang';
 import type { Action, Candidate, CodeAttempt, FarmEvent, FileEntry, HMSRule, Job, Level, Media, Nozzle, OperatorOverview, PlateState, PlateType, PlateTypeLife, PlateUnit, PlateUnitView, SpoolAnswer, SpoolAsk, Status, StorageUsage, SystemFilament, Tray } from './types';
+import { fmtKg } from './units';
 
 export interface CommandResult {
   ok: boolean;
@@ -14,7 +17,7 @@ export async function call<T>(method: string, url: string, body?: unknown): Prom
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `${r.status} ${r.statusText}`);
+  if (!r.ok) throw new Error(serverText(data.error) || `${r.status} ${r.statusText}`);
   return data as T;
 }
 
@@ -128,7 +131,7 @@ export function consumableWear(c: { limit_h: number; limit_kg: number; print_s: 
 export function consumableLeft(c: { limit_h: number; limit_kg: number; print_s: number; used_g: number }): string {
   const parts: string[] = [];
   if (c.limit_h > 0) parts.push(`${Math.max(0, Math.round(c.limit_h - c.print_s / 3600))} h`);
-  if (c.limit_kg > 0) parts.push(`${Math.max(0, c.limit_kg - c.used_g / 1000).toFixed(1)} kg`);
+  if (c.limit_kg > 0) parts.push(`${fmtKg(Math.max(0, c.limit_kg * 1000 - c.used_g), 1)}`);
   return parts.join(' / ');
 }
 
@@ -232,19 +235,19 @@ export function tickServiceItem(id: number, done: boolean): Promise<{ ok: boolea
 export function serviceLeft(j: ServiceJob): string {
   const parts: string[] = [];
   if (j.every_h > 0) parts.push(`${Math.round(Math.abs(j.every_h - j.print_s / 3600))} h`);
-  if (j.every_kg > 0) parts.push(`${Math.abs(j.every_kg - j.used_g / 1000).toFixed(1)} kg`);
-  if (j.every_days > 0) parts.push(`${Math.round(Math.abs(j.every_days - j.days))} days`);
+  if (j.every_kg > 0) parts.push(`${fmtKg(Math.abs(j.every_kg * 1000 - j.used_g), 1)}`);
+  if (j.every_days > 0) parts.push(say`${Math.round(Math.abs(j.every_days - j.days))} days`);
   if (!parts.length) return '';
-  return j.due >= 1 ? `due${j.due > 1.05 ? ' - late' : ''}` : `${parts.join(' / ')} left`;
+  return j.due >= 1 ? j.due > 1.05 ? say('due - late') : say('due') : say`${parts.join(' / ')} left`;
 }
 
 /** The intervals of a job, e.g. "every 200 h or 30 days". */
 export function serviceEvery(j: { every_h: number; every_kg: number; every_days: number }): string {
   const parts: string[] = [];
   if (j.every_h > 0) parts.push(`${j.every_h} h`);
-  if (j.every_kg > 0) parts.push(`${j.every_kg} kg`);
-  if (j.every_days > 0) parts.push(`${j.every_days} days`);
-  return parts.length ? `every ${parts.join(' or ')}` : 'no interval';
+  if (j.every_kg > 0) parts.push(fmtKg(j.every_kg * 1000));
+  if (j.every_days > 0) parts.push(say`${j.every_days} days`);
+  return parts.length ? say`every ${parts.join(say(' or '))}` : say('no interval');
 }
 
 /** A filament that wears nozzles faster: its grams count factor times toward the kilogram limit. */
@@ -368,7 +371,7 @@ export function printerJobs(id: string, limit = 20): Promise<Job[]> {
 export async function printerJobsPage(id: string, limit: number, offset: number): Promise<{ jobs: Job[]; total: number }> {
   const r = await fetch(`/api/jobs?printer=${encodeURIComponent(id)}&limit=${limit}&offset=${offset}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `${r.status} ${r.statusText}`);
+  if (!r.ok) throw new Error(serverText(data.error) || `${r.status} ${r.statusText}`);
   return { jobs: data as Job[], total: Number(r.headers.get('X-Total-Count') ?? (data as Job[]).length) };
 }
 
@@ -396,7 +399,7 @@ export function deleteHMSRule(code: string): Promise<unknown> {
 export async function printerEventsPage(id: string, limit: number, offset: number): Promise<{ events: FarmEvent[]; total: number }> {
   const r = await fetch(`/api/events?printer=${encodeURIComponent(id)}&limit=${limit}&offset=${offset}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `${r.status} ${r.statusText}`);
+  if (!r.ok) throw new Error(serverText(data.error) || `${r.status} ${r.statusText}`);
   return { events: data as FarmEvent[], total: Number(r.headers.get('X-Total-Count') ?? (data as FarmEvent[]).length) };
 }
 
@@ -871,9 +874,9 @@ export function uploadProjectFiles(
         // not JSON
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data.results ?? []);
-      else reject(new Error(data.error || `${xhr.status} ${xhr.statusText}`));
+      else reject(new Error(serverText(data.error) || `${xhr.status} ${xhr.statusText}`));
     };
-    xhr.onerror = () => reject(new Error('upload failed: connection lost'));
+    xhr.onerror = () => reject(new Error(say('upload failed: connection lost')));
     xhr.send(form);
   });
 }
@@ -1391,6 +1394,7 @@ export async function prepareQueued(
   });
   const data = (await r.json().catch(() => ({}))) as PrepareResponse;
   if (!r.ok && !data.error) data.error = `${r.status} ${r.statusText}`;
+  data.error &&= serverText(data.error);
   if (!r.ok) data.ok = false;
   return data;
 }
@@ -1404,6 +1408,7 @@ export async function startPrepared(id: string): Promise<PrintResponse> {
   const r = await fetch(`/api/queue/prepared/${encodeURIComponent(id)}/start`, { method: 'POST' });
   const data = (await r.json().catch(() => ({}))) as PrintResponse;
   if (!r.ok && !data.error) data.error = `${r.status} ${r.statusText}`;
+  data.error &&= serverText(data.error);
   return data;
 }
 
@@ -1426,6 +1431,7 @@ export async function startQueued(
   });
   const data = (await r.json().catch(() => ({}))) as PrintResponse;
   if (!r.ok && !data.error) data.error = `${r.status} ${r.statusText}`;
+  data.error &&= serverText(data.error);
   return data;
 }
 
@@ -1456,7 +1462,7 @@ export function hmsCatalog(): Promise<CatalogInfo> {
 export async function importHmsCatalog(file: File): Promise<CatalogInfo> {
   const r = await fetch('/api/hms/catalog', { method: 'POST', body: file });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || r.statusText);
+  if (!r.ok) throw new Error(serverText(data.error) || r.statusText);
   return data as CatalogInfo;
 }
 

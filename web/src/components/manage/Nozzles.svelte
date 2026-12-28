@@ -2,6 +2,7 @@
   // The nozzles of all printers: the ones on now with their work and what is left to the owner's limit,
   // how long the nozzles taken off lasted per type, and where each came from (the purchase line).
   // A nozzle is put on or taken off on the printer's page; here only its purchase line can be set.
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { listAllNozzles, setWearRules, updateNozzle, wearRules, type WearRule } from '../../lib/api';
   import { live } from '../../lib/live.svelte';
@@ -11,6 +12,7 @@
   import type { Nozzle } from '../../lib/types';
   import Blocks from '../Blocks.svelte';
   import PurchasePick from '../PurchasePick.svelte';
+  import { fmtDate, fmtDay, fmtKg, hoursNum, kgNum, kgUnit } from '../../lib/units';
 
   let list = $state<Nozzle[]>([]);
   let loaded = $state(false);
@@ -46,7 +48,7 @@
     try {
       rules = await setWearRules(rules.filter((r) => r.match.trim()).map((r) => ({ match: r.match, factor: Number(r.factor) })));
       rulesDirty = false;
-      toast('ok', 'Saved; the nozzles are counted again', 4000);
+      toast('ok', say('Saved; the nozzles are counted again'), 4000);
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -62,11 +64,11 @@
     const ext = p?.extruders ?? [];
     if (ext.length < 2) return '';
     const e = ext.find((x) => x.id === n.extruder);
-    return e?.label ? e.label : `nozzle ${n.extruder + 1}`;
+    return e?.label ? e.label : say`nozzle ${n.extruder + 1}`;
   }
-  const hours = (s: number) => (s / 3600 >= 10 ? Math.round(s / 3600) : (s / 3600).toFixed(1));
-  const kg = (g: number) => (g / 1000).toFixed(g >= 10000 ? 1 : 2);
-  const day = (t: string) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const hours = (s: number) => hoursNum(s / 3600);
+  const kg = (g: number) => kgNum(g, g >= 10000 ? 1 : 2);
+  const day = (t: string) => fmtDate(t);
   const days = (a: string, b?: string) =>
     Math.max(0, Math.round(((b ? new Date(b) : new Date()).getTime() - new Date(a).getTime()) / 86400000));
 
@@ -79,11 +81,11 @@
   function left(n: Nozzle): string {
     const parts: string[] = [];
     if (n.limit_h > 0) parts.push(`${Math.max(0, Math.round(n.limit_h - n.print_s / 3600))} h`);
-    if (n.limit_kg > 0) parts.push(`${Math.max(0, n.limit_kg - n.wear_g / 1000).toFixed(1)} kg`);
+    if (n.limit_kg > 0) parts.push(`${fmtKg(Math.max(0, n.limit_kg * 1000 - n.wear_g), 1)}`);
     return parts.join(' / ');
   }
   function kind(n: Nozzle): string {
-    return `${n.diameter} mm ${n.type || 'nozzle'}`;
+    return say`${n.diameter} mm ${say(n.type || 'nozzle')}`;
   }
 
   // How long the nozzles taken off lasted, averages per kind.
@@ -129,11 +131,11 @@
   {:else}
     {@const l = n.purchase_item_id ? bought[n.purchase_item_id] : undefined}
     {#if l}
-      <span class="small">{l.bought_on}{l.unit_price ? ', ' + money(l.unit_price, l.currency) : ''}</span>
+      <span class="small">{fmtDay(l.bought_on)}{l.unit_price ? ', ' + money(l.unit_price, l.currency) : ''}</span>
     {:else}
       <span class="dim small">-</span>
     {/if}
-    <button class="small" onclick={() => ((linking = n.id), (linkTo = n.purchase_item_id ?? 0))}>{l ? 'Change' : 'Set'}</button>
+    <button class="small" onclick={() => ((linking = n.id), (linkTo = n.purchase_item_id ?? 0))}>{l ? say('Change') : say('Set')}</button>
   {/if}
 {/snippet}
 
@@ -145,10 +147,10 @@
 <Blocks
   page="nozzles"
   blocks={[
-    { id: 'on', title: 'On the printers', width: 3 },
-    { id: 'life', title: 'How long nozzles last', width: 3, show: life.length > 0 },
-    { id: 'off', title: 'Taken off', width: 3, show: removed.length > 0 },
-    { id: 'wear', title: 'Filaments that wear nozzles faster', width: 3 },
+    { id: 'on', title: say('On the printers'), width: 3 },
+    { id: 'life', title: say('How long nozzles last'), width: 3, show: life.length > 0 },
+    { id: 'off', title: say('Taken off'), width: 3, show: removed.length > 0 },
+    { id: 'wear', title: say('Filaments that wear nozzles faster'), width: 3 },
   ]}
 >
   {#snippet children(id)}
@@ -167,7 +169,7 @@
                 <th>Nozzle</th>
                 <th class="num">Prints</th>
                 <th class="num">Hours</th>
-                <th class="num">Filament, kg</th>
+                <th class="num">Filament, {kgUnit()}</th>
                 <th>Left to the limit</th>
                 <th>Since</th>
                 <th>Bought</th>
@@ -204,7 +206,7 @@
               <th>Nozzle</th>
               <th class="num">Taken off</th>
               <th class="num">Hours</th>
-              <th class="num">Filament, kg</th>
+              <th class="num">Filament, {kgUnit()}</th>
               <th class="num">Days</th>
             </tr>
           </thead>
@@ -214,7 +216,7 @@
                 <td>{l.kind}</td>
                 <td class="num">{l.n}</td>
                 <td class="num">{(l.h / l.n).toFixed(0)}</td>
-                <td class="num">{(l.kg / l.n).toFixed(2)}</td>
+                <td class="num">{kgNum((l.kg / l.n) * 1000)}</td>
                 <td class="num">{(l.d / l.n).toFixed(0)}</td>
               </tr>
             {/each}
@@ -232,7 +234,7 @@
               <th>Nozzle</th>
               <th class="num">Prints</th>
               <th class="num">Hours</th>
-              <th class="num">Filament, kg</th>
+              <th class="num">Filament, {kgUnit()}</th>
               <th>On</th>
               <th>Bought</th>
             </tr>

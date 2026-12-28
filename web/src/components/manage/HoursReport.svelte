@@ -3,10 +3,12 @@
   // the hour it printed; grey while it was off, hatched while the farm server
   // was not running (nothing known), an amber bar while a finished print waited
   // for the operator. Drawn as a white sheet, the same sheet "Save as PDF" prints.
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { getHours } from '../../lib/api';
   import type { HourCell, HoursReport } from '../../lib/api';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDate, fmtNum } from '../../lib/units';
 
   const KEY = 'reports.hours';
   type Mode = 'printer' | 'farm';
@@ -76,7 +78,7 @@
     cells.reduce<HourCell>((a, c) => [a[0] + c[0], a[1] + c[1], a[2] + c[2], a[3] + c[3], a[4] + c[4]], [0, 0, 0, 0, 0]);
   const hrs = (min: number) => {
     const h = min / 60;
-    return h >= 100 ? String(Math.round(h)) : h.toFixed(1).replace(/\.0$/, '');
+    return h >= 100 ? String(Math.round(h)) : fmtNum(h, Math.round(h * 10) % 10 ? 1 : 0);
   };
   const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a * 100) / b)}%` : '-');
   const short = (m: string) => m.replace(/^(Bambu Lab|Creality) /, '');
@@ -115,7 +117,7 @@
       let rows: Row[];
       if (mode === 'farm') {
         const cells = Array.from({ length: 24 }, (_, h) => sum(r.printers.map((p) => p.cells[d * 24 + h])));
-        rows = [row('All printers', cells, 60 * n)];
+        rows = [row(say('All printers'), cells, 60 * n)];
       } else {
         rows = r.printers.map((p) => row(`${p.label} ${p.name || short(p.model)}`, slice(p.cells), 60));
       }
@@ -123,7 +125,7 @@
       let empty = '';
       if (t[0] === 0 && t[4] === 0) {
         const on = rows.reduce((a, x) => a + x.on, 0);
-        empty = on > 0 ? 'No printing' : t[2] > 0 ? 'No printing, printers off' : 'No printing, farm server off';
+        empty = on > 0 ? say('No printing') : t[2] > 0 ? say('No printing, printers off') : say('No printing, farm server off');
       }
       out.push({ date, rows, empty });
     }
@@ -140,9 +142,9 @@
     };
   });
 
-  const dayName = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short' });
-  const dayDate = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  const longDate = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const dayName = (d: Date) => fmtDate(d, { weekday: 'short', day: false, month: undefined, year: false });
+  const dayDate = (d: Date) => fmtDate(d, { year: false });
+  const longDate = (d: Date) => fmtDate(d);
 
   function green(share: number): string {
     return `color-mix(in srgb, var(--rep-green) ${Math.round(Math.min(1, share) * 100)}%, #ffffff)`;
@@ -152,16 +154,16 @@
   let tip = $state<{ x: number; y: number; title: string; lines: string[] } | null>(null);
   function showTip(e: MouseEvent, d: Day, r: Row, h: number) {
     const [p, w, o, u, f] = r.cells[h];
-    const unit = r.base > 60 ? ' printer-min' : ' min';
+    const unit = r.base > 60 ? say(' printer-min') : say(' min');
     const lines: string[] = [];
-    if (f >= r.base) lines.push('Not yet');
+    if (f >= r.base) lines.push(say('Not yet'));
     else {
-      lines.push(`Printing ${p}${unit}`);
-      if (w) lines.push(`Waiting for operator ${w}${unit}`);
-      if (o) lines.push(`Off ${o}${unit}`);
-      if (u) lines.push(`Unknown ${u}${unit}`);
+      lines.push(say`Printing ${p}${unit}`);
+      if (w) lines.push(say`Waiting for operator ${w}${unit}`);
+      if (o) lines.push(say`Off ${o}${unit}`);
+      if (u) lines.push(say`Unknown ${u}${unit}`);
       const idle = r.base - p - w - o - u - f;
-      if (idle) lines.push(`Idle ${idle}${unit}`);
+      if (idle) lines.push(say`Idle ${idle}${unit}`);
     }
     tip = {
       x: Math.min(e.clientX + 14, window.innerWidth - 250),
@@ -211,8 +213,8 @@
     {/if}
     <p class="sub">
       {longDate(view.first)} - {longDate(view.last)} &middot; {view.n} printers &middot; {mode === 'farm'
-        ? 'whole farm, one row a day'
-        : 'one row per printer'}
+        ? say('whole farm, one row a day')
+        : say('one row per printer')}
     </p>
     <div class="figs">
       <div><b>{hrs(view.printed)} h</b><span>printing</span></div>

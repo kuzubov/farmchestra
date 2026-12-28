@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { live } from '../lib/live.svelte';
   import { displayName, eta, farmState, isActive, jobTitle, storageProblem, temp } from '../lib/format';
   import { printerHref } from '../lib/router.svelte';
@@ -13,16 +15,17 @@
   import BedClear from './BedClear.svelte';
   import PlatePicker from './PlatePicker.svelte';
   import { openCamera } from '../lib/camera.svelte';
+  import { fmtClock, fmtDate } from '../lib/units';
 
   let { p }: { p: Status } = $props();
   const state = $derived(farmState(p));
 
-  const bedResult: Record<string, string> = { finished: 'finished', failed: 'stopped by the printer', canceled: 'stopped' };
+  const bedResult: Record<string, string> = { finished: 'finished', failed: say('stopped by the printer'), canceled: 'stopped' };
   function offSince(at: string): string {
     const d = new Date(at);
-    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = fmtClock(d);
     if (d.toDateString() === new Date().toDateString()) return time;
-    return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+    return `${fmtDate(d, { year: false })} ${time}`;
   }
 
   // The whole card opens the printer page, except clicks on its buttons and links.
@@ -43,7 +46,7 @@
 
   {#if isActive(p)}
     <div class="job" title={p.job}>{jobTitle(p)}</div>
-    {#if p.stage}<div class="stage dim">{p.stage}</div>{/if}
+    {#if p.stage}<div class="stage dim">{serverText(p.stage)}</div>{/if}
     <ProgressBar {p} />
     <div class="meta dim">
       <span>{eta(p, live.now)}</span>

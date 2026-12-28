@@ -3,6 +3,8 @@
   // variants (sub-folders of slicer/ and print/) and its files (drop files to add; each goes
   // to the sub-folder of its kind, slicer projects into the chosen variant). G-code is not
   // kept: the farm slices the slicer project when it prints.
+  import { serverText } from '../lib/region.svelte';
+  import { plural, say } from '../lib/lang';
   import {
     createVariant,
     deleteProject,
@@ -40,6 +42,7 @@
   import ArrangeButton from '../components/ArrangeButton.svelte';
   import Blocks from '../components/Blocks.svelte';
   import ProductTotals from '../components/ProductTotals.svelte';
+  import { fmtDateTime, fmtGrams } from '../lib/units';
 
   let { id }: { id: number } = $props();
 
@@ -112,10 +115,10 @@
   // --- where it may be printed ---
   function selName(sel: string): string {
     const g = groups.find((x) => x.id === sel);
-    if (g) return g.name;
+    if (g) return g.kind === 'all' ? say(g.name) : g.name;
     const p = live.printers[sel];
     if (p) return `#${p.label}${p.name ? ' ' + p.name : ''}`;
-    return `${sel} (gone)`;
+    return say`${sel} (gone)`;
   }
   let addAllow = $state('');
   let addDeny = $state('');
@@ -132,10 +135,10 @@
 
   // --- files ---
   const sections: { kind: FileKind; title: string; hint: string }[] = [
-    { kind: 'slicer', title: 'Slicer projects', hint: '3MF with settings' },
-    { kind: 'model', title: 'Models', hint: 'STL, STEP, OBJ, ...' },
-    { kind: 'image', title: 'Photos', hint: '' },
-    { kind: 'other', title: 'Other files', hint: '' },
+    { kind: 'slicer', title: say('Slicer projects'), hint: say('3MF with settings') },
+    { kind: 'model', title: say('Models'), hint: 'STL, STEP, OBJ, ...' },
+    { kind: 'image', title: say('Photos'), hint: '' },
+    { kind: 'other', title: say('Other files'), hint: '' },
   ];
   // The sub-folder each kind of file goes to; files elsewhere show their path.
   const kindDir: Record<FileKind, string> = {
@@ -168,7 +171,7 @@
     try {
       // Kept as a photo of the project (replacing one of the same name), then chosen.
       const [res] = await uploadProjectFiles(id, [file], true);
-      if (!res?.file) throw new Error(res?.error || 'The picture was not saved');
+      if (!res?.file) throw new Error(res?.error || say('The picture was not saved'));
       await save({ cover_path: res.file.path });
       await load();
     } catch (err) {
@@ -224,7 +227,7 @@
     confirmVariant = null;
     try {
       d = await deleteVariant(id, v.name);
-      toast('ok', `Variant ${v.name} deleted`);
+      toast('ok', say`Variant ${v.name} deleted`);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
     }
@@ -249,14 +252,14 @@
   }
   // "13 plates, 2 pcs each (26 pcs)" or "3 plates, 4/4/2 pcs (10 pcs)".
   function platesText(pl: { pieces: number }[]): string {
-    if (pl.length === 0) return 'no plates';
+    if (pl.length === 0) return say('no plates');
     const pcs = pl.map((p) => p.pieces);
     const known = pcs.every((n) => n > 0);
     const same = pcs.every((n) => n === pcs[0]);
-    let s = plural(pl.length, 'plate');
-    if (known && same) s += `, ${pcs[0]} pcs each`;
-    else if (known) s += `, ${pcs.join('/')} pcs`;
-    if (known && pl.length > 1) s += ` (${pcs.reduce((a, b) => a + b, 0)} pcs)`;
+    let s = plural(pl.length, '{0} plate', '{0} plates');
+    if (known && same) s += say`, ${pcs[0]} pcs each`;
+    else if (known) s += say`, ${pcs.join('/')} pcs`;
+    if (known && pl.length > 1) s += say` (${pcs.reduce((a, b) => a + b, 0)} pcs)`;
     return s;
   }
 
@@ -274,7 +277,7 @@
       const exists = res.filter((r) => r.exists).map((r) => r.name);
       const failed = res.filter((r) => !r.file && !r.exists);
       const ok = res.filter((r) => r.file).length;
-      if (ok) toast('ok', `${ok} file(s) added`);
+      if (ok) toast('ok', say`Files added: ${ok}`);
       for (const f of failed) toast('error', `${f.name}: ${f.error}`, 9000);
       conflicts = [...conflicts.filter((f) => !files.includes(f)), ...files.filter((f) => exists.includes(f.name))];
     } catch (err) {
@@ -291,7 +294,7 @@
     upload(Array.from(e.dataTransfer?.files ?? []));
   }
   function hasFiles(e: DragEvent): boolean {
-    return Array.from(e.dataTransfer?.types ?? []).includes('Files');
+    return Array.from(e.dataTransfer?.types ?? []).includes(say('Files'));
   }
 
   let confirmFile = $state<number | null>(null);
@@ -308,15 +311,15 @@
   function cannotText(vm: VariantModel): string {
     switch (vm.switch?.problem) {
       case 'does_not_fit':
-        return 'does not fit';
+        return say('does not fit');
       case 'locked':
-        return 'not used: only on its own printer model';
+        return say('not used: only on its own printer model');
       case 'no_presets':
       case 'no_process':
       case 'no_filament':
-        return 'no OrcaSlicer presets: ' + (vm.switch?.text ?? '');
+        return say('no OrcaSlicer presets: ') + serverText(vm.switch?.text);
       default:
-        return vm.switch?.text ?? vm.error ?? 'cannot be printed';
+        return vm.switch?.text ?? vm.error ?? say('cannot be printed');
     }
   }
 
@@ -337,7 +340,7 @@
   async function reslice(f: ProjectFile) {
     try {
       await resliceFile(id, f.id);
-      toast('ok', `${f.name}: slicing again`);
+      toast('ok', say`${f.name}: slicing again`);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
     }
@@ -347,7 +350,7 @@
     confirmFile = null;
     try {
       await deleteProjectFile(id, f.id);
-      toast('ok', `${f.name} deleted`);
+      toast('ok', say`${f.name} deleted`);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
     }
@@ -357,7 +360,7 @@
   async function open(fileID = 0) {
     try {
       await openOnServer(id, fileID);
-      toast('ok', fileID ? 'Opened on the server computer' : 'Folder opened on the server computer');
+      toast('ok', fileID ? say('Opened on the server computer') : say('Folder opened on the server computer'));
     } catch (err) {
       toast('error', (err as Error).message, 8000);
     }
@@ -369,7 +372,7 @@
   async function remove() {
     try {
       await deleteProject(id);
-      toast('ok', 'Project deleted');
+      toast('ok', say('Project deleted'));
       location.hash = '#/projects';
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -378,9 +381,6 @@
 
   function time(s?: number): string {
     return s ? fmtMinutes(Math.round(s / 60)) : '';
-  }
-  function plural(n: number, word: string): string {
-    return `${n} ${word}${n === 1 ? '' : 's'}`;
   }
   const readyTargets = $derived((d?.targets ?? []).filter((t) => t.ready));
 </script>
@@ -416,7 +416,7 @@
       </div>
       <div class="cover-acts small">
         <button disabled={coverBusy} title="Upload a photo or picture to show for this product" onclick={() => coverPicker?.click()}
-          >{coverBusy ? 'Uploading...' : 'Change picture'}</button
+          >{coverBusy ? say('Uploading...') : say('Change picture')}</button
         >
         {#if p.cover_path}
           <button class="link" title="Use the slicer project preview again" onclick={() => save({ cover_path: '' })}>Automatic</button>
@@ -493,7 +493,7 @@
         <span class="mono dim small" title="Project folder on the server">{d.dir}</span>
         <button onclick={() => open()} title="Opens Explorer on the server computer">Open folder</button>
         {#if confirmDelete}
-          <span class="ask">Delete the project with its folder and all {d.files.length} file(s)?</span>
+          <span class="ask">Delete the project with its folder and all files ({d.files.length})?</span>
           <button class="danger solid" onclick={remove}>Delete</button>
           <button onclick={() => (confirmDelete = false)}>Cancel</button>
         {:else}
@@ -506,10 +506,10 @@
   <Blocks
     page="project"
     blocks={[
-      { id: 'printed', title: d.project.kind === 'one_off' ? 'Order' : 'Printed', width: 3 },
-      { id: 'where', title: 'Where it may be printed', width: 3 },
-      { id: 'variants', title: 'Variants', width: 3 },
-      { id: 'files', title: 'Files', width: 3 },
+      { id: 'printed', title: d.project.kind === 'one_off' ? say('Order') : say('Printed'), width: 3 },
+      { id: 'where', title: say('Where it may be printed'), width: 3 },
+      { id: 'variants', title: say('Variants'), width: 3 },
+      { id: 'files', title: say('Files'), width: 3 },
     ]}
   >
     {#snippet children(block)}
@@ -528,7 +528,7 @@
             <select bind:value={addAllow} onchange={() => addSel('allow', addAllow)}>
               <option value="">+ add</option>
               <optgroup label="Groups">
-                {#each groups as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
+                {#each groups as g (g.id)}<option value={g.id}>{g.kind === 'all' ? say(g.name) : g.name}</option>{/each}
               </optgroup>
               <optgroup label="Printers">
                 {#each live.list as pr (pr.id)}<option value={pr.id}>#{pr.label} {pr.product_name || pr.model}</option>{/each}
@@ -558,7 +558,7 @@
               <a class="target" class:ready={t.ready} href={printerHref(t.printer_id)}>
                 <span class="label-chip">{pr?.label ?? '?'}</span>
                 <span>{t.model}</span>
-                <span class="state">{t.ready ? 'ready' : 'no slicer project'}</span>
+                <span class="state">{t.ready ? say('ready') : say('no slicer project')}</span>
               </a>
             {:else}
               <span class="dim">No printer may print this project.</span>
@@ -610,9 +610,9 @@
                       <button type="button" onclick={() => (renaming = null)}>Cancel</button>
                     </form>
                   {:else}
-                    <b>{v.name || 'Main'}</b>
+                    <b>{v.name || say('Main')}</b>
                     <span class="dim small"
-                      >{plural(v.files, 'slicer project')}{v.photos ? `, ${plural(v.photos, 'photo')}` : ''}</span
+                      >{plural(v.files, '{0} slicer project', '{0} slicer projects')}{v.photos ? `, ${plural(v.photos, '{0} photo', '{0} photos')}` : ''}</span
                     >
                     <span class="spacer"></span>
                     {#if v.models.length}
@@ -625,7 +625,7 @@
                         >Add photo</button
                       >
                       {#if confirmVariant === v.name}
-                        <span class="ask">Delete {v.name} with its {v.files + v.photos} file(s)?</span>
+                        <span class="ask">Delete {v.name} with its files ({v.files + v.photos})?</span>
                         <button class="danger solid" onclick={() => removeVariant(v)}>Delete</button>
                         <button onclick={() => (confirmVariant = null)}>Cancel</button>
                       {:else}
@@ -642,32 +642,32 @@
                 </div>
                 {#each v.models as vm (vm.model)}
                   {#if vm.state === 'cannot'}
-                    <div class="vmodel small cannot" title={vm.switch?.text}>
+                    <div class="vmodel small cannot" title={serverText(vm.switch?.text)}>
                       <span class="pm">{vm.model}</span>
                       <span class="no">{cannotText(vm)}</span>
                     </div>
                   {:else}
                     <div class="vmodel small">
-                      <span class:pm={!!vm.model}>{vm.model || 'printer unknown'}</span>
+                      <span class:pm={!!vm.model}>{vm.model || say('printer unknown')}</span>
                       <span>{platesText(vm.plates)}</span>
                       {#if vm.time_s}<span class="dim">{time(vm.time_s)}</span>{/if}
-                      {#if vm.weight_g}<span class="dim">{vm.weight_g.toFixed(0)} g</span>{/if}
-                      {#if vm.time_s || vm.weight_g}<span class="dim">{plural(vm.changes, 'filament change')}</span>{/if}
+                      {#if vm.weight_g}<span class="dim">{fmtGrams(vm.weight_g)}</span>{/if}
+                      {#if vm.time_s || vm.weight_g}<span class="dim">{plural(vm.changes, '{0} filament change', '{0} filament changes')}</span>{/if}
                       {#if vm.from}
                         <span
                           class="switched"
-                          title={`Made for ${vm.from}; the farm switches it to ${vm.model} with the OrcaSlicer presets` +
+                          title={say`Made for ${vm.from}; the farm switches it to ${vm.model} with the OrcaSlicer presets` +
                             (vm.switch?.process ? `: ${vm.switch.process}` : '') +
                             (vm.switch?.filaments?.length ? `, ${vm.switch.filaments.join(', ')}` : '')}
                           >switched from {shortModel(vm.from)}{vm.switch?.process_from
-                            ? ` (${vm.switch.process} for ${vm.switch.process_from})`
+                            ? say` (${vm.switch.process} for ${vm.switch.process_from})`
                             : ''}</span
                         >
                       {/if}
                       {#if vm.state === 'queued' || vm.state === 'slicing'}<span class="dim">slicing...</span>{/if}
-                      {#if vm.state === 'failed'}<span class="no" title={vm.error}>slicing failed</span>{/if}
-                      {#if vm.colours?.state === 'fixed'}<span class="cfix" title={vm.colours.text}>colours fixed: sliced with OrcaSlicer</span>
-                      {:else if vm.colours?.state === 'differs'}<span class="no" title={vm.colours.text}>wrong colours on some layers</span>{/if}
+                      {#if vm.state === 'failed'}<span class="no" title={serverText(vm.error)}>slicing failed</span>{/if}
+                      {#if vm.colours?.state === 'fixed'}<span class="cfix" title={serverText(vm.colours.text)}>colours fixed: sliced with OrcaSlicer</span>
+                      {:else if vm.colours?.state === 'differs'}<span class="no" title={serverText(vm.colours.text)}>wrong colours on some layers</span>{/if}
                     </div>
                   {/if}
                 {:else}
@@ -682,8 +682,8 @@
                 {#if v.params}
                   <details class="vparams small">
                     <summary class="dim"
-                      >Made by {v.params.source || 'a program'}{v.params.sent_at
-                        ? `, ${new Date(v.params.sent_at).toLocaleString()}`
+                      >Made by {v.params.source || say('a program')}{v.params.sent_at
+                        ? `, ${fmtDateTime(v.params.sent_at, { year: true })}`
                         : ''}</summary
                     >
                     <dl>
@@ -745,7 +745,7 @@
             />
           </div>
           {#if busy}
-            <p class="busy">Uploading {plural(busy.count, 'file')}... {Math.round(busy.part * 100)}%</p>
+            <p class="busy">Uploading {plural(busy.count, '{0} file', '{0} files')}... {Math.round(busy.part * 100)}%</p>
           {/if}
           {#if conflicts.length}
             <div class="conflicts">
@@ -785,9 +785,9 @@
                           {#if m.nozzle}<span>{m.nozzle} mm nozzle</span>{/if}
                           {#if m.layer_height}<span>{m.layer_height} mm layers</span>{/if}
                           {#if m.time_s}<span>{time(m.time_s)}</span>{/if}
-                          {#if m.weight_g}<span>{m.weight_g.toFixed(1)} g</span>{/if}
-                          {#if m.sliced || f.estimate}<span>{plural(m.filament_changes ?? 0, 'filament change')}</span>{/if}
-                          {#if m.plates && m.plates.length > 1}<span>{plural(m.plates.length, 'plate')}</span>{/if}
+                          {#if m.weight_g}<span>{fmtGrams(m.weight_g, 1)}</span>{/if}
+                          {#if m.sliced || f.estimate}<span>{plural(m.filament_changes ?? 0, '{0} filament change', '{0} filament changes')}</span>{/if}
+                          {#if m.plates && m.plates.length > 1}<span>{plural(m.plates.length, '{0} plate', '{0} plates')}</span>{/if}
                           {#if m.bed_type}<span class="dim">{m.bed_type}</span>{/if}
                           {#if m.app}<span class="dim">{m.app}</span>{/if}
                         </div>
@@ -796,7 +796,7 @@
                             {#each m.filaments as fl, i (i)}
                               <span class="fil" title={fl.profile || ''}>
                                 <span class="dot" style:background={fl.color || 'transparent'}></span>
-                                {fl.type || '?'}{fl.used_g ? ` ${fl.used_g.toFixed(1)} g` : ''}
+                                {fl.type || '?'}{fl.used_g ? ` ${fmtGrams(fl.used_g, 1)}` : ''}
                               </span>
                             {/each}
                           </div>
@@ -812,17 +812,17 @@
                             {/each}
                           </div>
                         {/if}
-                        {#if m.error}<div class="err small">{m.error}</div>{/if}
+                        {#if m.error}<div class="err small">{serverText(m.error)}</div>{/if}
                         {#if f.slice}
                           <div class="slice {f.slice.state}">
                             {#if f.slice.state === 'queued'}Waiting for the slicer (time and filament estimate)...
                             {:else if f.slice.state === 'slicing'}Estimating with {f.slice.slicer === 'bambu' ? 'Bambu Studio' : 'OrcaSlicer'}...
                             {:else if f.slice.state === 'done'}Ready to print: sliced again when sent
-                            {:else if f.slice.state === 'no_slicer'}Cannot be sliced: {f.slice.error}
-                            {:else}Slicing failed: {f.slice.error}{/if}
+                            {:else if f.slice.state === 'no_slicer'}Cannot be sliced: {serverText(f.slice.error)}
+                            {:else}Slicing failed: {serverText(f.slice.error)}{/if}
                           </div>
                           {#if f.slice.colours && (f.slice.colours.state === 'fixed' || f.slice.colours.state === 'differs')}
-                            <div class="small" class:cfix={f.slice.colours.state === 'fixed'} class:err={f.slice.colours.state === 'differs'}>{f.slice.colours.text}</div>
+                            <div class="small" class:cfix={f.slice.colours.state === 'fixed'} class:err={f.slice.colours.state === 'differs'}>{serverText(f.slice.colours.text)}</div>
                           {/if}
                           {#if f.slice.state === 'failed' && f.slice.log}
                             <details class="small"><summary class="dim">slicer messages</summary><pre>{f.slice.log}</pre></details>
@@ -869,7 +869,7 @@
 
 {#if dragging > 0}
   <div class="drop">
-    <div>Drop files to add them to the project{target ? ` (variant ${target})` : ''}</div>
+    <div>Drop files to add them to the project{target ? say` (variant ${target})` : ''}</div>
   </div>
 {/if}
 

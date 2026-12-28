@@ -4,6 +4,12 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Languages: German, French, Italian and Spanish next to English, for the farm's pages and the wall monitor, with what the farm itself says (events,
+  warnings, reasons why a print cannot start). A browser takes the language of its device; another one is chosen in Settings > This browser > Region,
+  so every person can have their own. The names on the printers' screens, the maker's error texts and what you type stay as they are.
+- Formats, also kept in each browser: 24- or 12-hour clock, order of the date, grams and kilograms or ounces and pounds. Weights are still
+  typed in grams and kilograms.
+
 ## [1.3.0] - 2026-12-28
 
 - Themes: Settings > This browser > Appearance. Light, Paper (warm light), Dark (as before) and Black (high contrast). One theme always, a day and a

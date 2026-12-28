@@ -3,6 +3,7 @@
   // (prints, hours, filament per material, per side) and, once thrown away, how
   // long it lasted. The plate on a printer is chosen with the plate picker of
   // the printer; a printer with one plate of a type finds it by itself.
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import {
     addPlateUnit,
@@ -20,6 +21,7 @@
   import PurchasePick from '../PurchasePick.svelte';
   import Blocks from '../Blocks.svelte';
   import type { PlateSideUse, PlateType, PlateTypeLife, PlateUnitView } from '../../lib/types';
+  import { fmtDate, fmtDay, fmtWeight } from '../../lib/units';
 
   let units = $state<PlateUnitView[]>([]);
   let life = $state<PlateTypeLife[]>([]);
@@ -75,7 +77,7 @@
   }
 
   function day(t?: string): string {
-    return t ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    return t ? fmtDate(t) : '';
   }
 
   function days(from: string, to?: string): number {
@@ -84,7 +86,7 @@
 
   function grams(g: Record<string, number> | undefined): string {
     const list = Object.entries(g ?? {}).sort((a, b) => b[1] - a[1]);
-    return list.map(([m, v]) => `${m} ${v >= 1000 ? (v / 1000).toFixed(1) + ' kg' : Math.round(v) + ' g'}`).join(', ');
+    return list.map(([m, v]) => `${m} ${fmtWeight(v)}`).join(', ');
   }
 
   function side(u: PlateUnitView, n: number): PlateSideUse | undefined {
@@ -205,7 +207,7 @@
     </label>
     <PurchasePick kind="plate" bind:value={form.purchase_item_id} />
     <label class="wide">Note <input bind:value={form.note} maxlength="200" /></label>
-    <button class="primary" type="submit" disabled={saving}>{form.id ? 'Save' : 'Add'}</button>
+    <button class="primary" type="submit" disabled={saving}>{form.id ? say('Save') : say('Add')}</button>
     <button type="button" onclick={() => (form = null)}>Cancel</button>
   </form>
 {/if}
@@ -213,9 +215,9 @@
 <Blocks
   page="plates"
   blocks={[
-    { id: 'use', title: 'In use', width: 3 },
-    { id: 'life', title: 'How long plates last', width: 3, show: life.length > 0 },
-    { id: 'gone', title: 'Thrown away', width: 3, show: retired.length > 0 },
+    { id: 'use', title: say('In use'), width: 3 },
+    { id: 'life', title: say('How long plates last'), width: 3, show: life.length > 0 },
+    { id: 'gone', title: say('Thrown away'), width: 3, show: retired.length > 0 },
   ]}
 >
   {#snippet children(id)}
@@ -249,7 +251,7 @@
                     <b>{u.name}</b> <span class="dim">{u.type_name}</span>
                     {#if u.note}<div class="dim small">{u.note}</div>{/if}
                     {#if u.purchase_item_id && bought[u.purchase_item_id]}{@const l = bought[u.purchase_item_id]}<div class="dim small">
-                        bought {l.bought_on}{l.unit_price ? ', ' + money(l.unit_price, l.currency) : ''}
+                        bought {fmtDay(l.bought_on)}{l.unit_price ? ', ' + money(l.unit_price, l.currency) : ''}
                       </div>{/if}
                   </td>
                   <td>{label(u.home_printer) || 'any'}</td>

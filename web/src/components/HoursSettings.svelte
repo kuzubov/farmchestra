@@ -1,6 +1,7 @@
 <script lang="ts">
   // When a person is at the printers, by day of the week, and the quiet hours: the plan of a series
   // starts plates only while somebody is there and picks their size by it.
+  import { say } from '../lib/lang';
   import { getFarmHours, setFarmHours } from '../lib/api';
   import type { NightWindow } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
@@ -13,7 +14,7 @@
     pauseFrom: string;
     pauseTo: string;
   }
-  const names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const names = [say('Monday'), say('Tuesday'), say('Wednesday'), say('Thursday'), say('Friday'), say('Saturday'), say('Sunday')];
   const usual = (i: number): Day => ({ on: i < 5, from: '08:00', to: '18:00', pause: false, pauseFrom: '12:00', pauseTo: '13:00' });
 
   let set = $state(false);
@@ -55,7 +56,7 @@
     saving = true;
     try {
       await setFarmHours({ work: set ? { days: days.map(spans) } : null, quiet });
-      toast('ok', 'Hours of the farm saved');
+      toast('ok', say('Hours of the farm saved'));
     } catch (err) {
       toast('error', (err as Error).message, 7000);
     } finally {
@@ -81,14 +82,14 @@
             <label class="day"><input type="checkbox" bind:checked={d.on} /> {names[i]}</label>
             {#if d.on}
               <span class="row">
-                <input type="time" bind:value={d.from} required aria-label={`${names[i]} from`} />
+                <input type="time" bind:value={d.from} required aria-label={say`${names[i]} from`} />
                 -
-                <input type="time" bind:value={d.to} required aria-label={`${names[i]} to`} />
+                <input type="time" bind:value={d.to} required aria-label={say`${names[i]} to`} />
                 <label><input type="checkbox" bind:checked={d.pause} /> break</label>
                 {#if d.pause}
-                  <input type="time" bind:value={d.pauseFrom} required aria-label={`${names[i]} break from`} />
+                  <input type="time" bind:value={d.pauseFrom} required aria-label={say`${names[i]} break from`} />
                   -
-                  <input type="time" bind:value={d.pauseTo} required aria-label={`${names[i]} break to`} />
+                  <input type="time" bind:value={d.pauseTo} required aria-label={say`${names[i]} break to`} />
                 {/if}
                 {#if i === 0 && d.on}<button type="button" onclick={copyMonday}>Same on the other working days</button>{/if}
               </span>

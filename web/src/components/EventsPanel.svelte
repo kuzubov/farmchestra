@@ -1,10 +1,12 @@
 <script lang="ts">
   // The events of a printer, page by page, newest first.
+  import { serverText } from '../lib/region.svelte';
   import { untrack } from 'svelte';
   import { live } from '../lib/live.svelte';
   import { printerEventsPage } from '../lib/api';
   import { eventLevel } from '../lib/format';
   import type { FarmEvent, Status } from '../lib/types';
+  import { fmtClock, fmtDateTime } from '../lib/units';
 
   let { p }: { p: Status } = $props();
 
@@ -63,8 +65,8 @@
   function fmtTime(t: string): string {
     const d = new Date(t);
     return new Date().toDateString() === d.toDateString()
-      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      ? fmtClock(d, true)
+      : fmtDateTime(d);
   }
 </script>
 
@@ -84,7 +86,7 @@
       {#each events as e (e.id ?? e.time + e.kind)}
         <li class="{e.kind} lvl-{e.level}">
           <span class="t dim">{fmtTime(e.time)}</span>
-          <span>{e.message}</span>
+          <span>{serverText(e.message)}</span>
         </li>
       {/each}
     </ul>

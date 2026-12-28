@@ -3,6 +3,7 @@
   // clean the fans...): how long since each was done and what is left to its
   // interval. Deadlines are soft. "Done" records a job done now; services
   // for the operator are planned in Manager > Service.
+  import { say } from '../lib/lang';
   import {
     addServiceJob,
     deleteServiceDone,
@@ -19,6 +20,7 @@
   } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
   import type { Status } from '../lib/types';
+  import { fmtDate, fmtDay, fmtKg, hoursNum } from '../lib/units';
 
   let { p }: { p: Status } = $props();
   let jobs = $state<ServiceJob[]>([]);
@@ -80,29 +82,29 @@
       if (f.mode === 'new') await addServiceJob(p.id, body);
       else await updateServiceJob(f.id, body);
       form = null;
-    }, 'Saved');
+    }, say('Saved'));
   }
 
   function doneNow(j: ServiceJob) {
-    if (!confirm(`Record "${j.name}" done now? Its count starts again.`)) return;
-    void act(() => serviceJobDone(j.id), `${j.name}: done`);
+    if (!confirm(say`Record "${j.name}" done now? Its count starts again.`)) return;
+    void act(() => serviceJobDone(j.id), say`${j.name}: done`);
   }
   function undo(j: ServiceJob) {
     const d = j.done[0];
-    if (!d || !confirm(`Forget "${j.name}" done on ${day(d.done_at)}?`)) return;
-    void act(() => deleteServiceDone(d.id), 'Forgotten');
+    if (!d || !confirm(say`Forget "${j.name}" done on ${day(d.done_at)}?`)) return;
+    void act(() => deleteServiceDone(d.id), say('Forgotten'));
   }
   function forget(j: ServiceJob) {
-    if (!confirm(`Delete the service job "${j.name}" and its records?`)) return;
+    if (!confirm(say`Delete the service job "${j.name}" and its records?`)) return;
     void act(async () => {
       await deleteServiceJob(j.id);
       form = null;
-    }, 'Deleted');
+    }, say('Deleted'));
   }
 
-  const hours = (s: number) => (s / 3600 >= 10 ? Math.round(s / 3600) : (s / 3600).toFixed(1));
-  const kg = (g: number) => (g / 1000).toFixed(g >= 10000 ? 1 : 2);
-  const day = (t: string) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  const hours = (s: number) => hoursNum(s / 3600);
+  const kg = (g: number) => fmtKg(g);
+  const day = (t: string) => fmtDate(t);
 </script>
 
 <section class="panel">
@@ -112,7 +114,7 @@
   </div>
   {#each planned as o (o.id)}
     <div class="planned">
-      {o.day <= today ? 'Given to the operator for service: takes no print until it is finished' : `Service planned for ${o.day}`}
+      {o.day <= today ? say('Given to the operator for service: takes no print until it is finished') : say`Service planned for ${fmtDay(o.day)}`}
       ({o.items.map((i) => i.name).join(', ')}) - <a href="#/manager/service">Manager &gt; Service</a>
     </div>
   {/each}
@@ -121,8 +123,8 @@
       <div class="row">
         <b>{j.name}</b>
         <span class="dim small"
-          >{serviceEvery(j)} &middot; {j.done.length ? `done ${day(j.done[0].done_at)}` : `counted since ${day(j.from)}`} &middot;
-          {hours(j.print_s)} h, {kg(j.used_g)} kg since</span
+          >{serviceEvery(j)} &middot; {j.done.length ? say`done ${day(j.done[0].done_at)}` : say`counted since ${day(j.from)}`} &middot;
+          {hours(j.print_s)} h, {kg(j.used_g)} since</span
         >
         <span class="spacer"></span>
         <button class="link" onclick={() => startEdit(j)}>edit</button>
@@ -160,7 +162,7 @@
       {/if}
       <label>Note <input bind:value={form.note} maxlength="500" placeholder="optional: how, what grease..." /></label>
       <div class="btns">
-        <button class="primary" disabled={busy}>{busy ? '...' : 'Save'}</button>
+        <button class="primary" disabled={busy}>{busy ? '...' : say('Save')}</button>
         <button type="button" onclick={() => (form = null)}>Cancel</button>
         {#if form.mode === 'edit'}
           {@const j = jobs.find((x) => x.id === form?.id)}

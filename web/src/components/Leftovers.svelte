@@ -2,6 +2,8 @@
   // Leftovers mode of one printer: the ends of several spools go into one
   // print. The farm tells the printer one colour for all of them, so that it
   // goes on from one to the next, and keeps in mind what each spool really is.
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { onMount } from 'svelte';
   import {
     changeLeftovers,
@@ -85,10 +87,10 @@
         .filter((s) => !s.here && !s.emptied_at && same(s.type, type) && !used.has(s.uuid))
         .map((s) => ({
           key: `c:${s.uuid}`,
-          text: `Chip ${s.uuid.slice(0, 6)}: ${s.name || s.type}${s.left_g === null ? '' : `, ${spoolGrams(s)} left`}`,
+          text: say`Chip ${s.uuid.slice(0, 6)}: ${s.name || s.type}${s.left_g === null ? '' : say`, ${spoolGrams(s)} left`}`,
           f: { type, color: s.color, name: s.name || s.type, spool: s.uuid },
         })),
-      { key: ANY, text: 'Any leftover - not taken off the stock', f: { type, color: ANY, name: 'Any leftover' } },
+      { key: ANY, text: say('Any leftover - not taken off the stock'), f: { type, color: ANY, name: 'Any leftover' } },
     ];
   });
   const option = (key: string) => options.find((o) => o.key === key)?.f;
@@ -138,7 +140,7 @@
           })),
           next: plan,
         }),
-      'Leftovers mode is on; the slots are being set',
+      say('Leftovers mode is on; the slots are being set'),
     );
 
   const next = $derived(view?.next ?? plan);
@@ -180,7 +182,7 @@
       <span class="sw small" style:background={'#' + view.color}></span> #{view.color}. The farm counts what is really in them.</span
     >
     {#if view.ending}
-      <span class="warn">Ending: the slots get their real filament back {view.printing ? 'when the print is over' : 'now'}.</span>
+      <span class="warn">Ending: the slots get their real filament back {view.printing ? say('when the print is over') : 'now'}.</span>
     {:else if !view.linked && inUse > 1}
       <span class="warn"
         >The printer does not link the slots yet. If it stays so, check that filament backup is on in the AMS settings of the printer.</span
@@ -192,8 +194,8 @@
           <strong>{s.slot_name}</strong>
           {#if s.state !== 'empty' && (s.filament || s.ask)}
             <span class="sw" class:any={s.filament?.color === ANY} style:background={bg(s.filament)}></span>
-            <span>{s.filament?.name ?? 'What was put in?'}</span>
-            <span class="dim">{s.state === 'feeding' ? 'printing now' : s.ready ? 'waits for its turn' : 'being set'}</span>
+            <span>{s.filament?.name ?? say('What was put in?')}</span>
+            <span class="dim">{s.state === 'feeding' ? say('printing now') : s.ready ? say('waits for its turn') : say('being set')}</span>
           {:else if s.state === 'feeding'}
             <span class="dim">its end is being printed</span>
           {/if}
@@ -206,10 +208,10 @@
           {:else if s.state === 'empty'}
             <span class="dim">empty</span>
           {/if}
-          {#if s.problem}<span class="warn">{s.problem}</span>{/if}
+          {#if s.problem}<span class="warn">{serverText(s.problem)}</span>{/if}
           {#if s.filament || s.ask}
             {#if s.ask || fix === k(s)}
-              {@render choose('', (key) => void correct(s.unit, s.slot, key), `What is in ${s.slot_name}`)}
+              {@render choose('', (key) => void correct(s.unit, s.slot, key), say`What is in ${s.slot_name}`)}
             {:else if !view.ending}
               <button class="link" onclick={() => (fix = k(s))}>Not this one</button>
             {/if}
@@ -245,10 +247,10 @@
           {:else if byChip(t)}
             <span class="sw" style:background={'#' + t.color}></span>
             <span>{t.brand || t.type}</span>
-            <span class="dim">{same(t.type, material) ? 'by its chip' : `not ${material}: left out`}</span>
+            <span class="dim">{same(t.type, material) ? say('by its chip') : say`not ${material}: left out`}</span>
           {:else}
             <span class="sw" class:any={content(t)?.color === ANY} style:background={bg(content(t))}></span>
-            {@render choose(pick(t), (key) => (said[k(t)] = key), `What is in ${slotName(p, t)}`, own(t))}
+            {@render choose(pick(t), (key) => (said[k(t)] = key), say`What is in ${slotName(p, t)}`, own(t))}
           {/if}
         </div>
       {/each}
@@ -261,7 +263,7 @@
       <div class="row">
         <span class="n">{i + 1}.</span>
         <span class="sw small" class:any={f.color === ANY} style:background={bg(f)}></span>
-        <span class="grow">{f.name}{f.spool ? ` (chip ${f.spool.slice(0, 6)})` : ''}</span>
+        <span class="grow">{f.name}{f.spool ? say` (chip ${f.spool.slice(0, 6)})` : ''}</span>
         <button disabled={busy || i === 0} onclick={() => up(i)}>Up</button>
         <button disabled={busy} onclick={() => setNext(next.filter((_, n) => n !== i))}>Remove</button>
       </div>
@@ -269,7 +271,7 @@
       <span class="dim">Nothing planned. The farm says into which slot each spool goes, and when.</span>
     {/each}
     <div class="row">
-      {@render choose(add, (key) => (add = key), 'Spool to add')}
+      {@render choose(add, (key) => (add = key), say('Spool to add'))}
       <button disabled={busy || !option(add)} onclick={addNext}>Add</button>
     </div>
   {/if}
@@ -277,7 +279,7 @@
   <div class="row">
     {#if view}
       {#if !view.ending}
-        <button class="big" disabled={busy} onclick={() => run(() => endLeftovers(p.id), 'Leftovers mode ends')}>End leftovers mode</button>
+        <button class="big" disabled={busy} onclick={() => run(() => endLeftovers(p.id), say('Leftovers mode ends'))}>End leftovers mode</button>
       {/if}
     {:else}
       <button class="go" disabled={busy || !free || !!missing.length || !taking.length || (p.brand === 'bambu' && !preset)} onclick={start}

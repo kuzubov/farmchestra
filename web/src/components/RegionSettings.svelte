@@ -1,7 +1,8 @@
 <script lang="ts">
   // Place and seasons of this browser, for the themes that follow the sun and the calendar.
-  import { fmtClock } from '../lib/format';
-  import { cityOf, devicePlace, region, setRegion, zones } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
+  import { cityOf, deviceLanguage, devicePlace, region, setRegion, zones } from '../lib/region.svelte';
+  import { fmtClock, fmtDate, fmtGrams, fmtKg } from '../lib/units';
 
   const c = $derived(region.choice);
   const device = devicePlace();
@@ -27,12 +28,74 @@
     else input.reportValidity();
   }
 
+  const languages: Record<string, string> = { en: 'English', de: 'Deutsch', fr: 'Fran\u00e7ais', it: 'Italiano', es: 'Espa\u00f1ol' };
+  function chooseLanguage(lang: string) {
+    setRegion({ lang: lang as typeof c.lang });
+    location.reload(); // the texts are read once, when the page starts
+  }
+
+  const now = new Date();
+  const clocks: { id: '' | '24' | '12'; label: string }[] = [
+    { id: '', label: say('As this device') },
+    { id: '24', label: say('24 hours: 14:35') },
+    { id: '12', label: say('12 hours: 2:35 PM') },
+  ];
+  const dates: { id: '' | 'dmy' | 'mdy' | 'ymd'; label: string }[] = [
+    { id: '', label: say('As usual in the language') },
+    { id: 'dmy', label: say('Day, month, year') },
+    { id: 'mdy', label: say('Month, day, year') },
+    { id: 'ymd', label: say('Year-month-day') },
+  ];
+
   const sun = $derived(region.sun);
   const seasonFrom: { id: 'month' | 'sun'; label: string; hint: string }[] = [
-    { id: 'month', label: 'First day of the month', hint: '1 March, 1 June, 1 September, 1 December' },
-    { id: 'sun', label: 'Equinox and solstice', hint: 'about 20 March, 21 June, 22 September, 21 December' },
+    { id: 'month', label: say('First day of the month'), hint: say('1 March, 1 June, 1 September, 1 December') },
+    { id: 'sun', label: say('Equinox and solstice'), hint: say('about 20 March, 21 June, 22 September, 21 December') },
   ];
 </script>
+
+<section class="panel">
+  <h3>Language</h3>
+  <div class="row">
+    <label>
+      Language of this browser
+      <select value={c.lang} onchange={(e) => chooseLanguage(e.currentTarget.value)}>
+        <option value="">{say('As this device')} ({languages[deviceLanguage]})</option>
+        {#each Object.entries(languages) as [id, name] (id)}<option value={id}>{name}</option>{/each}
+      </select>
+    </label>
+  </div>
+</section>
+
+<section class="panel">
+  <h3>Formats</h3>
+  <p class="dim">Kept in this browser. The wall monitor opened in it uses them too.</p>
+  <div class="row">
+    <label>
+      Clock
+      <select value={c.clock} onchange={(e) => setRegion({ clock: e.currentTarget.value as typeof c.clock })}>
+        {#each clocks as k (k.id)}<option value={k.id}>{k.label}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Dates
+      <select value={c.dates} onchange={(e) => setRegion({ dates: e.currentTarget.value as typeof c.dates })}>
+        {#each dates as k (k.id)}<option value={k.id}>{k.label}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Weight
+      <select value={c.weight} onchange={(e) => setRegion({ weight: e.currentTarget.value as typeof c.weight })}>
+        <option value="g">Grams and kilograms</option>
+        <option value="oz">Ounces and pounds</option>
+      </select>
+    </label>
+  </div>
+  <p>
+    Example: {fmtDate(now, { weekday: 'short' })}, {fmtClock(now)}, {fmtGrams(250)}, {fmtKg(1000)}
+    {#if c.weight === 'oz'}<span class="dim">- weights are still typed in grams and kilograms</span>{/if}
+  </p>
+</section>
 
 <section class="panel">
   <h3>Place</h3>
@@ -82,7 +145,7 @@
     {/each}
   </div>
   <p>
-    Now: {region.season}
+    Now: {say(region.season)}
     {#if region.place.lat < 0}<span class="dim">(southern half of the world)</span>{/if}
   </p>
 </section>

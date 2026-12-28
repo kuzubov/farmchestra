@@ -2,6 +2,7 @@
   // The manager gave this printer to the operator for service today: what to
   // do, ticked one by one, then "Service finished" lets it print again. A
   // ticked part is recorded replaced (a new one, same limits) on finish.
+  import { say } from '../lib/lang';
   import { finishServiceOrder, tickServiceItem, type ServiceOrder } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
 
@@ -22,11 +23,11 @@
   }
 
   async function finish() {
-    if (left && !confirm(`${left} not done. Finish the service anyway? The rest stays due.`)) return;
+    if (left && !confirm(say`${left} not done. Finish the service anyway? The rest stays due.`)) return;
     busy = true;
     try {
       await finishServiceOrder(order.id);
-      toast('ok', 'Service finished: the printer can print again', 5000);
+      toast('ok', say('Service finished: the printer can print again'), 5000);
       ondone();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -46,7 +47,7 @@
     </label>
   {/each}
   <div class="buttons">
-    <button class="go" disabled={busy} onclick={finish}>{busy ? '...' : 'Service finished'}</button>
+    <button class="go" disabled={busy} onclick={finish}>{busy ? '...' : say('Service finished')}</button>
     <span class="dim">The farm sends no print to this printer until then.</span>
   </div>
 </div>

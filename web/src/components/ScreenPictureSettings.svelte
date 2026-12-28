@@ -1,6 +1,7 @@
 <script lang="ts">
   // The picture a printer shows on its screen for a print: drawn by the farm from the sliced G-code in
   // the colours of the spools loaded in the printer, or the slicer's own (the file goes unchanged).
+  import { say } from '../lib/lang';
   import { getScreenPicture, setScreenPicture } from '../lib/api';
   import type { ScreenPictureSource } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
@@ -25,7 +26,7 @@
     try {
       await setScreenPicture(v);
       source = v;
-      toast('ok', 'Saved; it applies to prints sent from now on');
+      toast('ok', say('Saved; it applies to prints sent from now on'));
     } catch (err) {
       toast('error', (err as Error).message, 7000);
     } finally {

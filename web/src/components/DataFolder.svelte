@@ -1,6 +1,8 @@
 <script lang="ts">
   // Server data folder: where the database, projects, videos, backups and logs live,
   // and moving all of it to another folder (the server stops, moves and starts again).
+  import { serverText } from '../lib/region.svelte';
+  import { plural, say } from '../lib/lang';
   import { browseFolders, checkDataFolder, dataFolder, moveDataFolder } from '../lib/api';
   import type { DataFolder, FolderListing } from '../lib/api';
   import { fmtBytes } from '../lib/format';
@@ -105,10 +107,10 @@
           moving = null;
           target = '';
           if (res && res.ok) {
-            const left = res.left_behind?.length ? `, ${res.left_behind.length} file(s) left in the old folder` : '';
-            toast('ok', `Data folder moved to ${res.to}${left}`, 10000);
+            const left = res.left_behind?.length ? say`, files left in the old folder: ${res.left_behind.length}` : '';
+            toast('ok', say`Data folder moved to ${res.to}${left}`, 10000);
           } else if (res) {
-            toast('error', `Not moved: ${res.error}`, 15000);
+            toast('error', say`Not moved: ${res.error}`, 15000);
           }
           return;
         }
@@ -138,9 +140,9 @@
       <tbody>
         {#each info.parts as p (p.name)}
           <tr>
-            <td>{p.name}</td>
+            <td>{say(p.name)}</td>
             <td class="mono dim path">{p.path}</td>
-            <td class="num">{p.files} file{p.files === 1 ? '' : 's'}</td>
+            <td class="num">{plural(p.files, '{0} file', '{0} files')}</td>
             <td class="num">{fmtBytes(p.bytes)}</td>
           </tr>
         {/each}
@@ -154,12 +156,12 @@
     <p class="dim small">Config file: <span class="mono">{info.config_path}</span></p>
 
     {#if info.last_move && !info.last_move.ok}
-      <p class="err">Last move to {info.last_move.to} failed: {info.last_move.error}</p>
+      <p class="err">Last move to {info.last_move.to} failed: {serverText(info.last_move.error)}</p>
     {/if}
     {#if info.last_move?.left_behind?.length}
       <details class="small">
         <summary class="warn">
-          {info.last_move.left_behind.length} file(s) could not be removed from the old folder {info.last_move.from}
+          Files that could not be removed from the old folder {info.last_move.from}: {info.last_move.left_behind.length}
         </summary>
         <ul class="mono">
           {#each info.last_move.left_behind as f (f)}<li>{f}</li>{/each}
@@ -177,7 +179,7 @@
       <div class="row">
         <input class="mono path-input" bind:value={target} placeholder="D:\FarmData" spellcheck="false" />
         <button onclick={openPicker}>Browse...</button>
-        <button disabled={!target.trim() || checking} onclick={check}>{checking ? 'Checking...' : 'Check'}</button>
+        <button disabled={!target.trim() || checking} onclick={check}>{checking ? say('Checking...') : say('Check')}</button>
       </div>
       <p class="dim small">
         A new folder is created; an existing one must be empty. Everything moves, nothing is left as a copy.
@@ -187,7 +189,7 @@
         <div class="picker">
           <div class="where">
             <button disabled={!picker.path} onclick={() => browse(picker?.parent ?? '')}>Up</button>
-            <span class="mono">{picker.path || 'Disks'}</span>
+            <span class="mono">{picker.path || say('Disks')}</span>
             {#if picker.path}
               <button class="primary" onclick={() => pick(picker?.path ?? '')}>Use this folder</button>
               <button onclick={() => pick(join(picker?.path ?? '', 'FarmData'))}>New folder FarmData here</button>
@@ -211,7 +213,7 @@
       {#if checked}
         <p class:ok={checked.free > total} class:err={checked.free <= total}>
           {checked.path}: {fmtBytes(checked.free)} free, {fmtBytes(total)} to move.
-          {checked.free <= total ? 'Not enough space.' : ''}
+          {checked.free <= total ? say('Not enough space.') : ''}
         </p>
         {#if confirming}
           <p class="ask">

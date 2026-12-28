@@ -2,11 +2,13 @@
   // Metered prints: the kWh a plug meter counted over one print (reset the meter, power on, print,
   // power off, read). That print gets its exact electricity; the average watts of a printer's
   // metered prints is a hint for the model's power in Settings > Electricity.
+  import { plural, say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { addPowerReading, deletePowerReading, powerReport, printerJobs } from '../../lib/api';
   import type { PowerReport, PrinterPower } from '../../lib/api';
   import type { Job } from '../../lib/types';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDateTime } from '../../lib/units';
 
   let { onchange }: { onchange?: () => void } = $props();
 
@@ -48,7 +50,7 @@
     try {
       await addPowerReading({ printer_id: adding, kind: 'print', kwh: Number(kwh), job_id: jobID, note });
       adding = null;
-      toast('ok', 'Reading saved');
+      toast('ok', say('Reading saved'));
       await load();
       onchange?.();
     } catch (err) {
@@ -59,7 +61,7 @@
   }
 
   async function remove(id: number) {
-    if (!confirm('Delete this reading?')) return;
+    if (!confirm(say('Delete this reading?'))) return;
     try {
       await deletePowerReading(id);
       await load();
@@ -79,7 +81,7 @@
   }
   function day(t?: string): string {
     if (!t) return '';
-    return new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return fmtDateTime(t);
   }
   const selected = $derived(jobs.find((j) => j.id === jobID));
   const avgW = $derived(selected && kwh ? (Number(kwh) * 1000) / Math.max(hours(selected.started_at, selected.ended_at), 0.01) : 0);
@@ -121,7 +123,7 @@
               <button onclick={() => open(p)}>+ metered print</button>
               {#if p.readings?.length}
                 <button class="link" onclick={() => (showReadings[p.printer_id] = !showReadings[p.printer_id])}>
-                  {p.readings.length} reading{p.readings.length === 1 ? '' : 's'}
+                  {plural(p.readings.length, '{0} reading', '{0} readings')}
                 </button>
               {/if}
             </td>
@@ -155,7 +157,7 @@
             {#each p.readings as r (r.id)}
               <tr class="reading">
                 <td class="dim small">{day(r.at)}{#if r.note} - {r.note}{/if}</td>
-                <td colspan="2" class="small">{r.job_name || `job ${r.job_id}`}{#if hours(r.job_start, r.job_end) > 0}, {h(hours(r.job_start, r.job_end))}{/if}</td>
+                <td colspan="2" class="small">{r.job_name || say`job ${r.job_id}`}{#if hours(r.job_start, r.job_end) > 0}, {h(hours(r.job_start, r.job_end))}{/if}</td>
                 <td class="num small">{r.kwh} kWh</td>
                 <td class="acts"><button class="link danger" onclick={() => remove(r.id)}>delete</button></td>
               </tr>

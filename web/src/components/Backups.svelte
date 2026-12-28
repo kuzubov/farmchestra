@@ -1,10 +1,13 @@
 <script lang="ts">
   // Database backups: a copy of farm.db every day at a set time into <data folder>/backups,
   // the newest few kept; "Back up now" for a copy right away.
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { backupNow, backups, saveBackupSettings } from '../lib/api';
   import type { BackupStatus } from '../lib/api';
   import { fmtBytes } from '../lib/format';
   import { toast } from '../lib/toasts.svelte';
+  import { fmtDateTime } from '../lib/units';
 
   let info = $state<BackupStatus | null>(null);
   let loadError = $state('');
@@ -37,7 +40,7 @@
     saving = true;
     try {
       apply(await saveBackupSettings({ enabled, time, keep: Number(keep) }));
-      toast('ok', 'Backup settings saved');
+      toast('ok', say('Backup settings saved'));
     } catch (err) {
       toast('error', (err as Error).message, 7000);
     } finally {
@@ -49,9 +52,9 @@
     running = true;
     try {
       const c = await backupNow();
-      toast('ok', `Backup ${c.name} made (${fmtBytes(c.size)})`);
+      toast('ok', say`Backup ${c.name} made (${fmtBytes(c.size)})`);
     } catch (err) {
-      toast('error', `Backup failed: ${(err as Error).message}`, 9000);
+      toast('error', say`Backup failed: ${(err as Error).message}`, 9000);
     } finally {
       running = false;
       const fresh = await backups().catch(() => null);
@@ -59,8 +62,8 @@
     }
   }
 
-  function fmtDate(t: string): string {
-    return new Date(t).toLocaleString();
+  function when(t: string): string {
+    return fmtDateTime(t, { year: true });
   }
 </script>
 
@@ -78,17 +81,17 @@
       <label class="check"><input type="checkbox" bind:checked={enabled} /> Every day at</label>
       <input class="time mono" type="time" bind:value={time} disabled={!enabled} required />
       <label class="check">keep the last <input class="num mono" type="number" min="1" max="365" bind:value={keep} /> copies</label>
-      <button class="primary" disabled={!changed || saving} onclick={save}>{saving ? 'Saving...' : 'Save'}</button>
-      <button disabled={running} onclick={now}>{running ? 'Backing up...' : 'Back up now'}</button>
+      <button class="primary" disabled={!changed || saving} onclick={save}>{saving ? say('Saving...') : say('Save')}</button>
+      <button disabled={running} onclick={now}>{running ? say('Backing up...') : say('Back up now')}</button>
     </div>
 
     <p class="dim small">
       Folder: <span class="mono">{info.dir}</span>
-      {#if info.enabled && info.next_at}&middot; next copy {fmtDate(info.next_at)}{/if}
+      {#if info.enabled && info.next_at}&middot; next copy {when(info.next_at)}{/if}
       {#if !info.enabled}&middot; <span class="warn">scheduled copies are off</span>{/if}
     </p>
     {#if info.last && !info.last.ok}
-      <p class="err">Last backup at {fmtDate(info.last.at)} failed: {info.last.error}</p>
+      <p class="err">Last backup at {when(info.last.at)} failed: {serverText(info.last.error)}</p>
     {/if}
 
     {#if info.copies.length}
@@ -97,7 +100,7 @@
           {#each info.copies as c (c.name)}
             <tr>
               <td class="mono">{c.name}</td>
-              <td class="dim">{fmtDate(c.created)}</td>
+              <td class="dim">{when(c.created)}</td>
               <td class="num">{fmtBytes(c.size)}</td>
             </tr>
           {/each}

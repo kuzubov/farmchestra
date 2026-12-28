@@ -114,7 +114,7 @@ func TowerIssues(m Meta) []TowerIssue {
 
 func closeText(is TowerIssue) string {
 	if is.Problem == "overlap" {
-		return "on"
+		return "standing on"
 	}
 	return fmt.Sprintf("only %.0f mm from", is.GapMM)
 }

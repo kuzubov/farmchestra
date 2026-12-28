@@ -1,11 +1,13 @@
 <script lang="ts">
   // Holiday themes: which ones come on their own, and on which days.
+  import { say } from '../lib/lang';
   import { holidayDays, setTheme, theme, themes } from '../lib/theme.svelte';
   import type { Holiday, HolidayId } from '../lib/theme.svelte';
+  import { fmtDate } from '../lib/units';
 
   const ids = Object.keys(theme.choice.holidays) as HolidayId[];
-  const nameOf = (id: string) => themes.find((t) => t.scene === id)!.name.replace(/, (day|night)$/, '');
-  const months = Array.from({ length: 12 }, (_, i) => new Date(2026, i, 1).toLocaleDateString('en-GB', { month: 'long' }));
+  const nameOf = (id: string) => say(themes.find((t) => t.scene === id)!.name.replace(/, (day|night)$/, ''));
+  const months = Array.from({ length: 12 }, (_, i) => fmtDate(new Date(2026, i, 1), { day: false, month: 'long', year: false }));
   const daysOf = (month: string) => new Date(2028, Number(month), 0).getDate(); // a leap year
 
   function change(id: HolidayId, part: Partial<Holiday>) {
@@ -17,7 +19,7 @@
     change(id, { [key]: `${month}-${String(d).padStart(2, '0')}` });
   }
 
-  const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const fmt = (d: Date) => fmtDate(d, { month: 'long' });
   // Read again whenever the choice changes.
   const next = $derived(Object.fromEntries(ids.map((id) => [id, theme.choice && holidayDays(id)])));
 </script>
@@ -25,11 +27,11 @@
 {#snippet date(id: HolidayId, key: 'from' | 'to', value: string)}
   {@const [m, d] = value.split('-')}
   <span class="date">
-    {key}
-    <select aria-label={`${nameOf(id)} ${key}, day`} value={String(Number(d))} onchange={(e) => changeDate(id, key, m, e.currentTarget.value)}>
+    {key === 'from' ? say('from') : say('to')}
+    <select aria-label={`${nameOf(id)}, ${key === 'from' ? say('first day') : say('last day')}`} value={String(Number(d))} onchange={(e) => changeDate(id, key, m, e.currentTarget.value)}>
       {#each Array.from({ length: daysOf(m) }, (_, i) => String(i + 1)) as n (n)}<option value={n}>{n}</option>{/each}
     </select>
-    <select aria-label={`${nameOf(id)} ${key}, month`} value={m} onchange={(e) => changeDate(id, key, e.currentTarget.value, d)}>
+    <select aria-label={`${nameOf(id)}, ${key === 'from' ? say('first month') : say('last month')}`} value={m} onchange={(e) => changeDate(id, key, e.currentTarget.value, d)}>
       {#each months as name, i (name)}<option value={String(i + 1).padStart(2, '0')}>{name}</option>{/each}
     </select>
   </span>
@@ -37,10 +39,10 @@
 
 {#snippet count(id: HolidayId, key: 'before' | 'after', value: number)}
   <span class="date">
-    <select aria-label={`${nameOf(id)}, days ${key}`} value={String(value)} onchange={(e) => change(id, { [key]: Number(e.currentTarget.value) })}>
+    <select aria-label={`${nameOf(id)}, ${key === 'before' ? say('days before') : say('days after')}`} value={String(value)} onchange={(e) => change(id, { [key]: Number(e.currentTarget.value) })}>
       {#each Array.from({ length: 31 }, (_, i) => String(i)) as n (n)}<option value={n}>{n}</option>{/each}
     </select>
-    days {key}
+    {key === 'before' ? say('days before') : say('days after')}
   </span>
 {/snippet}
 
@@ -64,7 +66,7 @@
           {@render date(id, 'to', h.to!)}
         {/if}
       </div>
-      <span class="dim">{n.now ? 'now, until' : 'next:'} {n.now ? fmt(n.to) : `${fmt(n.from)} - ${fmt(n.to)}`}</span>
+      <span class="dim">{n.now ? say('now, until') : say('next:')} {n.now ? fmt(n.to) : `${fmt(n.from)} - ${fmt(n.to)}`}</span>
     </div>
   {/each}
 </section>

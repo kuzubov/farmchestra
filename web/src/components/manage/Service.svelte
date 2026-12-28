@@ -5,6 +5,7 @@
   // day - the whole farm on one day, or one printer a day. From its day until
   // the operator finishes it the printer takes no print. Jobs are named on
   // each printer's page ("Service").
+  import { plural, say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import {
     cancelServiceOrder,
@@ -29,6 +30,7 @@
   import { printerHref } from '../../lib/router.svelte';
   import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDate, fmtDay, fmtKg, hoursNum } from '../../lib/units';
 
   let jobs = $state<ServiceJob[]>([]);
   let parts = $state<Consumable[]>([]);
@@ -79,8 +81,8 @@
   function orderOf(kind: 'job' | 'part', id: number): ServiceOrder | undefined {
     return open.find((o) => o.items.some((i) => i.kind === kind && i.ref_id === id));
   }
-  const hours = (s: number) => (s / 3600 >= 10 ? Math.round(s / 3600) : (s / 3600).toFixed(1));
-  const kg = (g: number) => (g / 1000).toFixed(g >= 10000 ? 1 : 2);
+  const hours = (s: number) => hoursNum(s / 3600);
+  const kg = (g: number) => fmtKg(g);
   const rows = $derived.by(() => {
     const out: Row[] = [];
     for (const j of jobs) {
@@ -91,7 +93,7 @@
         printer: j.printer_id,
         name: j.name,
         every: serviceEvery(j),
-        work: `${hours(j.print_s)} h, ${kg(j.used_g)} kg, ${Math.floor(j.days)} days`,
+        work: say`${hours(j.print_s)} h, ${kg(j.used_g)}, ${Math.floor(j.days)} days`,
         left: serviceLeft(j),
         due: j.due,
         order: orderOf('job', j.id),
@@ -104,10 +106,10 @@
         kind: 'part',
         id: c.id,
         printer: c.printer_id,
-        name: `Replace ${c.name}${c.on_slot ? ` ${p ? slotName(p, c) : `${c.unit}/${c.slot}`}` : ''}`,
-        every: `after ${[c.limit_h > 0 ? `${c.limit_h} h` : '', c.limit_kg > 0 ? `${c.limit_kg} kg` : ''].filter(Boolean).join(' or ')}`,
-        work: `${hours(c.print_s)} h, ${kg(c.used_g)} kg`,
-        left: consumableWear(c) >= 1 ? 'time to change' : `${consumableLeft(c)} left`,
+        name: say`Replace ${c.name}${c.on_slot ? ` ${p ? slotName(p, c) : `${c.unit}/${c.slot}`}` : ''}`,
+        every: say`after ${[c.limit_h > 0 ? `${c.limit_h} h` : '', c.limit_kg > 0 ? fmtKg(c.limit_kg * 1000) : ''].filter(Boolean).join(say(' or '))}`,
+        work: `${hours(c.print_s)} h, ${kg(c.used_g)}`,
+        left: consumableWear(c) >= 1 ? say('time to change') : say`${consumableLeft(c)} left`,
         due: consumableWear(c),
         order: orderOf('part', c.id),
       });
@@ -157,7 +159,7 @@
     busy = true;
     try {
       await planService(plan);
-      toast('ok', `Service planned for ${plan.length} printer${plan.length === 1 ? '' : 's'}`, 5000);
+      toast('ok', plural(plan.length, 'Service planned for {0} printer', 'Service planned for {0} printers'), 5000);
       picked = {};
       note = '';
       await load();
@@ -181,17 +183,17 @@
     }
   }
   function move(o: ServiceOrder, d: string) {
-    if (d && d !== o.day) void act(() => moveServiceOrder(o.id, d, o.note ?? ''), `Moved to ${d}`);
+    if (d && d !== o.day) void act(() => moveServiceOrder(o.id, d, o.note ?? ''), say`Moved to ${fmtDay(d)}`);
   }
   function cancel(o: ServiceOrder) {
-    if (confirm(`Cancel the service of ${printer(o.printer_id)} on ${o.day}?`)) void act(() => cancelServiceOrder(o.id), 'Cancelled');
+    if (confirm(say`Cancel the service of ${printer(o.printer_id)} on ${fmtDay(o.day)}?`)) void act(() => cancelServiceOrder(o.id), say('Cancelled'));
   }
   function finish(o: ServiceOrder) {
     const left = o.items.filter((i) => !i.done_at).length;
-    if (left && !confirm(`${left} not ticked done. Finish anyway? The rest stays due.`)) return;
-    void act(() => finishServiceOrder(o.id), 'Service finished');
+    if (left && !confirm(say`${left} not ticked done. Finish anyway? The rest stays due.`)) return;
+    void act(() => finishServiceOrder(o.id), say('Service finished'));
   }
-  const when = (t: string) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const when = (t: string) => fmtDate(t);
 </script>
 
 <p class="dim intro">
@@ -203,9 +205,9 @@
 <Blocks
   page="service"
   blocks={[
-    { id: 'due', title: 'What is due', width: 3 },
-    { id: 'planned', title: 'Planned services', width: 3 },
-    { id: 'done', title: 'Done in the last 30 days', width: 3, show: done.length > 0 },
+    { id: 'due', title: say('What is due'), width: 3 },
+    { id: 'planned', title: say('Planned services'), width: 3 },
+    { id: 'done', title: say('Done in the last 30 days'), width: 3, show: done.length > 0 },
   ]}
 >
   {#snippet children(id)}
@@ -233,7 +235,7 @@
                   <td class="small">{r.every}</td>
                   <td class="small">{r.work}</td>
                   <td class:warn={r.due >= 0.8 && r.due < 1} class:bad={r.due >= 1}>
-                    {#if r.order}<span class="dim">planned {r.order.day}</span>{:else}{r.left || '-'}{/if}
+                    {#if r.order}<span class="dim">planned {fmtDay(r.order.day)}</span>{:else}{r.left || '-'}{/if}
                   </td>
                 </tr>
               {/each}
@@ -248,7 +250,7 @@
 
         {#if chosen.length}
           <div class="plan">
-            <b>{chosen.length} to do on {chosenPrinters.length} printer{chosenPrinters.length === 1 ? '' : 's'}</b>
+            <b>{plural(chosenPrinters.length, '{1} to do on {0} printer', '{1} to do on {0} printers', chosen.length)}</b>
             <label>From <input type="date" bind:value={day} min={today} placeholder={today} /></label>
             {#if chosenPrinters.length > 1}
               <label class="radio"><input type="radio" bind:group={spread} value="same" /> all on that day</label>

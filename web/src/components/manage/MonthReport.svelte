@@ -1,11 +1,13 @@
 <script lang="ts">
   // Work of the farm in one month: tasks, prints, hours, utilization, filament,
   // money spent; per printer; and the last 12 months for comparison.
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { getReport } from '../../lib/api';
   import type { Report, Spend, Work } from '../../lib/api';
   import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDate, fmtHours, fmtNum, fmtWeight } from '../../lib/units';
 
   let month = $state('');
   let report = $state<Report | null>(null);
@@ -40,29 +42,24 @@
 
   function monthName(m: string): string {
     const [y, mo] = m.split('-').map(Number);
-    return new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    return fmtDate(new Date(y, mo - 1, 1), { day: false, month: 'long' });
   }
 
-  function kg(g: number): string {
-    if (!g) return '0';
-    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
-  }
+  const kg = (g: number) => (g ? fmtWeight(g) : '0');
 
-  function hours(h: number): string {
-    return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
-  }
+  const hours = fmtHours;
 
   function money(list: Spend[]): string {
     if (!list.length) return '-';
-    return list.map((s) => `${s.amount.toFixed(2)} ${s.currency || ''}`.trim()).join(', ');
+    return list.map((s) => `${fmtNum(s.amount, 2)} ${s.currency || ''}`.trim()).join(', ');
   }
 
   function outcome(w: Work): string {
     const parts = [];
-    if (w.finished) parts.push(`${w.finished} good`);
-    if (w.rejected) parts.push(`${w.rejected} rejected`);
-    if (w.failed) parts.push(`${w.failed} failed`);
-    if (w.canceled) parts.push(`${w.canceled} stopped`);
+    if (w.finished) parts.push(say`${w.finished} good`);
+    if (w.rejected) parts.push(say`${w.rejected} rejected`);
+    if (w.failed) parts.push(say`${w.failed} failed`);
+    if (w.canceled) parts.push(say`${w.canceled} stopped`);
     return parts.join(', ') || '-';
   }
 </script>
@@ -100,7 +97,7 @@
       <div class="k">printing</div>
     </div>
     <div class="tile">
-      <div class="v">{t.utilization.toFixed(1)}%</div>
+      <div class="v">{fmtNum(t.utilization, 1)}%</div>
       <div class="k">utilization</div>
       <div class="s dim">of {Math.round(report.hours)} h x {report.printers.length} printers</div>
     </div>
@@ -118,9 +115,9 @@
     <Blocks
       page="report-month"
       blocks={[
-        { id: 'printers', title: 'Printers', width: 2 },
-        { id: 'filament', title: 'Filament used', width: 1 },
-        { id: 'months', title: 'Last 12 months', width: 3 },
+        { id: 'printers', title: say('Printers'), width: 2 },
+        { id: 'filament', title: say('Filament used'), width: 1 },
+        { id: 'months', title: say('Last 12 months'), width: 3 },
       ]}
     >
       {#snippet children(id)}
@@ -139,9 +136,9 @@
                     <td class="dim">{outcome(p)}</td>
                     <td class="num">{hours(p.hours)}</td>
                     <td>
-                      <div class="util" title={`${p.utilization.toFixed(2)}% of ${Math.round(rep.hours)} h`}>
+                      <div class="util" title={say`${fmtNum(p.utilization, 2)}% of ${Math.round(rep.hours)} h`}>
                         <div class="track"><div class="fill" style:width={`${Math.min(100, p.utilization)}%`}></div></div>
-                        <span class="num">{p.utilization.toFixed(1)}%</span>
+                        <span class="num">{fmtNum(p.utilization, 1)}%</span>
                       </div>
                     </td>
                     <td class="num">{kg(p.filament_g)}</td>
@@ -196,7 +193,7 @@
                     <td class="num">{m.work.prints || ''}</td>
                     <td class="dim">{m.work.prints ? outcome(m.work) : ''}</td>
                     <td class="num">{m.work.hours ? hours(m.work.hours) : ''}</td>
-                    <td class="num">{m.work.hours ? `${m.work.utilization.toFixed(1)}%` : ''}</td>
+                    <td class="num">{m.work.hours ? `${fmtNum(m.work.utilization, 1)}%` : ''}</td>
                     <td class="num">{m.work.filament_g ? kg(m.work.filament_g) : ''}</td>
                     <td class="num">{m.spend.length ? money(m.spend) : ''}</td>
                   </tr>

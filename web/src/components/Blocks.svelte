@@ -2,6 +2,7 @@
   // The blocks of a page that can be arranged: three columns on a wide screen,
   // two or one on a narrow one. The page renders the block of a given id.
   // Put an ArrangeButton somewhere on the page.
+  import { say } from '../lib/lang';
   import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
   import { onScreen, pageLayout } from '../lib/layout.svelte';
   import Block from './Block.svelte';
@@ -40,10 +41,10 @@
 {#if layout.arranging}
   <div class="hint no-print">
     <span
-      >Drag a block by its bar{cols > 1 ? ' and choose its width' : ''}. The layout is the same in all browsers{page === 'printer'
-        ? ' and for all printers'
+      >Drag a block by its bar{cols > 1 ? say(' and choose its width') : ''}. The layout is the same in all browsers{page === 'printer'
+        ? say(' and for all printers')
         : page === 'project'
-          ? ' and for all projects'
+          ? say(' and for all projects')
           : ''}; changes are saved at once.</span
     >
     <button onclick={() => layout.reset()}>Back to the original layout</button>

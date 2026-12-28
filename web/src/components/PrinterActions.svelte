@@ -1,5 +1,7 @@
 <script lang="ts">
   // Control buttons for one printer. Stop asks for confirmation.
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { sendCommand } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
   import type { Action, Status } from '../lib/types';
@@ -16,12 +18,12 @@
   const canStop = $derived(p.online && (p.state === 'printing' || p.state === 'paused' || p.state === 'preparing'));
 
   const verbs: Record<Action, string> = {
-    pause: 'Paused',
-    resume: 'Resumed',
-    stop: 'Stopped',
-    light_on: 'Light on',
-    light_off: 'Light off',
-    identify: 'Identified',
+    pause: say('Paused'),
+    resume: say('Resumed'),
+    stop: say('Stopped'),
+    light_on: say('Light on'),
+    light_off: say('Light off'),
+    identify: say('Identified'),
   };
 
   async function run(a: Action, e?: Event) {
@@ -32,7 +34,7 @@
     try {
       const r = await sendCommand(p.id, a);
       if (r.confirmed) toast('ok', `#${p.label}: ${verbs[a]}`);
-      else toast('warn', `#${p.label}: ${r.message || 'sent, not confirmed'}`);
+      else toast('warn', `#${p.label}: ${serverText(r.message) || say('sent, not confirmed')}`);
     } catch (err) {
       toast('error', `#${p.label}: ${(err as Error).message}`, 7000);
     } finally {
@@ -63,15 +65,15 @@
       <button disabled title="The printer heats and feeds the filament, then prints on">Resuming...</button>
     {:else if canResume}
       <button class="primary" disabled={!!busy} onclick={(e) => run('resume', e)}>
-        {busy === 'resume' ? '...' : 'Resume'}
+        {busy === 'resume' ? '...' : say('Resume')}
       </button>
     {:else}
       <button disabled={!canPause || !!busy} onclick={(e) => run('pause', e)}>
-        {busy === 'pause' ? '...' : 'Pause'}
+        {busy === 'pause' ? '...' : say('Pause')}
       </button>
     {/if}
     <button class="danger" disabled={!canStop || !!busy} onclick={askStop}>
-      {busy === 'stop' ? '...' : 'Stop'}
+      {busy === 'stop' ? '...' : say('Stop')}
     </button>
     {#if light}<LightButton {p} {small} />{/if}
   {/if}

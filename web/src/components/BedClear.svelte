@@ -1,5 +1,6 @@
 <script lang="ts">
   // The print on the bed of a printer and the user's "Bed is clear" confirmation.
+  import { say } from '../lib/lang';
   import { bedClear } from '../lib/api';
   import { defects } from '../lib/defects';
   import { farmState } from '../lib/format';
@@ -24,8 +25,8 @@
 
   const result: Record<string, string> = {
     finished: 'finished',
-    failed: 'stopped by the printer',
-    canceled: 'stopped by a person',
+    failed: say('stopped by the printer'),
+    canceled: say('stopped by a person'),
   };
 
   // A finished print a person found bad: what is wrong (lib/defects), then it is printed again.
@@ -77,7 +78,7 @@
     busy = true;
     try {
       await bedClear(p.id, rejected ? rejectWhy : stopped ? reason : '', rejected, pieces && !kinds.length && !rejected ? (good ?? 0) : undefined, kinds.length && !rejected ? kindsGood.map((n) => n ?? 0) : undefined);
-      toast('ok', rejected ? `#${p.label}: marked bad, the plate is back in the queue` : `#${p.label}: ready for the next print`);
+      toast('ok', rejected ? say`#${p.label}: marked bad, the plate is back in the queue` : say`#${p.label}: ready for the next print`);
     } catch (err) {
       toast('error', `#${p.label}: ${(err as Error).message}`, 7000);
     } finally {
@@ -99,7 +100,7 @@
       <span class="reject">
         <select bind:value={defect} onclick={(e) => e.stopPropagation()}>
           <option value="" disabled>What is wrong?</option>
-          {#each defects as d}<option value={d}>{d}</option>{/each}
+          {#each defects as d}<option value={d}>{say(d)}</option>{/each}
           <option value="__other">Other...</option>
         </select>
         {#if defect === '__other'}
@@ -115,7 +116,7 @@
           class="danger solid"
           disabled={busy || !rejectWhy}
           title="The print is kept as bad; a queue plate is printed again"
-          onclick={(e) => clear(e, true)}>{busy ? '...' : 'Bad, bed is clear'}</button
+          onclick={(e) => clear(e, true)}>{busy ? '...' : say('Bad, bed is clear')}</button
         >
         <button onclick={(e) => (e.stopPropagation(), (rejecting = false))}>Cancel</button>
       </span>
@@ -160,14 +161,14 @@
       <button
         class="primary"
         disabled={busy || (stopped && !reason) || !goodOk}
-        title={stopped && !reason ? 'Say first why the print was stopped' : ''}
-        onclick={(e) => clear(e)}>{busy ? '...' : 'Bed is clear'}</button
+        title={stopped && !reason ? say('Say first why the print was stopped') : ''}
+        onclick={(e) => clear(e)}>{busy ? '...' : say('Bed is clear')}</button
       >
       {#if p.bed_job.result === 'finished'}
         <button
           class="danger"
           title="The print finished but came out bad: keep it as bad and print the plate again"
-          onclick={(e) => (e.stopPropagation(), (rejecting = true))}>{pieces ? 'All bad' : 'Print is bad'}</button
+          onclick={(e) => (e.stopPropagation(), (rejecting = true))}>{pieces ? say('All bad') : say('Print is bad')}</button
         >
       {/if}
     {/if}

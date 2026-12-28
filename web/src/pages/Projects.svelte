@@ -1,6 +1,7 @@
 <script lang="ts">
   // Product catalog: category tabs, search, tag filter, sorting; new products by hand or by
   // dropping files into the window (a new product named after the files, in the open category).
+  import { plural, say } from '../lib/lang';
   import {
     createCategory,
     createProject,
@@ -43,9 +44,9 @@
   // How the catalog is shown: big cards, small cards or a list of rows.
   type View = 'cards' | 'small' | 'list';
   const views: { id: View; label: string; title: string }[] = [
-    { id: 'cards', label: 'Cards', title: 'Big cards' },
-    { id: 'small', label: 'Small', title: 'Small cards: more on the screen' },
-    { id: 'list', label: 'List', title: 'Rows with a small picture, in columns' },
+    { id: 'cards', label: say('Cards'), title: say('Big cards') },
+    { id: 'small', label: say('Small'), title: say('Small cards: more on the screen') },
+    { id: 'list', label: say('List'), title: say('Rows with a small picture, in columns') },
   ];
   const savedView = localStorage.getItem('projects.view');
   let view = $state<View>(savedView === 'small' || savedView === 'list' ? savedView : 'cards');
@@ -188,7 +189,7 @@
       n = i;
     }
     const common = first.slice(0, n).join(' ');
-    return (words.length > 1 && common ? common : first.join(' ')) || 'New project';
+    return (words.length > 1 && common ? common : first.join(' ')) || say('New project');
   }
 
   async function dropped(e: DragEvent) {
@@ -202,7 +203,7 @@
       const p = await createProject({ name, kind: 'permanent', category_id: tabCategory, tags: picked });
       const res = await uploadProjectFiles(p.id, files, false, (part) => uploading && (uploading.part = part));
       const failed = res.filter((r) => !r.file);
-      if (failed.length) toast('warn', `${failed.length} file(s) not saved: ${failed.map((r) => r.name).join(', ')}`, 9000);
+      if (failed.length) toast('warn', say`Files not saved (${failed.length}): ${failed.map((r) => r.name).join(', ')}`, 9000);
       location.hash = projectHref(p.id);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -212,7 +213,7 @@
   }
 
   function hasFiles(e: DragEvent): boolean {
-    return Array.from(e.dataTransfer?.types ?? []).includes('Files');
+    return Array.from(e.dataTransfer?.types ?? []).includes(say('Files'));
   }
 </script>
 
@@ -261,7 +262,7 @@
       onclick={() => (tab = 'oneoff')}>One-off <span class="dim">{oneOffs}</span></button
     >
   {/if}
-  <button class="link" onclick={() => (editingCats = !editingCats)}>{editingCats ? 'Done' : 'Categories...'}</button>
+  <button class="link" onclick={() => (editingCats = !editingCats)}>{editingCats ? say('Done') : say('Categories...')}</button>
 </div>
 
 {#if editingCats}
@@ -282,7 +283,7 @@
             onblur={() => saveCategory(c)}
             onkeydown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           />
-          <span class="dim small">{c.projects} product{c.projects === 1 ? '' : 's'}</span>
+          <span class="dim small">{plural(c.projects, '{0} product', '{0} products')}</span>
           {#if confirmCat === c.id}
             <span class="ask">Delete {c.name}?</span>
             <button class="danger solid" onclick={() => removeCategory(c)}>Delete</button>
@@ -372,7 +373,7 @@
             {#if tab === 'all' && p.category_id}<span class="badge">{categoryName(p.category_id)}</span>{/if}
             {#if p.kind === 'one_off'}<span class="badge one">one-off</span>{/if}
             {#if p.order_ref}<span class="badge one" title="Shop order number">order {p.order_ref}</span>{/if}
-            {#if p.variants}<span class="badge">{p.variants} variant{p.variants === 1 ? '' : 's'}</span>{/if}
+            {#if p.variants}<span class="badge">{plural(p.variants, '{0} variant', '{0} variants')}</span>{/if}
             {#if p.archived}<span class="badge">archived</span>{/if}
             {#each p.models as m (m)}<span class="badge model">{view === 'cards' ? m : m.replace(/^Bambu Lab |^Creality /, '')}</span>{/each}
             {#if p.models.length === 0}<span class="badge none">no slicer project</span>{/if}

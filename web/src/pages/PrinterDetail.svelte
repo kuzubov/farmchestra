@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { serverText } from '../lib/region.svelte';
+  import { plural, say } from '../lib/lang';
   import { live } from '../lib/live.svelte';
   import { readChip, setSlot, updatePrinter } from '../lib/api';
   import { displayName, eta, fmtMinutes, isActive, jobTitle, temp, visibleErrors } from '../lib/format';
@@ -33,7 +35,7 @@
   const jobNote = $derived.by(() => {
     if (!p) return '';
     const n = visibleErrors(p).filter((e) => e.level !== 'info').length;
-    return [isActive(p) ? `${p.progress}%, ${eta(p, live.now) || '-'} left` : '', n ? `${n} ${n === 1 ? 'message' : 'messages'} of the printer` : '']
+    return [isActive(p) ? say`${p.progress}%, ${eta(p, live.now) || '-'} left` : '', n ? plural(n, '{0} message of the printer', '{0} messages of the printer') : '']
       .filter(Boolean)
       .join(' - ');
   });
@@ -60,7 +62,7 @@
       const where = slotName(p, slotTray);
       toast(
         'ok',
-        r.pending ? `${where}: ${c.label} is set when the print is over` : r.confirmed ? `${where}: ${c.label}` : `${where}: sent, the printer has not confirmed yet`,
+        r.pending ? say`${where}: ${c.label} is set when the print is over` : r.confirmed ? `${where}: ${c.label}` : say`${where}: sent, the printer has not confirmed yet`,
       );
       slotSel = null;
     } catch (err) {
@@ -77,10 +79,10 @@
     try {
       const { tray: t } = await readChip(p.id, slotTray.unit, slotTray.slot);
       if (t.rfid) {
-        toast('ok', `${where}: ${t.brand || t.type} #${t.color}, read from the chip`);
+        toast('ok', say`${where}: ${t.brand || t.type} #${t.color}, read from the chip`);
         slotSel = null;
       } else {
-        toast('ok', `${where}: no chip found on this spool`, 6000);
+        toast('ok', say`${where}: no chip found on this spool`, 6000);
       }
     } catch (err) {
       toast('error', (err as Error).message, 9000);
@@ -107,7 +109,7 @@
     saving = true;
     try {
       await updatePrinter(id, { label, name });
-      toast('ok', 'Saved');
+      toast('ok', say('Saved'));
       editing = false;
     } catch (err) {
       toast('error', (err as Error).message, 6000);
@@ -120,7 +122,7 @@
 <a class="back dim" href="#/printers">&larr; All printers</a>
 
 {#if !p}
-  <p class="dim">{live.connected ? 'Printer not found.' : 'Connecting...'}</p>
+  <p class="dim">{live.connected ? say('Printer not found.') : say('Connecting...')}</p>
 {:else}
   <div class="head">
     {#if editing}
@@ -148,18 +150,18 @@
   <Blocks
     page="printer"
     blocks={[
-      { id: 'job', title: 'Job', width: 2, note: jobNote },
-      { id: 'temperatures', title: 'Temperatures', width: 1 },
-      { id: 'filament', title: 'Filament', width: 1 },
-      { id: 'plate', title: 'Build plate', width: 1 },
-      { id: 'nozzles', title: 'Nozzles', width: 1 },
-      { id: 'jobs', title: 'Print jobs', width: 2 },
-      { id: 'events', title: 'Events', width: 1 },
-      { id: 'slots', title: 'Slots and PTFE tubes', width: 1 },
-      { id: 'consumables', title: 'Consumables', width: 1 },
-      { id: 'service', title: 'Service', width: 1 },
-      { id: 'storage', title: 'Storage', width: 2 },
-      { id: 'device', title: 'Device', width: 1 },
+      { id: 'job', title: say('Job'), width: 2, note: jobNote },
+      { id: 'temperatures', title: say('Temperatures'), width: 1 },
+      { id: 'filament', title: say('Filament'), width: 1 },
+      { id: 'plate', title: say('Build plate'), width: 1 },
+      { id: 'nozzles', title: say('Nozzles'), width: 1 },
+      { id: 'jobs', title: say('Print jobs'), width: 2 },
+      { id: 'events', title: say('Events'), width: 1 },
+      { id: 'slots', title: say('Slots and PTFE tubes'), width: 1 },
+      { id: 'consumables', title: say('Consumables'), width: 1 },
+      { id: 'service', title: say('Service'), width: 1 },
+      { id: 'storage', title: say('Storage'), width: 2 },
+      { id: 'device', title: say('Device'), width: 1 },
     ]}
   >
     {#snippet children(block)}
@@ -169,7 +171,7 @@
           <BedClear {p} />
           {#if isActive(p)}
             <div class="job">{jobTitle(p)}</div>
-            {#if p.stage}<div class="dim">{p.stage}</div>{/if}
+            {#if p.stage}<div class="dim">{serverText(p.stage)}</div>{/if}
             <ProgressBar {p} />
             <dl>
               <dt>Remaining</dt>
@@ -178,9 +180,9 @@
             </dl>
           {:else if p.job && p.online}
             <div class="job">{p.job}</div>
-            <div class="dim">Last job, {p.state}{p.remaining_min > 0 ? `, ${fmtMinutes(p.remaining_min)} left` : ''}</div>
+            <div class="dim">Last job, {say(p.state)}{p.remaining_min > 0 ? say`, ${fmtMinutes(p.remaining_min)} left` : ''}</div>
           {:else}
-            <div class="dim">{p.online ? 'No active job' : 'Printer is offline'}</div>
+            <div class="dim">{p.online ? say('No active job') : say('Printer is offline')}</div>
           {/if}
           {#if p.errors?.length || p.print_error}
             <div class="errors">
@@ -277,14 +279,14 @@
           <div class="now dim">
             Now:
             {#if slotTray.color && !slotTray.unidentified}<span class="sw" style:background={'#' + slotTray.color}></span>{/if}
-            {slotTray.unidentified ? 'unknown' : `${slotTray.type || '?'} ${slotTray.color ? '#' + slotTray.color : ''}`}
-            {slotTray.unverified ? '(not confirmed)' : ''}
+            {slotTray.unidentified ? say('unknown') : `${slotTray.type || '?'} ${slotTray.color ? '#' + slotTray.color : ''}`}
+            {slotTray.unverified ? say('(not confirmed)') : ''}
           </div>
         {/if}
         {#if p.brand === 'bambu' && slotTray.unit >= 0 && !slotTray.empty && !slotTray.spool?.told && !isActive(p)}
           <div class="chip">
             <button onclick={doReadChip} disabled={chipBusy || slotTray.reading}>
-              {chipBusy || slotTray.reading ? 'Reading the chip...' : 'Read chip'}
+              {chipBusy || slotTray.reading ? say('Reading the chip...') : say('Read chip')}
             </button>
             <span class="dim">For a spool with a Bambu chip: the AMS turns it for about half a minute.</span>
           </div>

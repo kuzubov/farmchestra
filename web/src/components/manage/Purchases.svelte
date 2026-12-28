@@ -1,6 +1,7 @@
 <script lang="ts">
   // Orders of filament, nozzles, build plates and other consumables. A bundle
   // has one price for all its items; otherwise each line may carry its price.
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { deletePurchase, listPurchases, savePurchase } from '../../lib/api';
   import type { ItemKind, Purchase, PurchaseItem } from '../../lib/api';
@@ -8,13 +9,14 @@
   import { live } from '../../lib/live.svelte';
   import { toast } from '../../lib/toasts.svelte';
   import ColourField from '../ColourField.svelte';
+  import { fmtDay, fmtGrams, fmtNum } from '../../lib/units';
 
   const kindLabel: Record<ItemKind, string> = {
-    filament: 'Filament',
-    nozzle: 'Nozzle',
-    plate: 'Build plate',
-    part: 'Printer part / consumable',
-    other: 'Other',
+    filament: say('Filament'),
+    nozzle: say('Nozzle'),
+    plate: say('Build plate'),
+    part: say('Printer part / consumable'),
+    other: say('Other'),
   };
   const kinds = Object.keys(kindLabel) as ItemKind[];
   const materialsList = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'PVA', 'HIPS', 'PLA-CF', 'PETG-CF', 'PA-CF'];
@@ -114,7 +116,7 @@
       await savePurchase(p);
       forgetColourNames();
       editing = null;
-      toast('ok', 'Purchase saved');
+      toast('ok', say('Purchase saved'));
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -141,7 +143,7 @@
   function itemText(i: PurchaseItem): string {
     const parts = [i.brand, i.product || (i.kind === 'filament' ? i.material : kindLabel[i.kind])];
     if (i.size) parts.push(i.size);
-    if (i.printer_model) parts.push(`for ${i.printer_model}`);
+    if (i.printer_model) parts.push(say`for ${i.printer_model}`);
     return parts.filter(Boolean).join(' ');
   }
 </script>
@@ -154,7 +156,7 @@
 {#if editing}
   {@const ed = editing}
   <form class="panel form" onsubmit={save}>
-    <h3>{ed.id ? 'Edit purchase' : 'New purchase'}</h3>
+    <h3>{ed.id ? say('Edit purchase') : say('New purchase')}</h3>
     <div class="row">
       <label>Date <input type="date" bind:value={ed.bought_on} required /></label>
       <label>Shop <input list="shops" bind:value={ed.shop} placeholder="e.g. Bambu Lab store" /></label>
@@ -163,7 +165,7 @@
     <div class="row">
       <label class="check"><input type="checkbox" bind:checked={ed.bundle} /> Bundle (one price for everything)</label>
       <label
-        >{ed.bundle ? 'Bundle price' : 'Order total'}
+        >{ed.bundle ? say('Bundle price') : say('Order total')}
         <input type="number" min="0" step="0.01" bind:value={ed.price} class="money" />
       </label>
       <label>Currency <input list="currencies" bind:value={ed.currency} class="cur" /></label>
@@ -201,7 +203,7 @@
                 {/if}
                 <label class="inline"><input type="number" min="1" bind:value={it.unit_g} class="w-g" /> g/spool</label>
               {:else}
-                <input bind:value={it.size} class="w-size" placeholder={it.kind === 'nozzle' ? '0.4 hardened' : it.kind === 'plate' ? 'Textured PEI' : 'size / type'} />
+                <input bind:value={it.size} class="w-size" placeholder={it.kind === 'nozzle' ? '0.4 hardened' : it.kind === 'plate' ? 'Textured PEI' : say('size / type')} />
                 <input list="models" bind:value={it.printer_model} class="w-model" placeholder="for printer model" />
               {/if}
             </td>
@@ -222,7 +224,7 @@
       <button type="button" onclick={addItem}>Add line</button>
       <span class="spacer"></span>
       <button type="button" onclick={() => (editing = null)}>Cancel</button>
-      <button class="primary" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
+      <button class="primary" disabled={saving}>{saving ? say('Saving...') : say('Save')}</button>
     </div>
   </form>
 {/if}
@@ -238,12 +240,12 @@
     {#each purchases as p (p.id)}
       <section class="panel order">
         <div class="ohead">
-          <strong>{p.bought_on}</strong>
-          <span>{p.shop || 'shop not given'}</span>
+          <strong>{fmtDay(p.bought_on)}</strong>
+          <span>{p.shop || say('shop not given')}</span>
           {#if p.bundle}<span class="tag">bundle</span>{/if}
           {#if p.url}<a href={p.url} target="_blank" rel="noopener noreferrer" class="dim">link</a>{/if}
           <span class="spacer"></span>
-          {#if total(p)}<strong class="num">{total(p).toFixed(2)} {p.currency}</strong>{/if}
+          {#if total(p)}<strong class="num">{fmtNum(total(p), 2)} {p.currency}</strong>{/if}
           {#if confirmDelete === p.id}
             <span class="dim">Delete this purchase?</span>
             <button class="danger solid" onclick={() => remove(p.id)}>Delete</button>
@@ -260,14 +262,14 @@
               {#if it.kind === 'filament'}<span class="swatch" style:background={it.color} title={it.color}></span>{/if}
               <span class="dim kind">{kindLabel[it.kind]}</span>
               {itemText(it)}
-              {#if it.kind === 'filament'}<span class="dim">{it.material}{it.color_name ? `, ${it.color_name}` : ''}, {it.unit_g} g</span>{/if}
+              {#if it.kind === 'filament'}<span class="dim">{it.material}{it.color_name ? `, ${it.color_name}` : ''}, {fmtGrams(it.unit_g)}</span>{/if}
               <span class="qty">x {it.qty}</span>
               {#if it.kind === 'plate' || it.kind === 'nozzle'}<span
                   class="dim"
-                  title={`${it.kind === 'plate' ? 'Plates' : 'Nozzles'} recorded from this line (on the ${it.kind === 'plate' ? 'Build plates' : 'Nozzles'} page)`}
+                  title={say`${it.kind === 'plate' ? say('Plates') : say('Nozzles')} recorded from this line (on the ${it.kind === 'plate' ? say('Build plates') : say('Nozzles')} page)`}
                   >{it.used ?? 0} of {it.qty} recorded</span
                 >{/if}
-              {#if it.price}<span class="dim">{it.price.toFixed(2)} {p.currency}</span>{/if}
+              {#if it.price}<span class="dim">{fmtNum(it.price, 2)} {p.currency}</span>{/if}
             </li>
           {/each}
         </ul>

@@ -3,6 +3,27 @@
 const printers = new Map(); // id -> status
 const cards = new Map();    // id -> element
 let hiddenErrors = {};      // printer id -> error codes the operator hid
+// Texts in the chosen language, as in web/src/lib/lang.ts: say("Close"), say`Bed ${t}`.
+const texts = window.farmText ? window.farmText.texts : {};
+document.documentElement.lang = window.farmText ? window.farmText.code : "en";
+function say(s, ...args) {
+  const key = typeof s === "string" ? s : s.reduce((a, b, i) => `${a}{${i - 1}}${b}`);
+  return (texts[key] || key).replace(/\{(\d+)\}/g, (_, i) => args[i] ?? "");
+}
+for (const root of [document, ...[...document.querySelectorAll("template")].map(t => t.content)]) {
+  for (const el of root.querySelectorAll("[data-text]")) {
+    if (el.title) el.title = say(el.title);
+    if (!el.children.length && el.textContent.trim()) el.textContent = say(el.textContent.trim());
+  }
+}
+
+// What the server said, in the language of the page.
+const fromServer = m => (window.farmRegion ? window.farmRegion.serverText(m) : m);
+
+// How dates, times and weights are written, chosen in the farm's UI (/region.js); missing without a built UI.
+const region = window.farmRegion;
+const grams = g => region ? region.smallWeight(g) : `${g} g`;
+
 const grid = document.getElementById("grid");
 const tpl = document.getElementById("card-tpl");
 const eventsEl = document.getElementById("events");
@@ -23,9 +44,9 @@ async function loadRules() {
 // Text for an error: decoded text, else the farm note, else the bare code.
 function errorText(e) {
   const note = e.note || (rules[e.code] && rules[e.code].note);
-  if (e.text) return e.text;
+  if (e.text) return fromServer(e.text);
   if (note) return note;
-  return `HMS ${e.code} (unknown code)`;
+  return say`HMS ${e.code} (unknown code)`;
 }
 
 function fmtMin(min) {
@@ -35,7 +56,7 @@ function fmtMin(min) {
 }
 
 function fmtClock(d) {
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return region ? region.clock(d) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 // The state the farm shows (same rules as the operator UI): a finished or stopped
@@ -48,8 +69,8 @@ function farmState(p) {
   if (p.state === "finished" || p.state === "failed" || p.state === "idle") return "ready";
   return p.state;
 }
-const stateLabels = { bed: "remove print" };
-const resultLabels = { finished: "finished", failed: "failed", canceled: "stopped" };
+const stateLabels = { bed: say("remove print") };
+const resultLabels = { finished: say("finished"), failed: say("failed"), canceled: say("stopped") };
 
 // An offline printer shows nothing of what it last reported (it may have
 // changed since): only since when it is off and a print the farm knows is
@@ -59,18 +80,18 @@ function offlineText(p) {
   if (p.offline_since) {
     const d = new Date(p.offline_since);
     const today = d.toDateString() === new Date().toDateString();
-    parts.push(`Off since ${today ? "" : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " "}${fmtClock(d)}`);
+    parts.push(say`Off since ${today ? "" : (region ? region.date(d, { year: false }) : d.toLocaleDateString([], { day: "numeric", month: "short" })) + " "}${fmtClock(d)}`);
   }
-  if (p.bed_job) parts.push(`on the bed: ${p.bed_job.name} (${resultLabels[p.bed_job.result] || p.bed_job.result})`);
+  if (p.bed_job) parts.push(say`on the bed: ${p.bed_job.name} (${resultLabels[p.bed_job.result] || p.bed_job.result})`);
   return parts.join(" - ") || "\u00a0";
 }
 
 function jobText(p, fs) {
   if (fs === "offline") return offlineText(p);
-  if (fs === "bed") return `Take off the bed: ${p.bed_job.name} (${resultLabels[p.bed_job.result] || p.bed_job.result})`;
-  if (fs === "calibrating") return "Calibration" + (p.stage ? `: ${p.stage}` : "");
+  if (fs === "bed") return say`Take off the bed: ${p.bed_job.name} (${resultLabels[p.bed_job.result] || p.bed_job.result})`;
+  if (fs === "calibrating") return say("Calibration") + (p.stage ? `: ${fromServer(p.stage)}` : "");
   if (fs === "ready") return "\u00a0";
-  if (p.stage && busyStates.includes(fs)) return `${p.job || ""} - ${p.stage}`;
+  if (p.stage && busyStates.includes(fs)) return `${p.job || ""} - ${fromServer(p.stage)}`;
   return p.job || "\u00a0";
 }
 
@@ -103,12 +124,12 @@ function renderTemps(box, p) {
   if (p.online) {
     const exs = p.extruders && p.extruders.length ? p.extruders : [{ temp: p.nozzle_temp, target: p.nozzle_target }];
     for (const ex of exs) {
-      const name = ex.label ? `Nozzle ${ex.label}` : "Nozzle";
+      const name = ex.label ? say`Nozzle ${ex.label}` : say("Nozzle");
       const dia = ex.nozzle_diameter ? ` ${ex.nozzle_diameter}` : "";
       parts.push(span(`${name}${dia}: ${temp(ex.temp, ex.target)}\u00b0`));
     }
-    parts.push(span(`Bed ${temp(p.bed_temp, p.bed_target)}\u00b0`));
-    if (p.chamber_temp) parts.push(span(`Chamber ${Math.round(p.chamber_temp)}\u00b0`));
+    parts.push(span(say`Bed ${temp(p.bed_temp, p.bed_target)}\u00b0`));
+    if (p.chamber_temp) parts.push(span(say`Chamber ${Math.round(p.chamber_temp)}\u00b0`));
   }
   box.replaceChildren(...parts);
 }
@@ -122,7 +143,7 @@ const LINK_ICON = '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" str
 // What is left by the farm's own count (spools with a chip); "?": counted as new, may have been used before.
 function farmLeft(t) {
   const s = t.spool;
-  return s && s.left_g !== undefined && !s.empty ? `${s.left_g} g${s.guess ? "?" : ""}` : "";
+  return s && s.left_g !== undefined && !s.empty ? `${grams(s.left_g)}${s.guess ? "?" : ""}` : "";
 }
 
 function trayEl(t, label) {
@@ -133,18 +154,18 @@ function trayEl(t, label) {
   const unsure = unset || !!t.unverified;
   const d = document.createElement("div");
   d.className = "tray" + (t.empty && !unset ? " empty" : "") + (unsure ? " unset" : "") + (t.active ? " active" : "");
-  d.title = (t.empty && t.active) ? `${label}: loaded, filament type not set`
-    : t.unidentified ? `${label}: filament in, but the printer does not know what it is`
-    : t.empty ? `${label}: empty`
+  d.title = (t.empty && t.active) ? say`${label}: loaded, filament type not set`
+    : t.unidentified ? say`${label}: filament in, but the printer does not know what it is`
+    : t.empty ? say`${label}: empty`
     : [
-        `${label}: ${t.brand || t.type} #${t.color}${t.rfid ? " (spool with a chip)" : ""}`,
-        t.unverified && "Spool changed, not confirmed: the printer may show the old spool",
-        t.linked && `Linked ${t.linked}: when one runs out the printer goes on with the next`,
-        farmLeft(t) && `Left by the farm's count: ${farmLeft(t)}`,
-        t.remain_g >= 0 && `Left by the printer: ~${t.remain_g} g of ${t.weight_g} g`,
-        t.profile_id && `Profile: ${t.profile_id}${t.product_id ? " / " + t.product_id : ""}`,
-        t.nozzle_min && `Nozzle: ${t.nozzle_min}-${t.nozzle_max}\u00b0`,
-        t.spool_uuid && `Spool: ${t.spool_uuid}`,
+        `${label}: ${t.brand || t.type} #${t.color}${t.rfid ? say(" (spool with a chip)") : ""}`,
+        t.unverified && say("Spool changed, not confirmed: the printer may show the old spool"),
+        t.linked && say`Linked ${t.linked}: when one runs out the printer goes on with the next`,
+        farmLeft(t) && say`Left by the farm's count: ${farmLeft(t)}`,
+        t.remain_g >= 0 && say`Left by the printer: ~${grams(t.remain_g)} of ${grams(t.weight_g)}`,
+        t.profile_id && say`Profile: ${t.profile_id}${t.product_id ? " / " + t.product_id : ""}`,
+        t.nozzle_min && say`Nozzle: ${t.nozzle_min}-${t.nozzle_max}\u00b0`,
+        t.spool_uuid && say`Spool: ${t.spool_uuid}`,
       ].filter(Boolean).join("\n");
   const sw = document.createElement("div");
   sw.className = "sw";
@@ -181,7 +202,7 @@ function renderTrays(box, p) {
     }
     const g = document.createElement("div");
     g.className = "ams";
-    g.title = [u.serial && `Serial ${u.serial}`, u.firmware && `FW ${u.firmware}`].filter(Boolean).join("\n");
+    g.title = [u.serial && say`Serial ${u.serial}`, u.firmware && `FW ${u.firmware}`].filter(Boolean).join("\n");
     g.append(span(head, "ams-head"), slots);
     groups.push(g);
   });
@@ -189,10 +210,10 @@ function renderTrays(box, p) {
   if (ext.length) {
     const slots = document.createElement("div");
     slots.className = "slots";
-    for (const t of ext) slots.append(trayEl(t, dual ? `Ext ${extLabel(p, t.extruder)}` : "Ext"));
+    for (const t of ext) slots.append(trayEl(t, dual ? say`Ext ${extLabel(p, t.extruder)}` : "Ext"));
     const g = document.createElement("div");
     g.className = "ams";
-    g.append(span("External", "ams-head"), slots);
+    g.append(span(say("External"), "ams-head"), slots);
     groups.push(g);
   }
   box.replaceChildren(...groups);
@@ -204,7 +225,7 @@ function problems(p) { // sorted: most severe first
   if (!p.online) return out; // what an offline printer last reported may be gone
   const hidden = new Set(hiddenErrors[p.id] || []); // hidden by the operator ("Hide")
   if (p.print_error && p.print_error_level !== "ignore" && !hidden.has(p.print_error)) {
-    out.push({ code: p.print_error, text: p.print_error_text ? `Print error: ${p.print_error_text}` : `Print error ${p.print_error}`, level: p.print_error_level || "critical" });
+    out.push({ code: p.print_error, text: p.print_error_text ? say`Print error: ${p.print_error_text}` : `Print error ${p.print_error}`, level: p.print_error_level || "critical" });
   }
   for (const e of p.errors || []) if (e.level !== "ignore" && !hidden.has(e.code)) out.push(e);
   out.sort((a, b) => (LEVEL_RANK[b.level] || 0) - (LEVEL_RANK[a.level] || 0));
@@ -224,13 +245,13 @@ function renderCard(p) {
   const fs = farmState(p);
   el.className = `card s-${fs}` + (problems(p).some(e => e.level === "critical" || e.level === "warning") ? " has-error" : "") +
     (alarmIDs.has(p.id) ? " alarm" : "");
-  el.title = [p.serial && `Serial ${p.serial}`, p.mac && `MAC ${p.mac}`, p.firmware && `FW ${p.firmware}`]
+  el.title = [p.serial && say`Serial ${p.serial}`, p.mac && `MAC ${p.mac}`, p.firmware && `FW ${p.firmware}`]
     .filter(Boolean).join("\n");
   const model = p.product_name || [p.brand, p.model].filter(Boolean).join(" ");
   const nameEl = el.querySelector(".name");
   nameEl.replaceChildren(span(p.label || "?", "label"), document.createTextNode(p.name || model || p.id));
   el.querySelector(".model").textContent = [model, p.host].filter(Boolean).join(" - ");
-  el.querySelector(".badge").textContent = stateLabels[fs] || fs;
+  el.querySelector(".badge").textContent = stateLabels[fs] || say(fs);
   el.querySelector(".job").textContent = jobText(p, fs);
   const off = fs === "offline";
   renderProgress(el, p);
@@ -270,6 +291,7 @@ function renderProgress(el, p) {
   el.querySelector(".pct").textContent = active ? `${v.toFixed(2)}%` : `${p.progress || 0}%`;
 }
 
+// Several printers are "ready" in the plural in some languages: that is the word of the pages' filter button.
 function renderSummary() {
   const counts = {};
   for (const p of printers.values()) { const s = farmState(p); counts[s] = (counts[s] || 0) + 1; }
@@ -279,7 +301,7 @@ function renderSummary() {
     const e = document.createElement("span");
     const b = document.createElement("b");
     b.textContent = counts[s];
-    e.append(b, document.createTextNode(stateLabels[s] || s));
+    e.append(b, document.createTextNode(s === "ready" && counts[s] > 1 ? say("Ready").toLowerCase() : stateLabels[s] || say(s)));
     return e;
   }));
 }
@@ -301,9 +323,9 @@ function eventMessage(e) {
   const code = e.data && e.data.code;
   const r = code && rules[code];
   if (r && r.note && /^(cleared: )?HMS [0-9A-F_]+$/i.test(e.message)) {
-    return (e.kind === "hms_cleared" ? "cleared: " : "") + r.note;
+    return (e.kind === "hms_cleared" ? say("cleared: ") : "") + r.note;
   }
-  return e.message;
+  return fromServer(e.message);
 }
 
 function addEvent(e, prepend = true) {
@@ -340,7 +362,7 @@ let orderMode = localStorage.getItem("monitor.order") || "state";
 const ETA_SLACK = 5; // minutes: printing cards swap only for a bigger gap
 let shownOrder = []; // ids, as on screen
 function renderOrderBtn() {
-  orderBtn.textContent = orderMode === "state" ? "Order: by state" : "Order: as added";
+  orderBtn.textContent = orderMode === "state" ? say("Order: by state") : say("Order: as added");
   orderBtn.classList.toggle("on", orderMode === "state");
 }
 orderBtn.onclick = () => {
@@ -451,7 +473,7 @@ function connect() {
   ws.onopen = async () => {
     if (wasConnected) { location.reload(); return; } // the server restarted: maybe a new version
     wasConnected = true;
-    conn.textContent = "live";
+    conn.textContent = say("live");
     conn.className = "conn ok";
     await loadRules();
     loadEvents();
@@ -459,7 +481,7 @@ function connect() {
   };
   ws.onclose = () => {
     if (sock !== ws) return; // an older socket
-    conn.textContent = "reconnecting";
+    conn.textContent = say("reconnecting");
     conn.className = "conn bad";
     clearTimeout(retryTimer);
     retryTimer = setTimeout(connect, 1000);
@@ -519,13 +541,13 @@ function openCamera(p, live) {
 function showCamera(live) {
   const p = viewerPrinter;
   const base = `/api/printers/${encodeURIComponent(p.id)}/camera/`;
-  viewerState.textContent = live ? "live, connecting..." : "taking a picture...";
+  viewerState.textContent = live ? say("live, connecting...") : say("taking a picture...");
   viewerImg.onload = () => {
-    viewerState.textContent = live ? "live" : `snapshot ${new Date().toLocaleTimeString()}`;
+    viewerState.textContent = live ? say("live") : say`snapshot ${fmtClock(new Date())}`;
   };
   viewerImg.onerror = async () => {
     if (viewer.hidden) return;
-    let msg = "no picture";
+    let msg = say("no picture");
     try {
       const r = await fetch(base + (live ? "live" : "snapshot"), { method: "GET", headers: { Accept: "application/json" } });
       if (!r.ok) msg = (await r.json()).error || r.statusText;
@@ -637,7 +659,7 @@ function renderCams(force = false) {
     }
     camShown = ids;
     camsEl.replaceChildren(...ids.map(id => tileOf(id).el));
-    if (!ids.length) camsEl.replaceChildren(span("No printer is online.", "cams-empty"));
+    if (!ids.length) camsEl.replaceChildren(span(say("No printer is online."), "cams-empty"));
     layoutCams();
   }
   for (const id of ids) renderTile(printers.get(id));
@@ -650,7 +672,7 @@ function tileOf(id) {
   t = { el, url: "", at: 0, busy: false, error: "", next: 0, liveOn: false };
   tiles.set(id, t);
   el.onclick = () => openCamera(printers.get(id), true);
-  el.title = "Open the live view";
+  el.title = say("Open the live view");
   if (camMode === "live") startLive(id, t);
   return t;
 }
@@ -659,13 +681,13 @@ function startLive(id, t) {
   const img = t.el.querySelector("img");
   t.liveOn = true;
   img.onerror = async () => {
-    let msg = "no picture";
+    let msg = say("no picture");
     try {
       const r = await fetch(`/api/printers/${encodeURIComponent(id)}/camera/live`, { headers: { Accept: "application/json" } });
       if (!r.ok) msg = (await r.json()).error || r.statusText;
       else r.body?.cancel();
     } catch (e) { msg = String(e); }
-    t.error = msg + " - trying again...";
+    t.error = msg + say(" - trying again...");
     renderTile(printers.get(id));
     setTimeout(() => { if (tiles.get(id) === t && camMode === "live" && view === "cameras") startLive(id, t); }, 10000);
   };
@@ -681,7 +703,7 @@ function renderTile(p) {
   el.className = `tile s-${fs}` + (alarmIDs.has(p.id) ? " alarm" : "");
   el.querySelector(".tile-name").replaceChildren(span(p.label || "?", "label"),
     document.createTextNode(p.name || p.product_name || p.model || p.id));
-  el.querySelector(".badge").textContent = stateLabels[fs] || fs;
+  el.querySelector(".badge").textContent = stateLabels[fs] || say(fs);
   const busy = p.state === "printing" || p.state === "paused" || p.state === "calibrating";
   el.querySelector(".tile-job").textContent = fs === "bed" || busy ? jobText(p, fs) : "";
   el.querySelector(".tile-pct").textContent = busy ? `${p.progress || 0}%` : "";
@@ -690,10 +712,10 @@ function renderTile(p) {
   el.querySelector(".fill").style.width = `${exactProgress(p)}%`;
   const msg = el.querySelector(".tile-msg");
   const hasPicture = camMode === "live" ? t.at > 0 : !!t.url;
-  msg.textContent = t.error || (hasPicture ? "" : (camMode === "live" ? "connecting..." : "taking a picture..."));
+  msg.textContent = t.error || (hasPicture ? "" : (camMode === "live" ? say("connecting...") : say("taking a picture...")));
   msg.classList.toggle("over", !!t.error && hasPicture);
   const s = Math.round((Date.now() - t.at) / 1000);
-  el.querySelector(".tile-age").textContent = camMode === "snapshots" && t.at ? (s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`) : "";
+  el.querySelector(".tile-age").textContent = camMode === "snapshots" && t.at ? (s < 60 ? say`${s} s ago` : say`${Math.round(s / 60)} min ago`) : "";
 }
 
 async function takeShot(id, t) {
@@ -766,7 +788,7 @@ const finishedBed = t => t.kind === "bed" && t.bed && t.bed.result === "finished
 const soundBlocked = () => soundOn && (!audio || audio.state !== "running");
 function renderSoundBtn() {
   const blocked = soundBlocked();
-  soundBtn.textContent = !soundOn ? "Sound: off" : blocked ? "Sound: click to allow" : "Sound: on";
+  soundBtn.textContent = !soundOn ? say("Sound: off") : blocked ? say("Sound: click to allow") : say("Sound: on");
   soundBtn.classList.toggle("on", soundOn && !blocked);
   soundBtn.classList.toggle("blocked", blocked);
 }
@@ -831,15 +853,15 @@ function chime() {
 function alertWhat(t) {
   switch (t.kind) {
     case "stopped":
-      if (t.auto && t.auto.state === "resuming") return "resuming: heats and feeds the filament";
-      if (t.runout && t.slot && t.auto && t.auto.state !== "failed") return `filament ran out in ${t.slot.name} - put a spool in, the print goes on by itself`;
-      if (t.runout && t.slot) return `filament ran out in ${t.slot.name} - put a spool in, press Resume`;
-      return t.reason ? `paused: ${t.reason}` : "print paused";
-    case "error": return t.reason || "error";
-    case "spool": return t.ask ? `spool in ${t.ask.slot_name} changed - say what it is` : "say what the spool is";
+      if (t.auto && t.auto.state === "resuming") return say("resuming: heats and feeds the filament");
+      if (t.runout && t.slot && t.auto && t.auto.state !== "failed") return say`filament ran out in ${t.slot.name} - put a spool in, the print goes on by itself`;
+      if (t.runout && t.slot) return say`filament ran out in ${t.slot.name} - put a spool in, press Resume`;
+      return t.reason ? say`paused: ${fromServer(t.reason)}` : say("print paused");
+    case "error": return fromServer(t.reason) || say("error");
+    case "spool": return t.ask ? say`spool in ${t.ask.slot_name} changed - say what it is` : say("say what the spool is");
     case "bed":
-      if (t.level === "critical") return `printer stopped the print${t.reason ? `: ${t.reason}` : ""} - check it, then clear the plate`;
-      return `finished ${t.bed ? t.bed.name : ""} - take it off the plate`;
+      if (t.level === "critical") return say`printer stopped the print${t.reason ? `: ${fromServer(t.reason)}` : ""} - check it, then clear the plate`;
+      return say`finished ${t.bed ? t.bed.name : ""} - take it off the plate`;
     default: return t.kind;
   }
 }
@@ -853,7 +875,7 @@ function renderAlerts() {
     a.className = finishedBed(t) ? "alert done" + (freshBeds.has(t.id) ? " fresh" : "") : `alert ${t.level}`;
     a.href = "/#/operator";
     a.target = "_blank";
-    a.title = "Open the operator page";
+    a.title = say("Open the operator page");
     const mins = Math.max(0, Math.floor((Date.now() - Date.parse(t.since)) / 60000));
     const who = document.createElement("b");
     who.textContent = p ? `#${p.label || "?"} ${p.name || p.product_name || p.model || ""}`.trim() : "Printer";

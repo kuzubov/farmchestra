@@ -2,9 +2,11 @@
   // One slicer project per variant: the farm switches it to the other printer models with the
   // OrcaSlicer presets the Orca plugin sends ("Send to farm"). Here: what presets the farm has for
   // each printer model, and which slicer slices the projects of each model.
+  import { say } from '../lib/lang';
   import { clearPresets, getPresets, getSlicers, setSlicers } from '../lib/api';
   import type { PresetInfo, PresetModel, SlicerKind, SlicersInfo } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
+  import { fmtDateTime } from '../lib/units';
 
   let info = $state<PresetInfo | null>(null);
   let models = $state<PresetModel[]>([]);
@@ -32,7 +34,7 @@
   async function save() {
     try {
       slicers = await setSlicers(Object.entries(choice).map(([model, slicer]) => ({ model, slicer })));
-      toast('ok', 'Saved: projects are sliced again with the chosen slicers');
+      toast('ok', say('Saved: projects are sliced again with the chosen slicers'));
     } catch (err) {
       toast('error', (err as Error).message, 8000);
     }
@@ -66,7 +68,7 @@
   {:else if info && slicers}
     <p class="small">
       {#if info.updated_at && info.machines}
-        Presets from {info.slicer || 'the slicer'} {info.slicer_version ?? ''}, {new Date(info.updated_at).toLocaleString()}:
+        Presets from {info.slicer || say('the slicer')} {info.slicer_version ?? ''}, {fmtDateTime(info.updated_at, { year: true })}:
         {info.machines} printer, {info.processes} process, {info.filaments} filament presets.
         {#if confirmClear}
           <span class="warn">Forget all presets?</span>
@@ -79,6 +81,7 @@
         <span class="warn">No presets yet: projects print only on their own printer model.</span>
       {/if}
     </p>
+    <div class="scroll">
     <table class="small">
       <thead>
         <tr><th>Printer model</th><th>Slicer for its own projects</th><th>Presets for switching to it</th></tr>
@@ -109,6 +112,7 @@
         {/each}
       </tbody>
     </table>
+    </div>
     <p class="row">
       <button class="primary" disabled={!changed} onclick={save}>Save</button>
       <span class="dim small"
@@ -133,6 +137,9 @@
     align-items: center;
     gap: 8px;
     margin: 8px 0;
+  }
+  .scroll {
+    overflow-x: auto;
   }
   table {
     border-collapse: collapse;

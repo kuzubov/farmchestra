@@ -82,12 +82,24 @@ To replace a running build: stop the server cleanly (`curl -X POST localhost:808
 gofmt -l .                     # no output
 go vet ./...
 go test ./...
-cd web && npm run check
+cd web && npm run check                # types, and every text translated (see Texts and languages)
 python build/check_themes.py           # every theme of the UI is readable (contrast)
 python build/third_party.py --check    # after dependency changes: python build/third_party.py
 ```
 
 CI runs the same on every pull request.
+
+## Texts and languages
+
+Write every text in English in the code; the English text is the key of its translation.
+
+- Svelte markup needs nothing: the build wraps the texts. In scripts use `` say`Added: ${n}` `` or `plural(n, '{0} plate', '{0} plates')` from
+  `web/src/lib/lang.ts`. Whole sentences only, never pieces glued together: other languages order words differently.
+- What the server says stays English in Go; a message a person sees gets a line in `web/build/lang-server.json`, with `{0}`, `{1}` for the values.
+- `cd web`, then `node build/lang.js` checks all, `node build/lang.js list de` prints what German lacks, and `node build/lang.js add de file.json`
+  adds translations from `{"English text": "translation"}`. The catalogs `web/public/lang/*.js` are written by this tool (ASCII, so accents are `\u` codes).
+- A correction of a wording is welcome: change it with `add`. A new language is a catalog, a line in `languages` of `web/public/region.js`
+  and its file name in `internal/web/server.go`.
 
 ## Layout
 

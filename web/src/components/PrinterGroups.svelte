@@ -1,6 +1,7 @@
 <script lang="ts">
   // Printer groups: "all printers" and one group per model are automatic; the user
   // makes their own groups from any printers. Print projects will refer to groups.
+  import { plural, say } from '../lib/lang';
   import { deleteGroup, listGroups, saveGroup } from '../lib/api';
   import type { PrinterGroup } from '../lib/api';
   import { live } from '../lib/live.svelte';
@@ -57,7 +58,7 @@
     try {
       const printer_ids = live.list.filter((p) => editing?.members[p.id]).map((p) => p.id);
       const g = await saveGroup({ id: editing.id, name: editing.name, printer_ids });
-      toast('ok', `Group "${g.name}" saved`);
+      toast('ok', say`Group "${g.name}" saved`);
       editing = null;
       await load();
     } catch (err) {
@@ -71,7 +72,7 @@
     confirmDelete = null;
     try {
       await deleteGroup(g.id);
-      toast('ok', `Group "${g.name}" deleted`);
+      toast('ok', say`Group "${g.name}" deleted`);
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -93,9 +94,9 @@
     {#each groups as g (g.id)}
       <li>
         <div class="head">
-          <b>{g.name}</b>
-          <span class="kind {g.kind}">{g.kind === 'custom' ? 'own' : 'auto'}</span>
-          <span class="dim small">{g.printer_ids.length} printer{g.printer_ids.length === 1 ? '' : 's'}</span>
+          <b>{g.kind === 'all' ? say(g.name) : g.name}</b>
+          <span class="kind {g.kind}">{g.kind === 'custom' ? say('own') : say('auto')}</span>
+          <span class="dim small">{plural(g.printer_ids.length, '{0} printer', '{0} printers')}</span>
           {#if g.kind === 'custom'}
             <span class="acts">
               {#if confirmDelete === g.id}
@@ -149,7 +150,7 @@
       </div>
       <div class="buttons">
         <button class="primary" type="submit" disabled={saving || !editing.name.trim()}
-          >{saving ? 'Saving...' : editing.id ? 'Save' : 'Create group'}</button
+          >{saving ? say('Saving...') : editing.id ? say('Save') : say('Create group')}</button
         >
         <button type="button" onclick={() => (editing = null)}>Cancel</button>
       </div>

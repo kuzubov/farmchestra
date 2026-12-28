@@ -1,8 +1,10 @@
 <script lang="ts">
   // The camera window: a single snapshot (no updates, for a busy network) or a
   // live view that runs while the window is open (closing it stops the stream).
+  import { say } from '../lib/lang';
   import { camera, closeCamera } from '../lib/camera.svelte';
   import { displayName } from '../lib/format';
+  import { fmtClock } from '../lib/units';
 
   let status = $state('');
   let src = $state('');
@@ -11,7 +13,7 @@
   const base = $derived(p ? `/api/printers/${encodeURIComponent(p.id)}/camera/` : '');
 
   function show(live: boolean) {
-    status = live ? 'live, connecting...' : 'taking a picture...';
+    status = live ? say('live, connecting...') : say('taking a picture...');
     src = `${base}${live ? 'live' : 'snapshot'}?t=${Date.now()}`;
   }
 
@@ -23,12 +25,12 @@
   });
 
   function loaded() {
-    status = camera.live ? 'live' : `snapshot ${new Date().toLocaleTimeString()}`;
+    status = camera.live ? 'live' : say`snapshot ${fmtClock(new Date(), true)}`;
   }
 
   async function failed() {
     if (!p) return;
-    let msg = 'no picture';
+    let msg = say('no picture');
     try {
       const r = await fetch(`${base}${camera.live ? 'live' : 'snapshot'}`, { headers: { Accept: 'application/json' } });
       if (!r.ok) msg = (await r.json().catch(() => ({}))).error || r.statusText;

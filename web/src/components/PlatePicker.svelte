@@ -3,11 +3,13 @@
   // the plate's marker, or seen by the camera. "Check" asks the printer. When
   // the farm has plates of the type entered one by one, the plate itself and its
   // side up are chosen too (the farm counts what each one prints).
+  import { say } from '../lib/lang';
   import { checkPlate, listPlateTypes, setPlate, setPlateUnit } from '../lib/api';
   import { loadPlateUnits, plateUnits } from '../lib/plateUnits.svelte';
   import Icon from './Icon.svelte';
   import { toast } from '../lib/toasts.svelte';
   import type { PlateType, Status } from '../lib/types';
+  import { fmtClock, fmtDate } from '../lib/units';
 
   let { p, compact = false }: { p: Status; compact?: boolean } = $props();
   let types = $state<PlateType[]>([]);
@@ -30,9 +32,9 @@
     types.filter((t) => t.common || t.id === current).concat(types.filter((t) => !t.common && t.id !== current)),
   );
   const source: Record<string, string> = {
-    manual: 'set by hand',
-    printer: 'read by the printer',
-    camera: 'seen by the camera',
+    manual: say('set by hand'),
+    printer: say('read by the printer'),
+    camera: say('seen by the camera'),
   };
   const busyPrinter = $derived(['printing', 'preparing', 'paused', 'calibrating'].includes(p.state));
 
@@ -40,7 +42,7 @@
     const d = new Date(at);
     if (isNaN(d.getTime()) || d.getFullYear() < 2000) return '';
     const same = d.toDateString() === new Date().toDateString();
-    return same ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString();
+    return same ? fmtClock(d) : fmtDate(d);
   }
 
   async function choose(e: Event) {
@@ -123,8 +125,8 @@
         class="small-btn"
         disabled={checking || busyPrinter}
         title={p.reads_plate
-          ? 'Check the plate: the printer reads the plate marker (the head moves; a printer that is not homed homes first, about a minute)'
-          : 'Check the plate: the bed moves up into the camera view and the camera tells a blue plate from a black one (homes first when needed, about a minute)'}
+          ? say('Check the plate: the printer reads the plate marker (the head moves; a printer that is not homed homes first, about a minute)')
+          : say('Check the plate: the bed moves up into the camera view and the camera tells a blue plate from a black one (homes first when needed, about a minute)')}
         aria-label="Check plate"
         onclick={check}><Icon name={checking ? 'loader-circle' : 'scan-search'} size={14} spin={checking} /></button
       >

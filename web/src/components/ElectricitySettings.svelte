@@ -1,10 +1,12 @@
 <script lang="ts">
   // Electricity for the cost price: one price per kWh and, per printer model, what a printer draws
   // when idle (on, not printing) and while printing. Every printer of a model counts the same.
+  import { say } from '../lib/lang';
   import { onMount } from 'svelte';
   import { getCostSettings, saveCostSettings } from '../lib/api';
   import type { CostSettings } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
+  import { fmtNum } from '../lib/units';
 
   let set = $state<CostSettings | null>(null);
   let saving = $state(false);
@@ -31,7 +33,7 @@
         idle_watts: num(set.idle_watts ?? {}),
       });
       dirty = false;
-      toast('ok', 'Electricity saved');
+      toast('ok', say('Electricity saved'));
     } catch (err) {
       toast('error', (err as Error).message, 7000);
     } finally {
@@ -68,7 +70,7 @@
             <td class="num">
               <input class="mono w-num" type="number" step="5" min="0" bind:value={set.watts[m]} oninput={() => (dirty = true)} />
             </td>
-            <td class="num dim">{((Number(set.watts[m]) * 24) / 1000 * Number(set.kwh_price)).toFixed(2)} {set.currency}</td>
+            <td class="num dim">{fmtNum(((Number(set.watts[m]) * 24) / 1000) * Number(set.kwh_price), 2)} {set.currency}</td>
           </tr>
         {/each}
       </tbody>
@@ -78,7 +80,7 @@
       print (meter kWh / print hours). Every printer of a model uses these. Metered prints (Manager &gt; Reports &gt;
       Cost price &gt; Electricity) keep their own exact kWh and show the average watts to put here.
     </p>
-    <button class="primary" disabled={saving || !dirty} onclick={save}>{saving ? 'Saving...' : 'Save'}</button>
+    <button class="primary" disabled={saving || !dirty} onclick={save}>{saving ? say('Saving...') : say('Save')}</button>
   {:else}
     <p class="dim">Loading...</p>
   {/if}

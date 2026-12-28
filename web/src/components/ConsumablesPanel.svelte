@@ -4,6 +4,7 @@
   // countdown to the change when a limit is set. "Replaced" records a new one
   // with the same name and limits. The PTFE tubes of the slots are in the
   // slots panel.
+  import { say } from '../lib/lang';
   import {
     consumableLeft,
     consumableWear,
@@ -18,6 +19,7 @@
   import { toast } from '../lib/toasts.svelte';
   import type { Status } from '../lib/types';
   import PurchasePick from './PurchasePick.svelte';
+  import { fmtDate, fmtKg, hoursNum } from '../lib/units';
 
   let { p }: { p: Status } = $props();
   let list = $state<Consumable[]>([]);
@@ -78,25 +80,25 @@
       if (f.mode === 'new') await installConsumable(p.id, body);
       else await updateConsumable(f.id, body);
       form = null;
-    }, 'Saved');
+    }, say('Saved'));
   }
 
   function replaced(c: Consumable) {
-    if (!confirm(`Record a new "${c.name}"? It counts from now; the limits stay.`)) return;
-    void act(() => installConsumable(p.id, { name: c.name }), `New ${c.name} recorded`);
+    if (!confirm(say`Record a new "${c.name}"? It counts from now; the limits stay.`)) return;
+    void act(() => installConsumable(p.id, { name: c.name }), say`New ${c.name} recorded`);
   }
   function takeOff(c: Consumable) {
-    if (!confirm(`Stop tracking "${c.name}" on this printer?`)) return;
-    void act(() => removeConsumable(c.id), 'Taken off');
+    if (!confirm(say`Stop tracking "${c.name}" on this printer?`)) return;
+    void act(() => removeConsumable(c.id), say('Taken off'));
   }
   function forget(c: Consumable) {
-    if (!confirm(`Delete the record of "${c.name}" (made by mistake)?`)) return;
-    void act(() => deleteConsumable(c.id), 'Deleted');
+    if (!confirm(say`Delete the record of "${c.name}" (made by mistake)?`)) return;
+    void act(() => deleteConsumable(c.id), say('Deleted'));
   }
 
-  const hours = (s: number) => (s / 3600 >= 10 ? Math.round(s / 3600) : (s / 3600).toFixed(1));
-  const kg = (g: number) => (g / 1000).toFixed(g >= 10000 ? 1 : 2);
-  const day = (t: string) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  const hours = (s: number) => hoursNum(s / 3600);
+  const kg = (g: number) => fmtKg(g);
+  const day = (t: string) => fmtDate(t);
 </script>
 
 <section class="panel">
@@ -109,7 +111,7 @@
     <div class="part">
       <div class="row">
         <b>{c.name}</b>
-        <span class="dim small">since {day(c.installed_at)} &middot; {c.prints} prints &middot; {hours(c.print_s)} h &middot; {kg(c.used_g)} kg</span>
+        <span class="dim small">since {day(c.installed_at)} &middot; {c.prints} prints &middot; {hours(c.print_s)} h &middot; {kg(c.used_g)}</span>
         <span class="spacer"></span>
         <button class="link" onclick={() => startEdit(c)}>edit</button>
         <button class="small" disabled={busy} onclick={() => replaced(c)}>Replaced</button>
@@ -117,7 +119,7 @@
       {#if c.limit_h > 0 || c.limit_kg > 0}
         <div class="wear" class:warn={w >= 0.8 && w < 1} class:bad={w >= 1}>
           <div class="bar"><div class="fill" style:width={`${Math.min(100, w * 100)}%`}></div></div>
-          <span class="small">{w >= 1 ? 'time to change' : `${consumableLeft(c)} left`}</span>
+          <span class="small">{w >= 1 ? say('time to change') : say`${consumableLeft(c)} left`}</span>
         </div>
       {/if}
       {#if c.note}<div class="dim small">{c.note}</div>{/if}
@@ -145,7 +147,7 @@
       <PurchasePick kind="part" bind:value={form.purchase_item_id} />
       <label>Note <input bind:value={form.note} maxlength="500" placeholder="optional" /></label>
       <div class="btns">
-        <button class="primary" disabled={busy}>{busy ? '...' : 'Save'}</button>
+        <button class="primary" disabled={busy}>{busy ? '...' : say('Save')}</button>
         <button type="button" onclick={() => (form = null)}>Cancel</button>
         {#if form.mode === 'edit'}
           {@const c = on.find((x) => x.id === form?.id)}
@@ -160,13 +162,13 @@
   {/if}
 
   {#if earlier.length}
-    <button class="link small" onclick={() => (showEarlier = !showEarlier)}>{showEarlier ? 'Hide' : 'Show'} earlier parts ({earlier.length})</button>
+    <button class="link small" onclick={() => (showEarlier = !showEarlier)}>{showEarlier ? say('Hide') : say('Show')} earlier parts ({earlier.length})</button>
     {#if showEarlier}
       <ul class="small">
         {#each earlier as c (c.id)}
           <li>
             {c.name}: {day(c.installed_at)} - {day(c.removed_at ?? '')}
-            <span class="dim">&middot; {c.prints} prints &middot; {hours(c.print_s)} h &middot; {kg(c.used_g)} kg</span>
+            <span class="dim">&middot; {c.prints} prints &middot; {hours(c.print_s)} h &middot; {kg(c.used_g)}</span>
           </li>
         {/each}
       </ul>

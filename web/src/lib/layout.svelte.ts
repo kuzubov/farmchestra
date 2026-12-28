@@ -2,6 +2,7 @@
 // open. It is kept on the server and belongs to the page, so all printers and
 // all browsers show the same. This browser remembers the last one, only so
 // that the page does not jump while the server answers.
+import { say } from './lang';
 import { getLayout, saveLayout, type LayoutBlock } from './api';
 import { toast } from './toasts.svelte';
 
@@ -63,7 +64,7 @@ export class PageLayout {
     // One after the other, so that the last change wins.
     this.#saving = this.#saving
       .then(() => saveLayout(this.#page, send))
-      .catch((err) => toast('error', `The layout is not saved: ${(err as Error).message}`, 7000));
+      .catch((err) => toast('error', say`The layout is not saved: ${(err as Error).message}`, 7000));
   }
 
   toggle(id: string) {

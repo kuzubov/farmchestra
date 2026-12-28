@@ -1,5 +1,7 @@
 <script lang="ts">
   // Printer storage: usage by category, scan, file browser with deletion.
+  import { serverText } from '../lib/region.svelte';
+  import { plural, say } from '../lib/lang';
   import { live } from '../lib/live.svelte';
   import { scanStorage } from '../lib/api';
   import { fmtAgo, fmtBytes, storageCategories, storageProblem } from '../lib/format';
@@ -45,18 +47,18 @@
       <span class="dim small">scanned {fmtAgo(s.scanned_at, live.now)}</span>
     {/if}
     <div class="spacer"></div>
-    <button disabled={scanning || !p.online} onclick={scan}>{scanning ? 'Scanning...' : 'Scan now'}</button>
+    <button disabled={scanning || !p.online} onclick={scan}>{scanning ? say('Scanning...') : say('Scan now')}</button>
     <button disabled={!p.online} class:on={browsing} onclick={() => (browsing = !browsing)}>
-      {browsing ? 'Hide files' : 'Browse files'}
+      {browsing ? say('Hide files') : say('Browse files')}
     </button>
   </div>
 
   {#if showTask}<StorageTaskView t={p.storage_task!} />{/if}
   {#if problem}<div class="problem">{problem}</div>{/if}
-  {#if s?.error}<div class="problem">Last scan failed: {s.error}</div>{/if}
+  {#if s?.error}<div class="problem">Last scan failed: {serverText(s.error)}</div>{/if}
 
   {#if !s}
-    <div class="dim">{p.online ? 'Not scanned yet' : 'Printer is offline'}</div>
+    <div class="dim">{p.online ? say('Not scanned yet') : say('Printer is offline')}</div>
   {:else}
     <div class="summary">
       {#if s.total > 0}
@@ -82,7 +84,7 @@
         <li>
           <span class="sw cat-{c.id}"></span>
           {storageCategories[c.id] ?? c.id}
-          <span class="dim">{fmtBytes(c.bytes)} &middot; {c.files} file{c.files === 1 ? '' : 's'}</span>
+          <span class="dim">{fmtBytes(c.bytes)} &middot; {plural(c.files, '{0} file', '{0} files')}</span>
         </li>
       {/each}
       {#if s.total > 0 && s.used > s.categories.reduce((a, c) => a + c.bytes, 0)}

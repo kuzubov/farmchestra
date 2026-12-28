@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { say } from './lib/lang';
   import { live } from './lib/live.svelte';
   import { router } from './lib/router.svelte';
   import Printers from './pages/Printers.svelte';
@@ -25,15 +26,15 @@
 
   // Browser tab title names the section, so several open tabs can be told apart.
   const section: Record<string, string> = {
-    operator: 'Operator',
-    printers: 'Printers',
-    printer: 'Printers',
-    projects: 'Projects',
-    project: 'Projects',
-    production: 'Production',
-    queue: 'Queue',
-    manager: 'Manager',
-    settings: 'Settings',
+    operator: say('Operator'),
+    printers: say('Printers'),
+    printer: say('Printers'),
+    projects: say('Projects'),
+    project: say('Projects'),
+    production: say('Production'),
+    queue: say('Queue'),
+    manager: say('Manager'),
+    settings: say('Settings'),
   };
   $effect(() => {
     const name = section[route.name];
@@ -59,8 +60,8 @@
   <div class="summary dim">
     {online}/{live.list.length} online &middot; {printing} printing
   </div>
-  <div class="conn" class:up={live.connected} title={live.connected ? 'Live connection' : 'Reconnecting...'}>
-    {live.connected ? 'live' : 'offline'}
+  <div class="conn" class:up={live.connected} title={live.connected ? say('Live connection') : say('Reconnecting...')}>
+    {live.connected ? say('live') : say('offline')}
   </div>
 </header>
 

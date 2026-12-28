@@ -2,6 +2,8 @@
   // Farm power: restart the farm server, restart or shut down the computer - softly. The server
   // takes no new sends, waits for the work under way (prints being sent, slicing, videos being
   // moved, uploads), backs the database up, stops cleanly, then does the action.
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { onDestroy } from 'svelte';
   import { powerCancel, powerRequest, powerStatus } from '../lib/api';
   import type { PowerAction, PowerStatus } from '../lib/api';
@@ -11,21 +13,21 @@
   const actions: { id: PowerAction; label: string; go: string; after: string }[] = [
     {
       id: 'restart_server',
-      label: 'Restart farm server',
-      go: 'Restart the server',
-      after: 'The server starts again by itself in a few seconds; this page reconnects.',
+      label: say('Restart farm server'),
+      go: say('Restart the server'),
+      after: say('The server starts again by itself in a few seconds; this page reconnects.'),
     },
     {
       id: 'restart_pc',
-      label: 'Restart computer',
-      go: 'Restart the computer',
-      after: 'Windows restarts. The farm starts again when you sign in to Windows (the tray starts it).',
+      label: say('Restart computer'),
+      go: say('Restart the computer'),
+      after: say('Windows restarts. The farm starts again when you sign in to Windows (the tray starts it).'),
     },
     {
       id: 'shutdown_pc',
-      label: 'Shut down computer',
-      go: 'Shut the computer down',
-      after: 'Windows shuts down. The farm starts again when the computer is switched on and you sign in.',
+      label: say('Shut down computer'),
+      go: say('Shut the computer down'),
+      after: say('Windows shuts down. The farm starts again when the computer is switched on and you sign in.'),
     },
   ];
 
@@ -43,7 +45,7 @@
       st = s;
       loadError = '';
       if (gone) {
-        if (gone === 'restart_server') toast('ok', 'The farm server is back');
+        if (gone === 'restart_server') toast('ok', say('The farm server is back'));
         gone = null;
       }
     } catch (err) {
@@ -90,7 +92,7 @@
   async function cancel() {
     try {
       st = await powerCancel();
-      toast('ok', 'The farm goes on working');
+      toast('ok', say('The farm goes on working'));
     } catch (err) {
       toast('error', (err as Error).message, 8000);
     }
@@ -112,7 +114,7 @@
 
   function ago(since: string): string {
     const s = Math.max(0, Math.round((live.now - new Date(since).getTime()) / 1000));
-    return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+    return s < 60 ? `${s} s` : say`${Math.floor(s / 60)} min ${s % 60} s`;
   }
 
   function actionOf(id: PowerAction | undefined | null) {
@@ -120,9 +122,9 @@
   }
 
   const phaseText: Record<string, string> = {
-    waiting: 'Waiting for the work under way to finish',
-    backup: 'Backing up the database',
-    stopping: 'Stopping the server',
+    waiting: say('Waiting for the work under way to finish'),
+    backup: say('Backing up the database'),
+    stopping: say('Stopping the server'),
   };
 </script>
 
@@ -151,13 +153,13 @@
   {:else if st?.stopping}
     <div class="box">
       <p>
-        <strong>{actionOf(st.action)?.label ?? 'Stopping'}:</strong>
+        <strong>{actionOf(st.action)?.label ?? say('Stopping')}:</strong>
         {phaseText[st.phase ?? 'waiting']}{st.since ? ` (${ago(st.since)})` : ''}...
       </p>
       {#if st.phase === 'waiting' && st.busy.length}
         <ul>
           {#each st.busy as b (b.id)}
-            <li>{readable(b.what)} <span class="dim">- {ago(b.since)}</span></li>
+            <li>{serverText(readable(b.what))} <span class="dim">- {ago(b.since)}</span></li>
           {/each}
         </ul>
       {/if}
@@ -187,7 +189,7 @@
         <p>The farm waits for:</p>
         <ul>
           {#each st.busy as b (b.id)}
-            <li>{readable(b.what)} <span class="dim">- {ago(b.since)}</span></li>
+            <li>{serverText(readable(b.what))} <span class="dim">- {ago(b.since)}</span></li>
           {/each}
         </ul>
       {:else}

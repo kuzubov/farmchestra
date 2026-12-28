@@ -1,5 +1,7 @@
 <script lang="ts">
   // Recent print jobs of a printer with what was done after them and their videos.
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { untrack } from 'svelte';
   import { live } from '../lib/live.svelte';
   import { mediaURL, printerJobsPage, setStopReason, unlinkedMedia, unmarkJobBad } from '../lib/api';
@@ -8,6 +10,7 @@
   import BadPrint from './BadPrint.svelte';
   import { fmtBytes, fmtMinutes } from '../lib/format';
   import type { Job, Media, Status } from '../lib/types';
+  import { fmtDateTime } from '../lib/units';
 
   let { p }: { p: Status } = $props();
 
@@ -19,7 +22,7 @@
   async function unmark(j: Job) {
     try {
       await unmarkJobBad(j.id);
-      toast('ok', 'The print counts as good again', 4000);
+      toast('ok', say('The print counts as good again'), 4000);
       void load();
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -89,14 +92,14 @@
 
   // A start or end the server did not see makes the time a lower bound ("at least").
   function duration(j: Job): string {
-    if (!j.ended_at) return 'running';
+    if (!j.ended_at) return say('running');
     const min = Math.round((Date.parse(j.ended_at) - Date.parse(j.started_at)) / 60000);
-    if (j.end_estimated && !j.start_unseen) return 'about ' + fmtMinutes(min);
-    return (j.start_unseen || j.end_unseen ? 'over ' : '') + fmtMinutes(min);
+    if (j.end_estimated && !j.start_unseen) return say`about ${fmtMinutes(min)}`;
+    return j.start_unseen || j.end_unseen ? say`over ${fmtMinutes(min)}` : fmtMinutes(min);
   }
 
   function when(t: string): string {
-    return new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return fmtDateTime(t);
   }
 
   const archivedBytes = $derived(archived.reduce((a, m) => a + m.size, 0));
@@ -133,10 +136,10 @@
         <li>
           <div class="row">
             <span class="id mono dim">#{j.id}</span>
-            <span class="name" title={j.file}>{j.name || j.file || 'unnamed'}</span>
-            <span class="res {j.result || 'running'}">{j.result || 'printing'}</span>
+            <span class="name" title={j.file}>{j.name || j.file || say('unnamed')}</span>
+            <span class="res {j.result || 'running'}">{say(j.result || 'printing')}</span>
             <span class="dim small"
-              >{j.start_unseen ? 'before ' : ''}{when(j.started_at)} &middot; {duration(j)}</span
+              >{j.start_unseen ? say`before ${when(j.started_at)}` : when(j.started_at)} &middot; {duration(j)}</span
             >
             {#if j.end_estimated}<span
                 class="unseen small"
@@ -144,24 +147,20 @@
                 >end estimated</span
               >{:else if j.start_unseen || j.end_unseen}<span
                 class="unseen small"
-                title="The server or the printer was off or not connected: the {j.start_unseen && j.end_unseen
-                  ? 'start and the end were'
-                  : j.start_unseen
-                    ? 'start was'
-                    : 'end was'} found later, so the times are not exact"
-                >{j.start_unseen && j.end_unseen ? 'start and end' : j.start_unseen ? 'start' : 'end'} not seen</span
+                title="The server or the printer was off or not connected at that moment, so the times are not exact"
+                >{j.start_unseen && j.end_unseen ? say('start and end not seen') : j.start_unseen ? say('start not seen') : say('end not seen')}</span
               >{/if}
             {#if j.source === 'direct'}<span
                 class="direct small"
                 title="Started at the printer or sent from a slicer, not through the farm: no project, no queue task, no slicer estimate"
                 >direct</span
               >{/if}
-            {#if j.project_id}<span class="tl small" class:on={j.timelapse}>timelapse {j.timelapse ? 'on' : 'off'}</span>{/if}
+            {#if j.project_id}<span class="tl small" class:on={j.timelapse}>{j.timelapse ? say('timelapse on') : say('timelapse off')}</span>{/if}
           </div>
           {#if j.result === 'canceled' || j.result === 'failed'}
             <div class="stop small">
-              <span class="dim">{j.result === 'failed' ? 'Stopped by the printer' : 'Stopped by a person'}{j.printer_reason
-                  ? `: ${j.printer_reason}`
+              <span class="dim">{j.result === 'failed' ? say('Stopped by the printer') : say('Stopped by a person')}{j.printer_reason
+                  ? `: ${serverText(j.printer_reason)}`
                   : ''}.</span
               >
               {#if editing === j.id}
@@ -169,7 +168,7 @@
                 <button class="primary" disabled={!reason} onclick={() => saveReason(j)}>Save</button>
                 <button onclick={() => (editing = null)}>Cancel</button>
               {:else if j.stop_reason}
-                Reason: <b>{j.stop_reason}</b>
+                Reason: <b>{say(j.stop_reason)}</b>
                 <button class="link" onclick={() => ((reason = j.stop_reason ?? ''), (editing = j.id))}>change</button>
               {:else}
                 <span class="ask">Why was it stopped?</span>
@@ -179,7 +178,7 @@
           {/if}
           {#if j.rejected_at}
             <div class="stop small">
-              <span class="dim">Finished, but found bad:</span> <b>{j.reject_reason}</b>
+              <span class="dim">Finished, but found bad:</span> <b>{say(j.reject_reason ?? '')}</b>
               <button class="link" title="It was marked bad by mistake" onclick={() => unmark(j)}>undo</button>
             </div>
           {:else if j.result === 'finished'}
@@ -228,7 +227,7 @@
 
   {#if archived.length}
     <button class="link small" onclick={() => (showArchived = !showArchived)}>
-      {showArchived ? 'Hide' : 'Show'} files moved from the printer by hand ({archived.length}, {fmtBytes(archivedBytes)})
+      {showArchived ? say('Hide') : say('Show')} files moved from the printer by hand ({archived.length}, {fmtBytes(archivedBytes)})
     </button>
     {#if showArchived}
       <ul class="archived">

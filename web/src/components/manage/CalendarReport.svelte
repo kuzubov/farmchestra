@@ -1,16 +1,18 @@
 <script lang="ts">
   // A year at a glance: one square per day, darker = more work (print hours, good prints or filament).
+  import { say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { calendarReport } from '../../lib/api';
   import type { CalendarDay, CalendarReport } from '../../lib/api';
   import Blocks from '../Blocks.svelte';
   import { toast } from '../../lib/toasts.svelte';
+  import { fmtDate, fmtDay, fmtHours, fmtWeight } from '../../lib/units';
 
   type Metric = 'hours' | 'good' | 'grams';
   const metrics: { id: Metric; label: string }[] = [
-    { id: 'hours', label: 'Print hours' },
-    { id: 'good', label: 'Good prints' },
-    { id: 'grams', label: 'Filament' },
+    { id: 'hours', label: say('Print hours') },
+    { id: 'good', label: say('Good prints') },
+    { id: 'grams', label: say('Filament') },
   ];
   let metric = $state<Metric>((localStorage.getItem('reports.calendar.metric') as Metric) || 'hours');
   let year = $state(new Date().getFullYear());
@@ -37,17 +39,13 @@
   function value(d: CalendarDay): number {
     return metric === 'hours' ? d.hours : metric === 'good' ? d.good : d.grams;
   }
-  function kg(g: number): string {
-    return g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
-  }
-  function hours(h: number): string {
-    return h >= 10 ? `${Math.round(h)} h` : `${h.toFixed(1)} h`;
-  }
+  const kg = fmtWeight;
+  const hours = fmtHours;
   function show(m: Metric, v: number): string {
     return m === 'hours' ? hours(v) : m === 'good' ? String(v) : kg(v);
   }
   function longDate(iso: string): string {
-    return new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long' });
+    return fmtDay(iso, { weekday: 'short', month: 'long', year: false });
   }
 
   // Grid: a column per week (Monday first), a row per weekday.
@@ -76,7 +74,7 @@
     cols.forEach((c, i) => {
       for (const d of c) {
         if (d && d.date.endsWith('-01')) {
-          out.push({ label: new Date(d.date + 'T12:00:00').toLocaleDateString('en-GB', { month: 'short' }), col: i });
+          out.push({ label: fmtDay(d.date, { day: false, year: false }), col: i });
         }
       }
     });
@@ -130,7 +128,7 @@
     for (let y = report ? report.first : now; y <= now; y++) out.push(y);
     return out;
   });
-  const monthName = (i: number) => new Date(2000, i, 1).toLocaleDateString('en-GB', { month: 'long' });
+  const monthName = (i: number) => fmtDate(new Date(2000, i, 1), { day: false, month: 'long', year: false });
 </script>
 
 <div class="bar">
@@ -163,7 +161,7 @@
     <div class="tile">
       <div class="v">{t.good}</div>
       <div class="k">good prints</div>
-      <div class="s dim">{t.failed ? `${t.failed} not good` : ''}</div>
+      <div class="s dim">{t.failed ? say`${t.failed} not good` : ''}</div>
     </div>
     <div class="tile">
       <div class="v">{hours(t.hours)}</div>
@@ -176,7 +174,7 @@
     <div class="tile">
       <div class="v">{t.active}</div>
       <div class="k">days with printing</div>
-      <div class="s dim">{t.streak > 1 ? `longest run ${t.streak} days in a row` : ''}</div>
+      <div class="s dim">{t.streak > 1 ? say`longest run ${t.streak} days in a row` : ''}</div>
     </div>
     <div class="tile">
       <div class="v">{t.best && value(t.best) > 0 ? show(metric, value(t.best)) : '-'}</div>
@@ -188,8 +186,8 @@
   <Blocks
     page="report-calendar"
     blocks={[
-      { id: 'days', title: 'Day by day', width: 3 },
-      { id: 'months', title: 'By month', width: 3 },
+      { id: 'days', title: say('Day by day'), width: 3 },
+      { id: 'months', title: say('By month'), width: 3 },
     ]}
   >
     {#snippet children(id)}
@@ -203,13 +201,13 @@
               height={H}
               class="cal"
               role="img"
-              aria-label={`Calendar of ${rep.year}`}
+              aria-label={say`Calendar of ${rep.year}`}
               onmouseleave={() => (hover = null)}
             >
               {#each months as m (m.col)}
                 <text x={left + m.col * (cell + gap)} y="11" class="axis">{m.label}</text>
               {/each}
-              {#each ['Mon', 'Wed', 'Fri'] as d, i (d)}
+              {#each [say('Mon'), say('Wed'), say('Fri')] as d, i (d)}
                 <text x="0" y={top + (i * 2 + 1) * (cell + gap) - 3} class="axis">{d}</text>
               {/each}
               {#each cols as c, ci (ci)}
@@ -238,10 +236,10 @@
               <div class="tip" style:left={`${Math.min(Math.max(hover.x - 80, 0), W - 180)}px`} style:top={`${hover.y + cell + 8}px`}>
                 <div class="tk">{longDate(d.date)}</div>
                 {#if d.hours > 0 || d.good || d.failed}
-                  <div><strong>{d.good}</strong> good{d.failed ? `, ${d.failed} not` : ''}</div>
+                  <div><strong>{d.good}</strong> good{d.failed ? say`, ${d.failed} not` : ''}</div>
                   <div>{hours(d.hours)} printing &middot; {kg(d.grams)}</div>
                 {:else}
-                  <div class="dim">{d.date > today ? 'not yet' : 'no printing'}</div>
+                  <div class="dim">{d.date > today ? say('not yet') : say('no printing')}</div>
                 {/if}
               </div>
             {/if}

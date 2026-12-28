@@ -2,13 +2,14 @@
   // A colour: a swatch that opens the colour picker and, where a name is kept,
   // the name beside it. A known name sets the colour by itself, until a person
   // picks one. color is "#RRGGBB", "" = not known yet.
+  import { say } from '../lib/lang';
   import { onMount } from 'svelte';
   import { colourNames, nameParts, type ColourNames } from '../lib/colours';
   import { dist } from '../lib/contrast';
   import { toast } from '../lib/toasts.svelte';
   import ColourPicker from './ColourPicker.svelte';
 
-  let { color = $bindable(), name = $bindable(), label = 'Colour' }: { color: string; name?: string; label?: string } = $props();
+  let { color = $bindable(), name = $bindable(), label = say('Colour') }: { color: string; name?: string; label?: string } = $props();
 
   let names = $state.raw<ColourNames | null>(null);
   let open = $state(false);
@@ -26,7 +27,7 @@
       names = await colourNames();
       if (name) follow();
     } catch (err) {
-      toast('error', `Colour names: ${(err as Error).message}`, 7000);
+      toast('error', say`Colour names: ${(err as Error).message}`, 7000);
     }
   });
 
@@ -49,8 +50,8 @@
     class="swatch"
     class:none={!color}
     style:background={color || undefined}
-    title={`${label}: ${color || 'not known'}. Click to pick`}
-    aria-label={`${label}: ${color || 'not known'}`}
+    title={say`${label}: ${color || say('not known')}. Click to pick`}
+    aria-label={`${label}: ${color || say('not known')}`}
     onclick={() => (open = true)}>{color ? '' : '?'}</button
   >
   {#if name !== undefined}
@@ -64,7 +65,7 @@
             >
           {/if}
         {:else if !match}
-          <span class="hint warn">{nameParts(name).length > 1 ? 'several colours' : 'not known, pick it'}</span>
+          <span class="hint warn">{nameParts(name).length > 1 ? say('several colours') : say('not known, pick it')}</span>
         {:else if !match.exact}
           <span class="hint">taken as {match.name}</span>
         {/if}

@@ -2,11 +2,13 @@
   // The nozzles on a printer: what is on each extruder since when, the work it
   // did (prints, hours, filament) and a countdown to the change when the owner
   // set limits. "New nozzle" records a change: the old one is taken off.
+  import { say } from '../lib/lang';
   import { installNozzle, listNozzles, updateNozzle, type NozzleInput } from '../lib/api';
   import type { PurchaseLine } from '../lib/purchaseLines';
   import PurchasePick from './PurchasePick.svelte';
   import { toast } from '../lib/toasts.svelte';
   import type { Nozzle, Status } from '../lib/types';
+  import { fmtDate, fmtKg, fmtNum, hoursNum } from '../lib/units';
 
   let { p }: { p: Status } = $props();
 
@@ -97,10 +99,10 @@
       if (form.mode === 'new') {
         if (form.when === 'date') body.installed_at = new Date(form.date + 'T12:00:00').toISOString();
         await installNozzle(p.id, body);
-        toast('ok', current(form.ext) ? 'New nozzle recorded, the old one is taken off' : 'Nozzle recorded');
+        toast('ok', current(form.ext) ? say('New nozzle recorded, the old one is taken off') : say('Nozzle recorded'));
       } else {
         await updateNozzle(form.id, body);
-        toast('ok', 'Saved');
+        toast('ok', say('Saved'));
       }
       open = false;
       await load();
@@ -113,12 +115,12 @@
 
   const extName = (id: number) => {
     const e = extruders.find((x) => x.id === id);
-    return e?.label ? `Nozzle ${e.label}` : extruders.length > 1 ? `Nozzle ${id + 1}` : 'Nozzle';
+    return e?.label ? say`Nozzle ${e.label}` : extruders.length > 1 ? say`Nozzle ${id + 1}` : say('Nozzle');
   };
-  const hours = (s: number) => (s / 3600 >= 10 ? Math.round(s / 3600) : (s / 3600).toFixed(1));
-  const kg = (g: number) => (g >= 10000 ? (g / 1000).toFixed(1) : (g / 1000).toFixed(2));
-  const km = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`);
-  const day = (t: string) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  const hours = (s: number) => hoursNum(s / 3600);
+  const kg = (g: number) => fmtKg(g);
+  const km = (m: number) => (m >= 1000 ? `${fmtNum(m / 1000, 2)} km` : `${Math.round(m)} m`);
+  const day = (t: string) => fmtDate(t);
   // The share of the limit used, the larger of hours and weight (0..1+).
   function wear(n: Nozzle): number {
     let w = 0;
@@ -129,7 +131,7 @@
   function left(n: Nozzle): string {
     const parts: string[] = [];
     if (n.limit_h > 0) parts.push(`${Math.max(0, Math.round(n.limit_h - n.print_s / 3600))} h`);
-    if (n.limit_kg > 0) parts.push(`${Math.max(0, n.limit_kg - n.wear_g / 1000).toFixed(1)} kg`);
+    if (n.limit_kg > 0) parts.push(`${fmtKg(Math.max(0, n.limit_kg * 1000 - n.wear_g), 1)}`);
     return parts.join(' / ');
   }
 </script>
@@ -142,19 +144,19 @@
       <div class="row">
         <b>{extName(ext.id)}</b>
         {#if n}
-          <span>{n.diameter} mm{n.type ? ` ${n.type}` : ''}</span>
+          <span>{n.diameter} mm{n.type ? ` ${say(n.type)}` : ''}</span>
         {:else}
           <span class="dim">not recorded</span>
         {/if}
         <span class="spacer"></span>
         {#if n}<button class="link" onclick={() => startEdit(n)}>edit</button>{/if}
         <button class="small" onclick={() => startNew(ext)} title="A nozzle was put on: record it (the one on now is taken off)"
-          >{n ? 'New nozzle' : 'Record nozzle'}</button
+          >{n ? say('New nozzle') : say('Record nozzle')}</button
         >
       </div>
       {#if n}
         <div class="dim small">
-          since {day(n.installed_at)} &middot; {n.prints} prints &middot; {hours(n.print_s)} h &middot; {kg(n.used_g)} kg{#if n.wear_g > n.used_g + 1}
+          since {day(n.installed_at)} &middot; {n.prints} prints &middot; {hours(n.print_s)} h &middot; {kg(n.used_g)}{#if n.wear_g > n.used_g + 1}
             <span title="Hard-wearing filaments count several times toward the limit (wear rules: Manager > Nozzles)"
               >(counts as {kg(n.wear_g)})</span
             >{/if}
@@ -164,7 +166,7 @@
           {@const w = wear(n)}
           <div class="wear" class:warn={w >= 0.8 && w < 1} class:bad={w >= 1}>
             <div class="bar"><div class="fill" style:width={`${Math.min(100, w * 100)}%`}></div></div>
-            <span class="small">{w >= 1 ? 'time to change' : `${left(n)} left`}</span>
+            <span class="small">{w >= 1 ? say('time to change') : say`${left(n)} left`}</span>
           </div>
         {/if}
         {#if n.note}<div class="dim small">{n.note}</div>{/if}
@@ -180,7 +182,7 @@
   {#if open}
     <form class="form" onsubmit={save}>
       <div class="dim small">
-        {form.mode === 'new' ? `${current(form.ext) ? 'New nozzle on' : 'Nozzle on'} ${extName(form.ext)}` : `Change the ${extName(form.ext)} nozzle`}
+        {form.mode === 'new' ? `${current(form.ext) ? say('New nozzle on') : say('Nozzle on')} ${extName(form.ext)}` : say`Change the ${extName(form.ext)} nozzle`}
       </div>
       <label>Diameter <input type="number" step="0.05" min="0.1" max="2" bind:value={form.diameter} required /> mm</label>
       <label
@@ -204,7 +206,7 @@
       <PurchasePick kind="nozzle" bind:value={form.purchase_item_id} onpick={fromPurchase} />
       <label>Note <input bind:value={form.note} maxlength="500" placeholder="optional" /></label>
       <div class="btns">
-        <button class="primary" disabled={busy}>{busy ? '...' : 'Save'}</button>
+        <button class="primary" disabled={busy}>{busy ? '...' : say('Save')}</button>
         <button type="button" onclick={() => (open = false)}>Cancel</button>
       </div>
     </form>
@@ -212,14 +214,14 @@
 
   {#if earlier.length}
     <button class="link small" onclick={() => (showEarlier = !showEarlier)}
-      >{showEarlier ? 'Hide' : 'Show'} earlier nozzles ({earlier.length})</button
+      >{showEarlier ? say('Hide') : say('Show')} earlier nozzles ({earlier.length})</button
     >
     {#if showEarlier}
       <ul class="earlier small">
         {#each earlier as n (n.id)}
           <li>
-            {extName(n.extruder)}: {n.diameter} mm {n.type}, {day(n.installed_at)} - {day(n.removed_at ?? '')}
-            <span class="dim">&middot; {n.prints} prints &middot; {hours(n.print_s)} h &middot; {kg(n.used_g)} kg</span>
+            {extName(n.extruder)}: {n.diameter} mm {say(n.type)}, {day(n.installed_at)} - {day(n.removed_at ?? '')}
+            <span class="dim">&middot; {n.prints} prints &middot; {hours(n.print_s)} h &middot; {kg(n.used_g)}</span>
           </li>
         {/each}
       </ul>

@@ -2,6 +2,8 @@
   // Network scan: finds new printers to add (Bambu by access code, Klipper with one click) and
   // farm printers that came back at another address (the server hands the address to the printer
   // at once). Used in Settings and from the "Find printers" button on the Printers page.
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { onMount } from 'svelte';
   import { addPrinter, scanNetwork, tryAccessCode } from '../lib/api';
   import { live } from '../lib/live.svelte';
@@ -47,11 +49,11 @@
       if (!hint) {
         const n = candidates.filter((c) => !inFarm(c)).length;
         const m = candidates.filter((c) => c.moved_from).length;
-        if (n) toast('ok', `${n} new printer(s) found - add them below`, 7000);
-        if (m) toast('ok', `${m} printer(s) found at a new address - reconnecting`, 7000);
+        if (n) toast('ok', say`New printers found: ${n} - add them below`, 7000);
+        if (m) toast('ok', say`Printers found at a new address: ${m} - reconnecting`, 7000);
       }
     } catch (err) {
-      toast('error', `Scan failed: ${(err as Error).message}`, 7000);
+      toast('error', say`Scan failed: ${(err as Error).message}`, 7000);
     } finally {
       scanning = false;
     }
@@ -70,11 +72,11 @@
       attempts[c.host] = r.attempts;
       const ok = r.attempts.filter((a) => a.result === 'ok');
       if (ok.length === 0) {
-        toast('warn', `The code fits none of the ${r.attempts.length} new printer(s)`, 7000);
+        toast('warn', say`The code fits none of the new printers (${r.attempts.length})`, 7000);
       } else {
         for (const a of ok) {
-          const other = a.host !== c.host ? ` (it is the printer at ${a.host}, not ${c.host})` : '';
-          toast('ok', `Added as #${a.label}${other}. Watch the shelf: it blinks or moves its bed.`, 9000);
+          const other = a.host !== c.host ? say` (it is the printer at ${a.host}, not ${c.host})` : '';
+          toast('ok', say`Added as #${a.label}${other}. Watch the shelf: it blinks or moves its bed.`, 9000);
         }
         codes[c.host] = '';
       }
@@ -89,7 +91,7 @@
     adding = c.host;
     try {
       const p = await addPrinter({ brand: 'klipper', host: c.host });
-      toast('ok', `Added as #${p.label}. Watch the shelf: it blinks its light.`, 9000);
+      toast('ok', say`Added as #${p.label}. Watch the shelf: it blinks its light.`, 9000);
     } catch (err) {
       toast('error', (err as Error).message, 7000);
     } finally {
@@ -100,13 +102,13 @@
   function attemptText(a: CodeAttempt): string {
     switch (a.result) {
       case 'ok':
-        return `accepted - added as #${a.label}`;
+        return say`accepted - added as #${a.label}`;
       case 'wrong_code':
-        return 'wrong code';
+        return say('wrong code');
       case 'unreachable':
-        return 'not reachable';
+        return say('not reachable');
       default:
-        return a.error || 'error';
+        return serverText(a.error) || say('error');
     }
   }
 </script>
@@ -119,7 +121,7 @@
     has no light. A farm printer found at a new address is reconnected at once.
   </p>
 {/if}
-<button class="primary" disabled={scanning} onclick={scan}>{scanning ? 'Scanning...' : 'Scan network'}</button>
+<button class="primary" disabled={scanning} onclick={scan}>{scanning ? say('Scanning...') : say('Scan network')}</button>
 
 {#if scanned}
   {#if moved.length}
@@ -171,11 +173,11 @@
               <button
                 class="primary"
                 disabled={trying !== null || !(codes[c.host] || '').trim()}
-                onclick={() => tryCode(c)}>{trying === c.host ? 'Trying...' : 'Connect'}</button
+                onclick={() => tryCode(c)}>{trying === c.host ? say('Trying...') : say('Connect')}</button
               >
             {:else}
               <button class="primary" disabled={adding !== null} onclick={() => addKlipper(c)}
-                >{adding === c.host ? 'Adding...' : 'Add'}</button
+                >{adding === c.host ? say('Adding...') : say('Add')}</button
               >
             {/if}
           </div>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // "What did you put in?": the same filament as before, or another one
   // (from the filament stock, or a material and any colour).
+  import { say } from '../lib/lang';
   import { answerSpool } from '../lib/api';
   import { live } from '../lib/live.svelte';
   import { toast } from '../lib/toasts.svelte';
@@ -9,7 +10,7 @@
 
   let {
     ask,
-    question = 'What did you put in?',
+    question = say('What did you put in?'),
     hideSame = false,
     onanswered,
   }: {
@@ -26,7 +27,7 @@
   const tray = $derived(p?.trays.find((t) => t.unit === ask.unit && t.slot === ask.slot));
 
   const answered = $derived(ask.answer === 'same' || ask.answer === 'other');
-  const prevName = $derived(ask.prev_brand || ask.prev_type || 'unknown filament');
+  const prevName = $derived(ask.prev_brand || ask.prev_type || say('unknown filament'));
   const nowName = $derived(ask.brand || ask.type || '');
 
   async function send(a: SpoolAnswer) {
@@ -52,7 +53,7 @@
   {:else if answered && !other}
     <div class="choice sel">
       {#if ask.color}<span class="sw" style:background={'#' + ask.color}></span>{/if}
-      {ask.answer === 'same' ? 'The same: ' : ''}{nowName}
+      {ask.answer === 'same' ? say('The same: ') : ''}{nowName}
     </div>
     <button class="link" onclick={() => (other = true)}>Change the answer</button>
   {:else if !other}

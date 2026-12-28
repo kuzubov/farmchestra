@@ -2,6 +2,7 @@
   // One block of a page that can be arranged (lib/layout.svelte.ts). It takes
   // the whole height of its row. While the page is arranged, the bar on top
   // moves it and sets its width; otherwise the arrow closes and opens it.
+  import { say } from '../lib/lang';
   import type { Snippet } from 'svelte';
   import type { LayoutBlock } from '../lib/api';
   import type { PageLayout } from '../lib/layout.svelte';
@@ -111,8 +112,8 @@
     <button
       class="fold no-print"
       aria-expanded={!block.closed}
-      aria-label="{block.closed ? 'Open' : 'Close'} {title}"
-      title={block.closed ? 'Open' : 'Close'}
+      aria-label="{block.closed ? say('Open') : say('Close')} {title}"
+      title={block.closed ? say('Open') : say('Close')}
       onclick={() => layout.toggle(block.id)}><Icon name={block.closed ? 'chevron-right' : 'chevron-down'} /></button
     >
     {#if block.closed}

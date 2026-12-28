@@ -2,6 +2,8 @@
   // Production: a series makes variants of products in numbers. Each of its rows
   // is a serial task of the print queue (printed and confirmed there); here a
   // person makes the series, sees how far it is and repeats it.
+  import { serverText } from '../lib/region.svelte';
+  import { plural, say } from '../lib/lang';
   import { onMount, untrack } from 'svelte';
   import {
     createSeries,
@@ -24,6 +26,7 @@
   import { live } from '../lib/live.svelte';
   import { projectHref, queueTaskHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
+  import { fmtDate, fmtDateTime } from '../lib/units';
 
   let { project = undefined, variant = undefined }: { project?: number; variant?: string } = $props();
 
@@ -66,7 +69,7 @@
   }
   const quietText = $derived(hours ? `${hours.quiet.from}-${hours.quiet.to}` : '');
 
-  const productsText = (n: number) => `${n} product${n === 1 ? '' : 's'}`;
+  const productsText = (n: number) => plural(n, '{0} product', '{0} products');
   const valid = (n: number | null | undefined) => Number.isInteger(n) && n! >= 1 && n! <= 10000;
   const time = (s: number) => fmtMinutes(Math.round(s / 60));
 
@@ -151,7 +154,7 @@
 
   // The products of a printer plate by plate, in short when there are many plates.
   const partText = (prints: number[]) =>
-    prints.length > 6 ? `${prints.reduce((n, x) => n + x, 0)} in ${prints.length} plates` : prints.join(' + ');
+    prints.length > 6 ? say`${prints.reduce((n, x) => n + x, 0)} in ${prints.length} plates` : prints.join(' + ');
 
   // What the row comes to when one printer model prints all of it.
   function forecast(r: Row, model: string, plate: number): string {
@@ -161,9 +164,9 @@
       extra = k * n - r.pieces;
     const t = plateOf(r, model, plate)?.time_s;
     return (
-      `${k} plate${k === 1 ? '' : 's'}` +
-      (t ? `${k > 1 ? `, ${time(t)} each` : ''}, ${time(t * k)} of printing` : '') +
-      (extra ? `, ${extra} extra` : '')
+      plural(k, '{0} plate', '{0} plates') +
+      (t ? say`${k > 1 ? say`, ${time(t)} each` : ''}, ${time(t * k)} of printing` : '') +
+      (extra ? say`, ${extra} extra` : '')
     );
   }
 
@@ -264,7 +267,7 @@
         quiet: draft.quiet,
       });
       closeForm();
-      toast('ok', 'Series added: its plates are started in the queue');
+      toast('ok', say('Series added: its plates are started in the queue'));
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -291,12 +294,12 @@
       printing: s.rows.reduce((n, t) => n + printing(t), 0),
     };
   }
-  const statusText = { active: 'in the queue', paused: 'paused', done: 'done', empty: 'no rows left' };
+  const statusText = { active: say('in the queue'), paused: 'paused', done: 'done', empty: say('no rows left') };
   const colourText: Record<ColorRule, string> = {
-    file: 'colours as in the file',
-    manual: 'colours chosen at start',
-    same: 'same colours on every plate',
-    one: 'one spool for all colours',
+    file: say('colours as in the file'),
+    manual: say('colours chosen at start'),
+    same: say('same colours on every plate'),
+    one: say('one spool for all colours'),
   };
   const printerName = (id: string) => (live.printers[id] ? `#${live.printers[id].label}` : id);
 
@@ -332,7 +335,7 @@
     await act(async () => {
       const ids = (await getQueue()).tasks.filter((t) => t.status !== 'done').map((t) => t.id);
       await orderTasks([...ids.filter((id) => mine.has(id)), ...ids.filter((id) => !mine.has(id))]);
-    }, 'The series is first in the queue now');
+    }, say('The series is first in the queue now'));
   }
 
   async function act(fn: () => Promise<unknown>, ok = '') {
@@ -370,7 +373,7 @@
 
     {#each draft.rows as r, i (r.key)}
       <fieldset>
-        <legend>{draft.rows.length > 1 ? `Product ${i + 1}` : 'What to make'}</legend>
+        <legend>{draft.rows.length > 1 ? say`Product ${i + 1}` : say('What to make')}</legend>
         <div class="line">
           <label
             >Product
@@ -383,7 +386,7 @@
             <label
               >Variant
               <select bind:value={r.variant} onchange={() => loadPer(r)}>
-                {#each r.variants as v (v.name)}<option value={v.name}>{v.name || 'Main'}</option>{/each}
+                {#each r.variants as v (v.name)}<option value={v.name}>{v.name || say('Main')}</option>{/each}
               </select></label
             >
           {/if}
@@ -407,7 +410,7 @@
           {#each Object.keys(byModel) as model (model)}
             {@const objects = plateOf(r, model, Number(plate))?.pieces ?? 0}
             <label
-              >{Object.keys(r.per).length > 1 ? `Finished products already on plate ${plate} of the project` : r.auto ? 'Finished products in the project' : 'Finished products already on the plate of the project'}{Object.keys(
+              >{Object.keys(r.per).length > 1 ? say`Finished products already on plate ${plate} of the project` : r.auto ? say('Finished products in the project') : say('Finished products already on the plate of the project')}{Object.keys(
                 byModel,
               ).length > 1
                 ? ` (${model})`
@@ -438,7 +441,7 @@
           {#if r.fcError}
             <span class="bad small">{r.fcError}</span>
           {:else if r.fc?.state === 'cannot'}
-            <span class="bad small">The farm cannot lay it out: {r.fc.error}</span>
+            <span class="bad small">The farm cannot lay it out: {serverText(r.fc.error)}</span>
           {:else if !r.fc || r.fc.state === 'working'}
             <span class="dim small">Working out how many fit on a plate, this takes up to a few minutes...</span>
           {:else}
@@ -450,11 +453,11 @@
                     <td
                       ><label class="radio"
                         ><input type="radio" name={`copies${r.key}`} checked={chosen(r) === o} onchange={() => (r.copies = o.copies)} />
-                        {o === r.fc.options.at(-1) ? `full plate (${o.copies})` : o.copies}</label
+                        {o === r.fc.options.at(-1) ? say`full plate (${o.copies})` : o.copies}</label
                       ></td
                     >
-                    <td title={new Date(o.done_at).toLocaleString()}>{hours?.work || draft.quiet || draft.due ? dayTime(o.done_at) : `in ${time(o.time_s)}`}</td>
-                    {#if draft.due}<td class:warnt={o.by_due !== undefined && o.by_due < r.pieces}>{o.by_due === undefined ? '' : `${o.by_due} of ${r.pieces}`}</td>{/if}
+                    <td title={fmtDateTime(o.done_at, { year: true })}>{hours?.work || draft.quiet || draft.due ? dayTime(o.done_at) : say`in ${time(o.time_s)}`}</td>
+                    {#if draft.due}<td class:warnt={o.by_due !== undefined && o.by_due < r.pieces}>{o.by_due === undefined ? '' : say`${o.by_due} of ${r.pieces}`}</td>{/if}
                     <td>{o.prints}</td>
                     <td>{time(o.longest_s)}</td>
                     <td class="small">{o.printers.map((p) => `#${p.label}: ${partText(p.prints)}`).join(', ')}</td>
@@ -463,14 +466,14 @@
               </tbody>
             </table>
             <span class="dim small"
-              >If started now{hours?.work ? ', next plates only in the working hours' : ', with no pause between plates'}, not counting what waits in the queue before it{r.fc.offline.length
-                ? `; not counted because not connected: ${r.fc.offline.map((l) => `#${l}`).join(', ')}`
+              >If started now{hours?.work ? say(', next plates only in the working hours') : say(', with no pause between plates')}, not counting what waits in the queue before it{r.fc.offline.length
+                ? say`; not counted because not connected: ${r.fc.offline.map((l) => `#${l}`).join(', ')}`
                 : ''}. Most on one plate: {r.fc.models.map((m) => `${m.model} ${m.max ?? 1}`).join(', ')}.</span
             >
           {/if}
         {/if}
         {#if !mixed || i === 0}<label
-          >Filament{mixed ? ' (of all products)' : ''}
+          >Filament{mixed ? say(' (of all products)') : ''}
           <select bind:value={r.colors}>
             <option value="file">colours exactly as in the file</option>
             <option value="manual">same material, colours chosen at each start</option>
@@ -509,8 +512,8 @@
       <label class="radio"><input type="checkbox" bind:checked={draft.quiet} /> No printing in the quiet hours{quietText ? ` (${quietText})` : ''}</label>
       <span class="dim small"
         >{hours?.work
-          ? 'Plates are planned for the working hours of the farm; the size of each is chosen so that the printers also work at night.'
-          : 'The farm does not know when somebody is at the printers and plans plates around the clock.'}
+          ? say('Plates are planned for the working hours of the farm; the size of each is chosen so that the printers also work at night.')
+          : say('The farm does not know when somebody is at the printers and plans plates around the clock.')}
         <a href="#/settings/queue">Working and quiet hours</a></span
       >
     </fieldset>
@@ -532,7 +535,7 @@
     </fieldset>
     <label>Notes <input class="wide" bind:value={draft.notes} maxlength="500" /></label>
     <div class="line">
-      <button class="primary" type="submit" disabled={saving || !formOk}>{saving ? (mixed ? 'Putting the products on one plate...' : 'Adding...') : 'Add series'}</button>
+      <button class="primary" type="submit" disabled={saving || !formOk}>{saving ? (mixed ? say('Putting the products on one plate...') : say('Adding...')) : say('Add series')}</button>
       <button type="button" onclick={closeForm}>Cancel</button>
       <span class="dim small">The plates go to the end of the queue; each is started there.</span>
     </div>
@@ -565,8 +568,8 @@
       {:else}
         <b>{s.name}</b>
         <span class="badge" class:warn={s.status === 'paused'} class:ok={s.status === 'done'}>{statusText[s.status]}</span>
-        <span class="small">{total.good} of {productsText(total.need)} good{total.printing ? `, ${total.printing} printing` : ''}</span>
-        <span class="dim small">{new Date(s.created_at).toLocaleDateString()}</span>
+        <span class="small">{total.good} of {productsText(total.need)} good{total.printing ? say`, ${total.printing} printing` : ''}</span>
+        <span class="dim small">{fmtDate(s.created_at)}</span>
         {#if s.rows[0]?.only_printers?.length}<span class="dim small">only on {s.rows[0].only_printers.map(printerName).join(', ')}</span>{/if}
         <span class="spacer"></span>
         {#if s.rows.length}<button title="A new series with the same products; the numbers can be changed" onclick={() => repeat(s)}>Repeat</button>{/if}
@@ -580,7 +583,7 @@
         <button onclick={() => (editing = { id: s.id, name: s.name, notes: s.notes, due: local(s.rows[0]?.due_at), quiet: !!s.rows[0]?.quiet })}>Edit</button>
         {#if confirmDelete === s.id}
           <span class="warnt small">Remove the series and its queue tasks?</span>
-          <button class="danger solid" onclick={() => ((confirmDelete = null), act(() => deleteSeries(s.id), 'Series removed'))}>Remove</button>
+          <button class="danger solid" onclick={() => ((confirmDelete = null), act(() => deleteSeries(s.id), say('Series removed')))}>Remove</button>
           <button onclick={() => (confirmDelete = null)}>Cancel</button>
         {:else}
           <button class="danger" onclick={() => (confirmDelete = s.id)}>Remove</button>
@@ -591,7 +594,7 @@
       {@const o = outlook(s)}
       {#if o.done || o.due || o.note || s.rows[0]?.quiet}
         <div class="line small">
-          {#if o.due}<span class:warnt={o.over || o.of > 0}>{o.over ? 'was due' : 'due'} {dayTime(o.due)}</span>{/if}
+          {#if o.due}<span class:warnt={o.over || o.of > 0}>{o.over ? say('was due') : 'due'} {dayTime(o.due)}</span>{/if}
           {#if o.done}<span class="dim">all ready about {dayTime(o.done)}</span>{/if}
           {#if o.of}<span class="warnt">only {o.ready} of {o.of} ready by the due time</span>{/if}
           {#if o.first}
@@ -613,10 +616,10 @@
         </a>
         <div class="what">
           <div class="line">
-            <span>{t.kinds ? 'Together on a plate' : `${t.project_name}${t.variant ? ` / ${t.variant}` : ''}`}</span>
+            <span>{t.kinds ? say('Together on a plate') : `${t.project_name}${t.variant ? ` / ${t.variant}` : ''}`}</span>
             <a class="small" href={projectHref(t.project_id)}>{t.project_code}</a>
             <span class="dim small">{colourText[t.colors] ?? t.colors}</span>
-            {#if t.auto_copies}<span class="dim small">laid out by the farm, {t.auto_copies >= 1000 ? 'full plates' : `up to ${t.auto_copies} on a plate`}</span>{/if}
+            {#if t.auto_copies}<span class="dim small">laid out by the farm, {t.auto_copies >= 1000 ? say('full plates') : say`up to ${t.auto_copies} on a plate`}</span>{/if}
             {#if t.spare}<span class="dim small">{t.spare}% spare</span>{/if}
           </div>
           <div class="bar"><div style:width={`${n ? Math.min(100, (100 * g) / n) : 0}%`}></div></div>
@@ -625,7 +628,7 @@
             {#if !t.kinds}<input type="number" min="1" max="10000" value={n} aria-label="Products needed" title="Products needed: can be changed at any time" onchange={(e) => setNeed(t, e)} />{/if}
             {#if printing(t)}<span class="run">{printing(t)} printing</span>{/if}
             {#if g > n}<span class="dim">{g - n} extra</span>{/if}
-            {#if t.problem}<span class="bad">{t.problem}</span>{/if}
+            {#if t.problem}<span class="bad">{serverText(t.problem)}</span>{/if}
           </div>
           {#each t.kinds ?? [] as k, i (i)}
             <div class="line small">
@@ -636,7 +639,7 @@
                 min="0"
                 max="10000"
                 value={k.pieces}
-                aria-label={`${k.name}: products needed`}
+                aria-label={say`${k.name}: products needed`}
                 title="Products needed: can be changed at any time"
                 onchange={(e) => setKindNeed(t, i + 1, e)}
               />
@@ -656,7 +659,7 @@
 {#each running as s (s.id)}{@render card(s)}{/each}
 {#if finished.length}
   {#if running.length}
-    <button class="link" onclick={() => (showDone = !showDone)}>{showDone ? 'Hide' : 'Show'} finished series ({finished.length})</button>
+    <button class="link" onclick={() => (showDone = !showDone)}>{showDone ? say('Hide') : say('Show')} finished series ({finished.length})</button>
   {/if}
   {#if showDone || !running.length}{#each finished as s (s.id)}{@render card(s)}{/each}{/if}
 {/if}

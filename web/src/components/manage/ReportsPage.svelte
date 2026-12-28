@@ -1,5 +1,6 @@
 <script lang="ts">
   // Reports: a list on the left, the chosen report on the right.
+  import { say } from '../../lib/lang';
   import CostReport from './CostReport.svelte';
   import FilamentReport from './FilamentReport.svelte';
   import HoursReport from './HoursReport.svelte';
@@ -13,15 +14,15 @@
   let { report }: { report?: string } = $props();
 
   const reports = [
-    { id: 'hours', label: 'Work by hour', hint: 'Printers x hours, by day' },
-    { id: 'month', label: 'Month summary', hint: 'Prints, hours, filament, money' },
-    { id: 'cost', label: 'Cost price', hint: 'What prints and projects cost' },
-    { id: 'filament', label: 'Filament use', hint: 'Use per week, how long stock lasts' },
-    { id: 'printed', label: 'What was printed', hint: 'Products and variants, photos' },
-    { id: 'calendar', label: 'Year calendar', hint: 'Every day of the year at a glance' },
-    { id: 'downtime', label: 'Operator downtime', hint: 'Printers waiting for hands' },
-    { id: 'failures', label: 'Failures', hint: 'What went wrong, where, why' },
-    { id: 'estimates', label: 'Slicer accuracy', hint: 'Real time and filament vs the slicer' },
+    { id: 'hours', label: say('Work by hour'), hint: say('Printers x hours, by day') },
+    { id: 'month', label: say('Month summary'), hint: say('Prints, hours, filament, money') },
+    { id: 'cost', label: say('Cost price'), hint: say('What prints and projects cost') },
+    { id: 'filament', label: say('Filament use'), hint: say('Use per week, how long stock lasts') },
+    { id: 'printed', label: say('What was printed'), hint: say('Products and variants, photos') },
+    { id: 'calendar', label: say('Year calendar'), hint: say('Every day of the year at a glance') },
+    { id: 'downtime', label: say('Operator downtime'), hint: say('Printers waiting for hands') },
+    { id: 'failures', label: say('Failures'), hint: say('What went wrong, where, why') },
+    { id: 'estimates', label: say('Slicer accuracy'), hint: say('Real time and filament vs the slicer') },
   ];
   const current = $derived(reports.some((r) => r.id === report) ? report : 'hours');
 </script>

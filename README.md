@@ -44,6 +44,7 @@ A simulated printer is built in for trying Farmchestra without hardware.
 - **Printers find themselves:** network scan, one access code tried on every new Bambu printer, printers that
   changed their IP address are found again automatically. No static addresses needed.
 - **Themes:** light and dark, seasons and holidays, changing by themselves with day and night; every screen has its own.
+- **Languages:** English, German, French, Italian, Spanish; 24- or 12-hour clock, date order, grams or ounces; every browser has its own.
 - **Phone friendly:** every client is a web page; open `http://farmchestra.local` on any device in the network.
 
 ## Themes

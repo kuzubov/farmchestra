@@ -1,6 +1,7 @@
 <script lang="ts">
   // The colour picker: by name, by hex or RGB, or by eye. It often stands in
   // another form, so nothing here submits.
+  import { say } from '../lib/lang';
   import { onMount } from 'svelte';
   import { fromHsv, parseHex, toHex, toHsv, type ColourNames, type NamedColour } from '../lib/colours';
   import { rgb } from '../lib/contrast';
@@ -127,7 +128,7 @@
       <div class="left">
         <!-- svelte-ignore a11y_autofocus -->
         <label class="cap"
-          >{name === undefined ? 'Find by name' : 'Colour name'}
+          >{name === undefined ? say('Find by name') : say('Colour name')}
           <input bind:value={text} oninput={typed} placeholder="e.g. Sunflower Yellow" autofocus autocomplete="off" /></label
         >
         <div class="found">
@@ -215,8 +216,8 @@
       </div>
     </div>
 
-    {#if own.length}{@render chips('In your stock and purchases', own)}{/if}
-    {#if names}{@render chips('Usual filament colours', names.common.slice(0, 48))}{/if}
+    {#if own.length}{@render chips(say('In your stock and purchases'), own)}{/if}
+    {#if names}{@render chips(say('Usual filament colours'), names.common.slice(0, 48))}{/if}
 
     <div class="foot">
       <button type="button" onclick={oncancel}>Cancel</button>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // The night window: when nobody is at the printers. A task marked "Long plates at night" gets its
   // long plates proposed to start in this window and its short ones in the day.
+  import { say } from '../lib/lang';
   import { getNight, setNight } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
 
@@ -19,7 +20,7 @@
     saving = true;
     try {
       await setNight({ from, to });
-      toast('ok', 'Night window saved');
+      toast('ok', say('Night window saved'));
     } catch (err) {
       toast('error', (err as Error).message, 7000);
     } finally {

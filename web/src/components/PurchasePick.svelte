@@ -1,6 +1,7 @@
 <script lang="ts">
   // Picks the purchase line a plate or nozzle came from: its price and the day it was bought show on the
   // plates and nozzles pages, and the purchase shows how many of the line are recorded.
+  import { say } from '../lib/lang';
   import { onMount } from 'svelte';
   import type { ItemKind } from '../lib/api';
   import { lineLabel, loadPurchaseLines, type PurchaseLine } from '../lib/purchaseLines';
@@ -32,9 +33,9 @@
 <label class="wide">
   From purchase
   <select value={value || 0} onchange={change}>
-    <option value={0}>{lines.length ? 'not said' : `no ${kind} in Purchases yet`}</option>
+    <option value={0}>{lines.length ? say('not said') : say`no ${kind} in Purchases yet`}</option>
     {#each sorted as l (l.id)}
-      <option value={l.id}>{lineLabel(l)}{l.used >= l.qty && l.id !== value ? ' - all recorded' : ''}</option>
+      <option value={l.id}>{lineLabel(l)}{l.used >= l.qty && l.id !== value ? say(' - all recorded') : ''}</option>
     {/each}
   </select>
 </label>

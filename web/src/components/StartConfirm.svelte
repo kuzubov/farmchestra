@@ -2,9 +2,11 @@
   // Every print is confirmed at its start: the plate is sliced for the printer first, then shown
   // here as it was sliced (in the colours of the spools it takes) with time, grams and slots.
   // Start sends it; Cancel (or Escape, or a click beside the box) drops it and frees the printer.
+  import { serverText } from '../lib/region.svelte';
   import { preparedPictureURL } from '../lib/api';
   import type { CheckResult } from '../lib/api';
   import { fmtMinutes } from '../lib/format';
+  import { fmtClock, fmtGrams } from '../lib/units';
 
   interface Props {
     id: string;
@@ -20,7 +22,7 @@
   let big = $state(false);
   const src = $derived(preparedPictureURL(id));
   const until = $derived(
-    expires ? new Date(expires).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+    expires ? fmtClock(expires) : '',
   );
   const hex = (c?: string) => (c ? `#${c.slice(0, 6)}` : 'transparent');
 
@@ -47,19 +49,19 @@
       {/if}
       <div class="facts">
         {#if result.time_s}<div>Time <b>{fmtMinutes(Math.round(result.time_s / 60))}</b></div>{/if}
-        {#if result.weight_g}<div>Filament <b>{Math.round(result.weight_g)} g</b></div>{/if}
+        {#if result.weight_g}<div>Filament <b>{fmtGrams(result.weight_g)}</b></div>{/if}
         {#if result.filaments?.length}
           <ul class="fils">
             {#each result.filaments as f (f.slot)}
               <li>
                 <span class="sw" style:background={hex(f.tray_color || f.color)}></span>
                 <span>{f.tray_name || f.tray_type || f.type}</span>
-                {#if f.used_g}<span class="dim small">{Math.round(f.used_g)} g</span>{/if}
+                {#if f.used_g}<span class="dim small">{fmtGrams(f.used_g)}</span>{/if}
               </li>
             {/each}
           </ul>
         {/if}
-        {#each result.warnings ?? [] as w (w.code + w.text)}<div class="warn small">{w.text}</div>{/each}
+        {#each result.warnings ?? [] as w (w.code + w.text)}<div class="warn small">{serverText(w.text)}</div>{/each}
       </div>
     </div>
     <div class="foot">

@@ -1,5 +1,6 @@
 <script lang="ts">
   // Filament slots grouped by AMS/CFS unit plus external spools.
+  import { say } from '../lib/lang';
   import Icon from './Icon.svelte';
   import { slotName, trayLeft, trayTitle, trayUnsure } from '../lib/format';
   import type { Status, Tray } from '../lib/types';
@@ -25,16 +26,16 @@
       let head = u.name || 'AMS';
       if (units.length > 1) head += ` ${i + 1}`;
       if (dual) head += ` \u2192 ${extLabel(u.extruder)}`;
-      if (u.humidity >= 0) head += ` \u00b7 ${u.humidity}% RH`;
+      if (u.humidity >= 0) head += say` \u00b7 ${u.humidity}% RH`;
       out.push({
         head,
-        title: [u.serial && `Serial ${u.serial}`, u.firmware && `FW ${u.firmware}`].filter(Boolean).join('\n'),
+        title: [u.serial && say`Serial ${u.serial}`, u.firmware && `FW ${u.firmware}`].filter(Boolean).join('\n'),
         trays: (p.trays ?? []).filter((t) => t.unit === u.id),
         unit: true,
       });
     });
     const ext = (p.trays ?? []).filter((t) => t.unit < 0);
-    if (ext.length) out.push({ head: 'External', title: '', trays: ext, unit: false });
+    if (ext.length) out.push({ head: say('External'), title: '', trays: ext, unit: false });
     return out;
   });
 
@@ -63,7 +64,7 @@
             class:unset={unsure}
             class:active={t.active}
             class:pick={!!onpick}
-            title={onpick ? `${trayTitle(p, t)} - tap to say what filament is in ${name}` : trayTitle(p, t)}
+            title={onpick ? say`${trayTitle(p, t)} - tap to say what filament is in ${name}` : trayTitle(p, t)}
             onclick={onpick ? () => onpick(t) : undefined}
           >
             <div class="swbox">

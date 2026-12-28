@@ -4,6 +4,7 @@
   // slot counts from zero again, with the old tube's limit); without a
   // recorded tube the slot counts all prints. When the farm picks a slot for a
   // spool (Call operator in the queue) it takes the least worn of alike slots.
+  import { say } from '../lib/lang';
   import { onMount } from 'svelte';
   import {
     consumableLeft,
@@ -18,6 +19,7 @@
   import { usages, type SlotUsage } from '../lib/slotwear';
   import { toast } from '../lib/toasts.svelte';
   import type { Status } from '../lib/types';
+  import { fmtDate, fmtKg } from '../lib/units';
 
   let { p }: { p: Status } = $props();
   let all = $state<SlotUsage[]>([]);
@@ -53,16 +55,16 @@
       .sort((a, b) => a.unit - b.unit || a.slot - b.slot);
   });
   const max = $derived(Math.max(1, ...rows.map((r) => r.g)));
-  const kg = (g: number) => (g / 1000).toFixed(g >= 10000 ? 1 : 2);
-  const day = (t: string) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
-  const short = (t: string) => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  const kg = (g: number) => fmtKg(g);
+  const day = (t: string) => fmtDate(t);
+  const short = (t: string) => fmtDate(t, { year: false });
 
   async function changed(r: Row) {
-    if (!confirm(`Record a new PTFE tube in ${r.name}? The slot counts from zero again.`)) return;
+    if (!confirm(say`Record a new PTFE tube in ${r.name}? The slot counts from zero again.`)) return;
     busy = true;
     try {
       await installConsumable(p.id, { name: tubeName, on_slot: true, unit: r.unit, slot: r.slot });
-      toast('ok', `New tube recorded in ${r.name}`, 4000);
+      toast('ok', say`New tube recorded in ${r.name}`, 4000);
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -102,7 +104,7 @@
           <tr>
             <td class="slot">{r.name}</td>
             <td class="barcell"><div class="bar" class:warn={w >= 0.8 && w < 1} class:bad={w >= 1} style:width={`${(100 * r.g) / max}%`}></div></td>
-            <td class="num">{kg(r.g)} kg</td>
+            <td class="num">{kg(r.g)}</td>
             <td class="small info">
               {#if r.tube}
                 <span class="dim" title="Tube changed {day(r.tube.installed_at)}">since {short(r.tube.installed_at)}</span>
@@ -111,7 +113,7 @@
                   <button class="small primary" disabled={busy} onclick={() => saveLimit(r)}>Save</button>
                   <button class="small" onclick={() => (editing = null)}>Cancel</button>
                 {:else}
-                  {#if r.tube.limit_kg > 0}<span class="dim">&middot;</span> <span class:bad={w >= 1}>{w >= 1 ? 'time to change' : `${consumableLeft(r.tube)} left`}</span>{/if}
+                  {#if r.tube.limit_kg > 0}<span class="dim">&middot;</span> <span class:bad={w >= 1}>{w >= 1 ? say('time to change') : say`${consumableLeft(r.tube)} left`}</span>{/if}
                   <button class="link" onclick={() => ((editing = r.key), (limit = r.tube?.limit_kg ?? 0))}>limit</button>
                 {/if}
               {:else}

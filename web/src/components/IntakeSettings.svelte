@@ -2,6 +2,7 @@
   // Other programs (a model generator, ...) send slicer projects to the farm: new products,
   // new variants, one-off orders, optionally straight into the queue. Here: the address they
   // send to, how long one-off products are kept, and the knowledge pack for their AI assistant.
+  import { say } from '../lib/lang';
   import { intakeSettings, setIntakeSettings } from '../lib/api';
   import type { IntakeSettings } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
@@ -25,7 +26,7 @@
     e.preventDefault();
     try {
       info = await setIntakeSettings(Number(days));
-      toast('ok', `One-off products are kept ${info.keep_days} days after printing`);
+      toast('ok', say`One-off products are kept ${info.keep_days} days after printing`);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
     }

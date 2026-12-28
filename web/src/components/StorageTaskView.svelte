@@ -1,5 +1,7 @@
 <script lang="ts">
   // Progress of a long storage operation (download and delete).
+  import { serverText } from '../lib/region.svelte';
+  import { say } from '../lib/lang';
   import { live } from '../lib/live.svelte';
   import { fmtAgo, fmtBytes } from '../lib/format';
   import type { StorageTask } from '../lib/types';
@@ -11,7 +13,7 @@
 
 <div class="task" class:done={!running}>
   <div class="line">
-    <b>{running ? 'Moving files to the server' : 'Files moved to the server'}</b>
+    <b>{running ? say('Moving files to the server') : say('Files moved to the server')}</b>
     <span class="dim">{t.title}</span>
   </div>
   <div class="bar"><div class="fill" style="width: {pct}%"></div></div>
@@ -20,7 +22,7 @@
     {#if t.failed}<span class="bad">{t.failed} failed</span>{/if}
     {#if running && t.current}<span class="cur" title={t.current}>{t.current}</span>{/if}
     {#if !running && t.finished_at}<span>finished {fmtAgo(t.finished_at, live.now)}</span>{/if}
-    {#if t.error}<span class="bad">{t.error}</span>{/if}
+    {#if t.error}<span class="bad">{serverText(t.error)}</span>{/if}
   </div>
 </div>
 

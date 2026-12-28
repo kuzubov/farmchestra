@@ -2,6 +2,7 @@
   // The Bambu error code catalog that turns codes into text. It is Bambu's, not
   // shipped with the program, and the farm never goes online: the user saves it
   // on any computer and imports it here.
+  import { say } from '../lib/lang';
   import { hmsCatalog, importHmsCatalog } from '../lib/api';
   import type { CatalogInfo } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
@@ -33,7 +34,7 @@
     busy = true;
     try {
       info = await importHmsCatalog(file);
-      toast('ok', `Error code catalog of ${versionDate(info.version)} imported: ${info.codes} codes`);
+      toast('ok', say`Error code catalog of ${versionDate(info.version)} imported: ${info.codes} codes`);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
     } finally {
@@ -65,7 +66,7 @@
     <p class="dim small">Catalog address: <span class="mono sel">{info.download_url}</span></p>
     <div class="row">
       <input bind:this={input} type="file" accept=".json,.gz,application/json" hidden onchange={picked} />
-      <button disabled={busy} onclick={() => input?.click()}>{busy ? 'Importing...' : 'Import a catalog file...'}</button>
+      <button disabled={busy} onclick={() => input?.click()}>{busy ? say('Importing...') : say('Import a catalog file...')}</button>
     </div>
   {:else}
     <p class="dim">Loading...</p>

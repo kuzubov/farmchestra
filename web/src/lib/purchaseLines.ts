@@ -1,8 +1,10 @@
 // Purchase lines of plates and nozzles, for "from purchase" on the plates and
 // nozzles pages: what was bought, when, at what price per piece and how many
 // of the line are already recorded.
+import { say } from './lang';
 import { listPurchases } from './api';
 import type { ItemKind } from './api';
+import { fmtDay, fmtNum } from './units';
 
 export interface PurchaseLine {
   id: number;
@@ -25,7 +27,7 @@ export async function loadPurchaseLines(kind: ItemKind): Promise<PurchaseLine[]>
       out.push({
         id: i.id,
         kind,
-        text: [i.brand, i.product, i.size, i.printer_model ? `for ${i.printer_model}` : ''].filter(Boolean).join(' '),
+        text: [i.brand, i.product, i.size, i.printer_model ? say`for ${i.printer_model}` : ''].filter(Boolean).join(' '),
         size: i.size,
         bought_on: p.bought_on,
         shop: p.shop,
@@ -41,11 +43,11 @@ export async function loadPurchaseLines(kind: ItemKind): Promise<PurchaseLine[]>
 
 export function money(v: number, currency: string): string {
   if (!v) return '';
-  return currency === 'EUR' ? `\u20ac${v.toFixed(2)}` : `${v.toFixed(2)} ${currency}`;
+  return currency === 'EUR' ? `\u20ac${fmtNum(v, 2)}` : `${fmtNum(v, 2)} ${currency}`;
 }
 
 /** One line in a picker: "2026-12-01 Shop: Textured PEI (2 of 3 recorded), EUR 12.00". */
 export function lineLabel(l: PurchaseLine): string {
   const price = money(l.unit_price, l.currency);
-  return `${l.bought_on} ${l.shop ? l.shop + ': ' : ''}${l.text || l.kind} (${l.used} of ${l.qty} recorded)${price ? ', ' + price : ''}`;
+  return say`${fmtDay(l.bought_on)} ${l.shop ? l.shop + ': ' : ''}${l.text || l.kind} (${l.used} of ${l.qty} recorded)${price ? ', ' + price : ''}`;
 }

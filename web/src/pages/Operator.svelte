@@ -2,6 +2,8 @@
   // The operator page: what a person has to do at the printers, most urgent
   // first. Tasks come from the printers' state and go away by themselves when
   // the printer reports the thing done.
+  import { serverText } from '../lib/region.svelte';
+  import { plural, say } from '../lib/lang';
   import { onDestroy, onMount } from 'svelte';
   import { answerSpool, getLeftovers, getStock, hidePrinterError, operatorTasks, sendCommand, setSlot, systemFilaments, type LeftoversView, type StockLine } from '../lib/api';
   import { live } from '../lib/live.svelte';
@@ -17,6 +19,7 @@
   import SpoolQuestion from '../components/SpoolQuestion.svelte';
   import SlotMap from '../components/SlotMap.svelte';
   import SpoolSetup, { type Draft } from '../components/SpoolSetup.svelte';
+  import { fmtClock, fmtDay } from '../lib/units';
 
   let data = $state<OperatorOverview>({ tasks: [], done: [] });
   let filaments = $state<SystemFilament[]>([]);
@@ -103,7 +106,7 @@
     if (ok || later) {
       toast(
         'ok',
-        [ok ? `${ok} slot${ok === 1 ? '' : 's'} set` : '', later ? `${later} set when the print is over` : '']
+        [ok ? plural(ok, '{0} slot set', '{0} slots set') : '', later ? say`${later} set when the print is over` : '']
           .filter(Boolean)
           .join(', '),
       );
@@ -150,20 +153,20 @@
     }
     const who = (id: string) => {
       const p = printer(id);
-      return p ? `Printer ${p.label} (${p.model})` : id;
+      return p ? say`Printer ${p.label} (${p.model})` : id;
     };
     for (const t of data.tasks.filter((t) => t.level === 'critical' && !knownBefore.has(t.id + t.since))) {
       const what =
         t.kind === 'bed'
-          ? `stopped the print${t.reason ? `: ${t.reason}` : ''}`
+          ? say`stopped the print${t.reason ? `: ${serverText(t.reason)}` : ''}`
           : t.runout && t.slot
-            ? `filament ran out in ${t.slot.name}`
-            : `paused${t.reason ? `: ${t.reason}` : ''}`;
+            ? say`filament ran out in ${t.slot.name}`
+            : say`paused${t.reason ? `: ${serverText(t.reason)}` : ''}`;
       toast('error', `${who(t.printer_id)} ${what}`, 30000, `task-${t.id}`);
     }
     const finished = newBeds.filter((t) => t.bed?.result === 'finished');
     for (const t of finished) {
-      toast('ok', `${who(t.printer_id)} finished ${t.bed!.name} - take it off the plate`, 15000, `task-${t.id}`);
+      toast('ok', say`${who(t.printer_id)} finished ${t.bed!.name} - take it off the plate`, 15000, `task-${t.id}`);
     }
     if (!sound) return;
     if (newStop) beep();
@@ -205,7 +208,7 @@
     if (!t.code) return;
     try {
       await hidePrinterError(t.printer_id, t.code);
-      toast('ok', 'Hidden; it shows again if the printer reports it again later');
+      toast('ok', say('Hidden; it shows again if the printer reports it again later'));
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -216,7 +219,7 @@
     blinking[p.id] = true;
     try {
       const r = await sendCommand(p.id, 'identify');
-      if (!r.ok) toast('error', `#${p.label}: ${r.error || r.message || 'no answer'}`, 7000);
+      if (!r.ok) toast('error', `#${p.label}: ${r.error || r.message || say('no answer')}`, 7000);
     } catch (err) {
       toast('error', `#${p.label}: ${(err as Error).message}`, 7000);
     } finally {
@@ -225,14 +228,14 @@
   }
 
   const printer = (id: string): Status | undefined => live.printers[id];
-  const name = (p: Status | undefined, id: string) => (p ? `Printer ${p.label} (${p.model})` : id);
+  const name = (p: Status | undefined, id: string) => (p ? say`Printer ${p.label} (${p.model})` : id);
 
   function minutes(since: string): string {
     const m = Math.max(0, Math.floor((live.now - Date.parse(since)) / 60000));
-    if (m < 60) return `${m} min`;
-    return `${Math.floor(m / 60)} h ${m % 60} min`;
+    if (m < 60) return say`${m} min`;
+    return say`${Math.floor(m / 60)} h ${m % 60} min`;
   }
-  const clock = (t: string) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const clock = (t: string) => fmtClock(t);
 
   // The slots of the unit a task is about.
   function unitTrays(p: Status | undefined, t: OperatorTask): Tray[] {
@@ -260,8 +263,8 @@
     resuming[p.id] = true;
     try {
       const r = await sendCommand(p.id, 'resume');
-      if (!r.ok) toast('error', `#${p.label}: ${r.error || r.message || 'not resumed'}`, 9000);
-      else toast('ok', `#${p.label}: resumed`);
+      if (!r.ok) toast('error', `#${p.label}: ${r.error || r.message || say('not resumed')}`, 9000);
+      else toast('ok', say`#${p.label}: resumed`);
     } catch (err) {
       toast('error', `#${p.label}: ${(err as Error).message}`, 9000);
     } finally {
@@ -276,38 +279,38 @@
   }
   function slotState(tr: Tray | undefined, name: string): { cls: string; text: string } {
     if (!tr) return { cls: 'dim', text: '' };
-    if (tr.empty) return { cls: 'warn', text: `${name} is empty: put the spool in` };
-    if (tr.reading) return { cls: 'ok', text: `The printer takes in the spool in ${name}...` };
-    if (tr.unidentified || tr.unverified) return { cls: 'ok', text: `A spool is in ${name}` };
-    return { cls: 'dim', text: `${name} holds ${tr.brand || tr.type || 'a spool'}` };
+    if (tr.empty) return { cls: 'warn', text: say`${name} is empty: put the spool in` };
+    if (tr.reading) return { cls: 'ok', text: say`The printer takes in the spool in ${name}...` };
+    if (tr.unidentified || tr.unverified) return { cls: 'ok', text: say`A spool is in ${name}` };
+    return { cls: 'dim', text: say`${name} holds ${tr.brand || tr.type || say('a spool')}` };
   }
-  const prevName = (a?: SpoolAsk) => (a ? a.prev_brand || a.prev_type || 'the same filament' : 'the same filament');
+  const prevName = (a?: SpoolAsk) => (a ? a.prev_brand || a.prev_type || say('the same filament') : say('the same filament'));
 
   function prevText(a: SpoolAsk): string {
     const what = a.prev_brand || a.prev_type;
-    return what ? `${what}${a.prev_color ? ` #${a.prev_color}` : ''}` : 'not known to the farm';
+    return what ? `${what}${a.prev_color ? ` #${a.prev_color}` : ''}` : say('not known to the farm');
   }
 
   const stoppedCount = $derived(data.tasks.filter((t) => t.kind === 'stopped').length);
   const heading: Record<OperatorTask['kind'], string> = {
-    stopped: 'Print stopped',
-    bed: 'Next print waits',
-    error: 'Check - print goes on',
-    spool: 'Say what the spool is',
-    load: 'Put spools in',
-    service: 'Service',
+    stopped: say('Print stopped'),
+    bed: say('Next print waits'),
+    error: say('Check - print goes on'),
+    spool: say('Say what the spool is'),
+    load: say('Put spools in'),
+    service: say('Service'),
   };
 
   // Printer strip: every online printer and what it needs.
   function chip(p: Status): { cls: string; text: string } {
     const own = data.tasks.filter((t) => t.printer_id === p.id);
-    if (own.some((t) => t.level === 'critical')) return { cls: 'crit', text: 'stopped' };
-    if (own.some((t) => t.level === 'warning')) return { cls: 'warn', text: 'check' };
+    if (own.some((t) => t.level === 'critical')) return { cls: 'crit', text: say('stopped') };
+    if (own.some((t) => t.level === 'warning')) return { cls: 'warn', text: say('check') };
     const st = farmState(p);
-    if (st === 'bed') return { cls: 'bed', text: 'plate to clear' };
-    if (st === 'printing') return { cls: '', text: `printing ${p.progress}%` };
-    if (st === 'offline') return { cls: 'off', text: 'offline' };
-    return { cls: '', text: st };
+    if (st === 'bed') return { cls: 'bed', text: say('plate to clear') };
+    if (st === 'printing') return { cls: '', text: say`printing ${p.progress}%` };
+    if (st === 'offline') return { cls: 'off', text: say('offline') };
+    return { cls: '', text: say(st) };
   }
 </script>
 
@@ -316,20 +319,20 @@
     <div class="title">
       <h1>Operator</h1>
       <span class="dim"
-        >{data.tasks.length ? `${data.tasks.length} task${data.tasks.length === 1 ? '' : 's'}` : 'Nothing to do'}{stoppedCount
-          ? ` - ${stoppedCount} print${stoppedCount === 1 ? ' is' : 's are'} stopped`
+        >{data.tasks.length ? plural(data.tasks.length, '{0} task', '{0} tasks') : say('Nothing to do')}{stoppedCount
+          ? plural(stoppedCount, ' - {0} print is stopped', ' - {0} prints are stopped')
           : ''}</span
       >
     </div>
     <div class="row">
       <button class="big" class:blocked={sound && !allowed} onclick={toggleSound}
-        >Sound: {!sound ? 'off' : allowed ? 'on' : 'click to allow'}</button
+        >Sound: {!sound ? 'off' : allowed ? 'on' : say('click to allow')}</button
       >
       <button class="big" class:on={showSpools} class:blocked={!showSpools && needCount > 0} onclick={openSpools}
-        >Spools{needCount ? ` (${needCount} to check)` : ''}</button
+        >Spools{needCount ? say` (${needCount} to check)` : ''}</button
       >
-      <button class="big" class:on={showLeft} onclick={openLeft}>Leftovers{left.length ? ` (${left.length} on)` : ''}</button>
-      <button class="big" onclick={() => (showDone = !showDone)}>{showDone ? 'Hide' : 'Show'} done ({data.done.length})</button>
+      <button class="big" class:on={showLeft} onclick={openLeft}>Leftovers{left.length ? say` (${left.length} on)` : ''}</button>
+      <button class="big" onclick={() => (showDone = !showDone)}>{showDone ? say('Hide') : say('Show')} done ({data.done.length})</button>
     </div>
   </header>
 
@@ -357,7 +360,7 @@
         <div class="sprinter">
           <button class="shead" onclick={() => (leftOpen = leftOpen === lp.id ? '' : lp.id)}>
             <span>{leftOpen === lp.id ? 'v' : '>'} {name(lp, lp.id)}</span>
-            <span class="dim">{farmState(lp) === 'printing' ? 'printing' : ''}</span>
+            <span class="dim">{farmState(lp) === 'printing' ? say('printing') : ''}</span>
           </button>
           {#if leftOpen === lp.id}
             <Leftovers p={lp} {stock} {filaments} ondone={load} />
@@ -375,8 +378,8 @@
         {@const open = opened[sp.id] ?? need}
         <div class="sprinter" class:need>
           <button class="shead" onclick={() => (opened[sp.id] = !open)}>
-            <span>{open ? 'v' : '>'} {name(sp, sp.id)}{farmState(sp) === 'printing' ? ' - printing' : ''}</span>
-            <span class="dim">{need ? 'check the spools' : 'no change'}</span>
+            <span>{open ? 'v' : '>'} {name(sp, sp.id)}{farmState(sp) === 'printing' ? say(' - printing') : ''}</span>
+            <span class="dim">{need ? say('check the spools') : say('no change')}</span>
           </button>
           {#if open}
             <SpoolSetup
@@ -393,7 +396,7 @@
       {#if draftCount}
         <div class="confirmbar">
           <button class="go" disabled={savingSlots} onclick={confirmAll}
-            >{savingSlots ? 'Setting...' : `Confirm ${draftCount} slot${draftCount === 1 ? '' : 's'}`}</button
+            >{savingSlots ? say('Setting...') : plural(draftCount, 'Confirm {0} slot', 'Confirm {0} slots')}</button
           >
           <button class="big" disabled={savingSlots} onclick={() => (drafts = {})}>Undo all</button>
         </div>
@@ -407,7 +410,7 @@
       <div class="top">
         <div class="head">
           <span class="tag {t.level}"
-            >{t.kind === 'bed' && t.level === 'critical' ? 'Printer stopped the print' : t.kind === 'stopped' && (p?.resuming || t.auto?.state === 'resuming') ? 'Print goes on' : heading[t.kind]}{t.kind ===
+            >{t.kind === 'bed' && t.level === 'critical' ? say('Printer stopped the print') : t.kind === 'stopped' && (p?.resuming || t.auto?.state === 'resuming') ? say('Print goes on') : heading[t.kind]}{t.kind ===
               'stopped' || t.level === 'critical'
               ? ` - ${minutes(t.since)}`
               : ''}</span
@@ -416,41 +419,41 @@
             {name(p, t.printer_id)}:
             {#if t.kind === 'stopped'}
               {p?.resuming || t.auto?.state === 'resuming'
-                ? 'resuming, nothing to do'
+                ? say('resuming, nothing to do')
                 : t.runout && t.slot
-                  ? `filament ran out in ${t.slot.name}`
+                  ? say`filament ran out in ${t.slot.name}`
                   : t.reason || 'paused'}
             {:else if t.kind === 'bed' && t.level === 'critical'}
-              {t.reason || 'the print failed'} - check the printer, then clear the plate
+              {t.reason || say('the print failed')} - check the printer, then clear the plate
             {:else if t.kind === 'bed'}
               take the plate off
             {:else if t.kind === 'error'}
-              {t.reason}
+              {serverText(t.reason)}
             {:else if t.kind === 'service' && t.service}
-              service it today ({t.service.items.length} {t.service.items.length === 1 ? 'thing' : 'things'} to do)
+              service it today ({plural(t.service.items.length, '{0} thing to do', '{0} things to do')})
             {:else if t.kind === 'load' && t.load}
-              put {t.load.items.length === 1 ? 'a spool' : `${t.load.items.length} spools`} in for the next print
+              put {t.load.items.length === 1 ? say('a spool') : say`${t.load.items.length} spools`} in for the next print
             {:else if t.ask}
               the spool in {t.ask.slot_name} was changed
             {/if}
           </h2>
           <span class="dim">
             {#if t.kind === 'stopped' && p}
-              {jobTitle(p)}{p.total_layers ? ` - layer ${p.layer} of ${p.total_layers}` : ''} - waits for you since {clock(t.since)}
+              {jobTitle(p)}{p.total_layers ? say` - layer ${p.layer} of ${p.total_layers}` : ''} - waits for you since {clock(t.since)}
             {:else if t.kind === 'bed' && t.bed}
               {t.bed.name} - {t.bed.result} {clock(t.bed.since)}
             {:else if t.kind === 'service' && t.service}
-              planned for {t.service.day}{p && !p.online ? ' - the printer is off' : ''}{p && p.online && ['printing', 'paused', 'preparing', 'calibrating'].includes(p.state) ? ` - now ${p.state}: let the print end first` : ''}
+              planned for {fmtDay(t.service.day)}{p && !p.online ? say(' - the printer is off') : ''}{p && p.online && ['printing', 'paused', 'preparing', 'calibrating'].includes(p.state) ? say` - now ${say(p.state)}: let the print end first` : ''}
             {:else if t.kind === 'load' && t.load}
-              {t.load.task_name ?? ''}{t.load.plate ? ` - plate ${t.load.plate}` : ''} - called {clock(t.since)}
+              {t.load.task_name ?? ''}{t.load.plate ? say` - plate ${t.load.plate}` : ''} - called {clock(t.since)}
             {:else if t.kind === 'spool' && t.ask}
-              Put in {clock(t.ask.created_at)}{t.ask.job_id ? ' during a print' : ''} - the AMS cannot read this spool
+              Put in {clock(t.ask.created_at)}{t.ask.job_id ? say(' during a print') : ''} - the AMS cannot read this spool
             {/if}
           </span>
         </div>
         {#if p}
           <button class="big" disabled={blinking[p.id]} onclick={() => blink(p)}
-            >{blinking[p.id] ? 'Blinking...' : `Blink printer ${p.label}`}</button
+            >{blinking[p.id] ? say('Blinking...') : say`Blink printer ${p.label}`}</button
           >
         {/if}
         {#if t.kind === 'error' && t.code}
@@ -492,18 +495,18 @@
           {:else if a && !answered(a)}
             <button class="confirm" disabled={confirming[a.id] || !a.prev_type} onclick={() => confirmSame(a)}>
               <span class="num">2</span>
-              {confirming[a.id] ? 'Saving...' : `Confirm: ${prevName(a)} is in ${t.slot.name}`}
+              {confirming[a.id] ? say('Saving...') : say`Confirm: ${prevName(a)} is in ${t.slot.name}`}
             </button>
             <SpoolQuestion ask={a} question="" hideSame onanswered={load} />
           {:else if a}
-            <SpoolQuestion ask={a} question={`Confirmed for ${t.slot.name}:`} onanswered={load} />
+            <SpoolQuestion ask={a} question={say`Confirmed for ${t.slot.name}:`} onanswered={load} />
           {/if}
           {#if !t.auto || t.auto.state === 'failed'}
           <div class="put small">
             <span class="num">3</span>
             <span>Press Resume on the printer screen, or</span>
             <button class="big" disabled={resuming[p.id] || (!!a && !answered(a))} onclick={() => resume(p)}
-              >{resuming[p.id] ? 'Resuming...' : 'Resume print'}</button
+              >{resuming[p.id] ? say('Resuming...') : say('Resume print')}</button
             >
           </div>
           {/if}
@@ -512,7 +515,7 @@
         <div class="cols">
           <div class="col">
             {#if t.kind === 'stopped'}
-              <span class="step">1. Put a new spool in {t.slot?.name ?? 'the empty slot'}</span>
+              <span class="step">1. Put a new spool in {t.slot?.name ?? say('the empty slot')}</span>
             {/if}
             {#if p && t.slot}
               <div class="slots">
@@ -538,7 +541,7 @@
             {#if t.ask}
               <SpoolQuestion
                 ask={t.ask}
-                question={t.kind === 'spool' ? `What is in ${t.ask.slot_name} now?` : undefined}
+                question={t.kind === 'spool' ? say`What is in ${t.ask.slot_name} now?` : undefined}
                 onanswered={load}
               />
             {/if}
@@ -566,12 +569,12 @@
         <div class="drow">
           <span>{clock(a.closed_at || a.created_at)}</span>
           <span>{name(p, a.printer_id)} {a.slot_name}</span>
-          <span>{a.reason === 'runout' ? 'ran out' : 'changed'}</span>
+          <span>{a.reason === 'runout' ? say('ran out') : 'changed'}</span>
           <span
             >{#if a.color}<span class="sw" style:background={'#' + a.color}></span>{/if}{a.brand || a.type || '?'}</span
           >
           <span class="dim"
-            >{a.answer === 'default' ? 'nobody answered: taken as the same' : a.answer === 'same' ? 'the same' : 'other filament'}</span
+            >{a.answer === 'default' ? say('nobody answered: taken as the same') : a.answer === 'same' ? say('the same') : say('other filament')}</span
           >
         </div>
       {:else}
