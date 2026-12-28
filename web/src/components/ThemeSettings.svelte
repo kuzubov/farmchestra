@@ -2,7 +2,7 @@
   // Theme of this browser: one theme, or a day and a night theme that change by themselves.
   import { fmtClock } from '../lib/format';
   import { region } from '../lib/region.svelte';
-  import { resolveTheme, setTheme, theme, themePreview, themes } from '../lib/theme.svelte';
+  import { holidayDays, resolveTheme, setTheme, theme, themePreview, themes } from '../lib/theme.svelte';
   import type { Theme, ThemeMode } from '../lib/theme.svelte';
 
   const c = $derived(theme.choice);
@@ -17,9 +17,11 @@
   function groups(part: Part): { label: string; themes: Theme[] }[] {
     const fit = themes.filter((t) => !part || !t.scene || t.id.endsWith('-' + part));
     const fun = ['hearts', 'gears'];
+    const feasts = Object.keys(c.holidays);
     return [
       { label: 'Plain', themes: fit.filter((t) => !t.scene) },
-      { label: 'Seasons', themes: fit.filter((t) => t.scene && !fun.includes(t.scene) && (t.scene === 'season') === bySeason) },
+      { label: 'Seasons', themes: fit.filter((t) => t.scene && !fun.includes(t.scene) && !feasts.includes(t.scene) && (t.scene === 'season') === bySeason) },
+      { label: 'Holidays', themes: fit.filter((t) => t.scene && feasts.includes(t.scene)) },
       { label: 'Just for fun', themes: fit.filter((t) => t.scene && fun.includes(t.scene)) },
     ];
   }
@@ -31,6 +33,8 @@
     if (on) setTheme(c.mode === 'one' ? { one: night ? 'season-night' : 'season-day' } : { day: 'season-day', night: 'season-night' });
     else setTheme({ one: resolveTheme(c.one), day: resolveTheme(c.day), night: resolveTheme(c.night) });
   }
+  const nameOf = (scene: string) => themes.find((t) => t.scene === scene)!.name.replace(/, (day|night)$/, '');
+  const dayName = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
   const now = $derived(themes.find((t) => t.id === theme.current)?.name ?? '');
 </script>
 
@@ -80,6 +84,10 @@
       </label>
     {/each}
   </div>
+
+  {#if theme.holiday}
+    <p class="feast">Now it is {nameOf(theme.holiday)}: its theme is on until {dayName(holidayDays(theme.holiday).to)}, then the chosen one comes back.</p>
+  {/if}
 
   <label class="auto">
     <input type="checkbox" checked={bySeason} onchange={(e) => setBySeason(e.currentTarget.checked)} />
@@ -135,6 +143,11 @@
     align-items: baseline;
     gap: 8px;
     margin-bottom: 14px;
+  }
+  .feast {
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: var(--selected);
   }
   .link {
     color: var(--link);

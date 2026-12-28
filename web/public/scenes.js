@@ -1,9 +1,10 @@
-// Pictures behind the pages of the themes that have one (seasons, hearts, gears). Loaded by theme.js only when
+// Pictures behind the pages of the themes that have one (seasons, holidays, hearts, gears). Loaded by theme.js only when
 // such a theme is on. Drawn here as SVG, no picture files.
 //
 // A scene is made of layers, back to front, so that each can move by itself later:
 //   stars   dots over the whole page          light   the sun or the moon
 //   clouds  each cloud is a group .cloud       ground  hills, trees, sea; things that could move are groups with a class
+//   top     hangs under the header: a garland, a cobweb (1280 wide, y from 0 to 60)
 //   fall    petals, leaves, snow: single elements placed in % of the page
 // light, clouds and ground share one drawing area: 1280 wide, y from 480 (top) to 720 (bottom of the page).
 (() => {
@@ -66,6 +67,29 @@
   const palm = (trunk, green) =>
     line('M0 0C-4-40 6-70 14-92', trunk, 8) +
     [-150, -105, -60, -15, 30].map((a) => `<g transform="translate(14 -92) rotate(${a})">${shape('M0 0C14-14 36-12 48 8 32 0 16 2 0 0Z', green)}</g>`).join('');
+
+  const star = (f) => shape('M0-6 1.5-1.5 6 0 1.5 1.5 0 6-1.5 1.5-6 0-1.5-1.5Z', f);
+  const blossom = (f, middle) => times(5, (i) => oval(0, -6, 4, 6, f, `transform="rotate(${i * 72})"`)) + dot(0, 0, 3, middle);
+  const gift = (f, ribbon) =>
+    `<rect x="-17" y="-26" width="34" height="26" rx="2" fill="${f}"/><rect x="-3.5" y="-26" width="7" height="26" fill="${ribbon}"/>` +
+    line('M0-27C-14-40-16-28 0-27 16-28 14-40 0-27', ribbon, 3.5);
+  const bat = (f) => shape('M0-3 3-7 4-3C10-10 20-9 26-4 20-4 18 0 17 3 13 0 9 1 7 4 4 3 2 5 0 8-2 5-4 3-7 4-9 1-13 0-17 3-18 0-20-4-26-4-20-9-10-10-4-3L-3-7Z', f);
+  const lantern = (f, dark, glow) => pumpkin(f, dark) + shape('M-15-19-9-27-4-19ZM4-19 9-27 15-19ZM-17-12-9-9-5-12 0-8 5-12 9-9 17-12C12-1-12-1-17-12Z', glow);
+  const house = (f, lit) =>
+    shape('M-44 0V-58L-56-56-26-92-14-78V-96L4-122 22-96V-60L50-58V0Z', f) +
+    [[-30, -44], [-2, -90], [-2, -44], [28, -38]].map(([x, y]) => `<rect class="window" x="${x}" y="${y}" width="11" height="15" rx="5" fill="${lit}"/>`).join('');
+  const bareTree = (f) => line('M0 0C2-30-6-50 0-90M-2-46-34-76M-20-63-22-84M0-62 28-88M16-77 34-78', f, 6);
+  const egg = (f, band) => shape('M0-20C10-20 14-5 14 1 14 10 7 14 0 14-7 14-14 10-14 1-14-5-10-20 0-20Z', f) + line('M-12-5-6-1 0-5 6-1 12-5M-12 5-6 9 0 5 6 9 12 5', band, 2.5);
+  const bunny = (f, pink) =>
+    oval(-6, -58, 5, 17, f, 'transform="rotate(-8 -6 -58)"') + oval(7, -58, 5, 17, f, 'transform="rotate(10 7 -58)"') + oval(7, -57, 2, 11, pink, 'transform="rotate(10 7 -58)"') +
+    oval(0, -15, 19, 17, f) + dot(0, -36, 13, f) + dot(-5, -38, 1.8, '#333') + dot(5, -38, 1.8, '#333') + dot(0, -33, 2, pink);
+  const burst = (c, r) =>
+    times(16, (i) => {
+      const a = (i * Math.PI) / 8;
+      const q = r * (i % 2 ? 0.7 : 1);
+      const p = (k) => `${r1(Math.cos(a) * k)} ${r1(Math.sin(a) * k)}`;
+      return line(`M${p(r * 0.25)}L${p(q)}`, c, 2.4) + dot(r1(Math.cos(a) * (q + 6)), r1(Math.sin(a) * (q + 6)), 2, c);
+    });
 
   // --- landscape ---
   const hill = (y, a, f) => shape(`M0 ${y}C200 ${y - a} 380 ${y + a * 0.6} 640 ${y - a * 0.3}S1080 ${y - a} 1280 ${y + a * 0.2}V724H0Z`, f);
@@ -169,6 +193,75 @@
     },
   };
 
+  // --- holidays ---
+  const bulbs = ['#ff5a4f', '#ffc52e', '#3fb2f5', '#58c96a'];
+  const candy = ['#e878a8', '#5fb4e6', '#f7c63c', '#9b72d6', '#66b96a'];
+  Object.assign(scenes, {
+    christmas: (night) => ({
+      stars: night ? 45 : 0,
+      light: '',
+      clouds: '',
+      ground:
+        hill(646, 30, night ? '#2b5747' : '#d3e6dd') + hill(682, 18, night ? '#3a6b59' : '#fff') +
+        [[70, 690, 1.1], [960, 684, 1.1], [1240, 700, 1]].map(([x, y, s]) => put(x, y, s, fir(night ? '#1f6a4a' : '#2f7d5b', night ? '#b9d6ca' : '#fff'), 'tree')).join('') +
+        put(1110, 702, 2, fir(night ? '#2a8259' : '#22795a', night ? '#d5e8df' : '#fff')) +
+        [[-20, -14], [-4, -18], [14, -15], [-13, -36], [8, -40], [-6, -60], [6, -66], [-1, -82], [22, -12]]
+          .map(([x, y], i) => `<circle class="bulb" cx="${1110 + x * 2}" cy="${702 + y * 2}" r="5" fill="${bulbs[i % 4]}"/>`)
+          .join('') +
+        put(1110, 508, 2.6, star(night ? '#ffd35c' : '#f0ac00'), 'top-star') +
+        put(1000, 706, 1, gift('#d63d3d', '#ffd35c')) + put(1040, 712, 0.8, gift('#3a78c9', '#ffd35c')) + put(1190, 712, 0.9, gift('#ffc52e', '#d63d3d')) +
+        put(250, 704, 1, snowman(night ? '#d9e8e1' : '#e9f1ee', '#d63d3d')),
+      top:
+        times(8, (i) => line(`M${i * 160} 2q80 26 160 0`, night ? '#071711' : '#3c6b57', 2)) +
+        times(40, (i) => {
+          const u = ((i * 32 + 16) % 160) / 160;
+          return `<ellipse class="bulb" cx="${i * 32 + 16}" cy="${r1(8 + 52 * u * (1 - u))}" rx="4" ry="6" fill="${bulbs[i % 4]}"/>`;
+        }),
+      fall: falling(26, () => flake(night ? '#d6efe4' : '#86b9a4')),
+    }),
+    halloween: (night) => {
+      const dark = night ? '#1d0f2b' : '#4a2560';
+      return {
+        stars: night ? 40 : 0,
+        light: put(1050, 560, 1, dot(0, 0, 62, night ? '#ffdf9e' : '#fff3d6') + dot(-18, -15, 9, night ? '#efc67c' : '#ffe2ae') + dot(20, 20, 13, night ? '#efc67c' : '#ffe2ae'), 'moon'),
+        clouds: '',
+        ground:
+          hill(642, 34, night ? '#3a1a45' : '#c79ad4') + hill(676, 20, night ? '#241236' : '#a678ba') + put(200, 680, 1, house(dark, '#ffb03a')) + put(1200, 696, 1.2, bareTree(dark)) +
+          [[430, 700, 1.2], [500, 708, 0.8], [820, 702, 1.05], [960, 712, 0.75]].map(([x, y, s]) => put(x, y, s, lantern('#ff8c1a', '#dd6c0c', '#fff0a0'), 'lantern')).join('') +
+          [[330, 560, 1.2], [620, 570, 0.9], [720, 530, 1.3], [930, 545, 0.8], [1040, 535, 1], [1180, 520, 1.1], [90, 540, 0.9]]
+            .map(([x, y, s], i) => put(x, y, s, bat(night ? '#0d0514' : '#4a2560'), 'bat', (i * 11) % 24 - 12))
+            .join(''),
+        top: line(
+          'M1280 0 1190 0M1280 0 1204 30M1280 0 1240 54M1280 0V60M1200 0Q1210 13 1208 28M1228 0Q1236 11 1234 20 1248 27 1253 38 1266 41 1280 40M1208 28Q1232 35 1242 50 1260 55 1280 56',
+          night ? '#b39dc6' : '#6d4a80', 1.3, 0.7),
+        fall: null,
+      };
+    },
+    newyear: (night) => {
+      const c = night ? ['#ffcf5c', '#ff6f91', '#6fd3ff', '#a5f08a', '#c79bff'] : ['#e09a00', '#e0447a', '#1f8fd1', '#4aa336', '#8a55d6'];
+      return {
+        stars: night ? 70 : 0,
+        light: '',
+        clouds: [[130, 570, 62], [330, 545, 40], [560, 580, 52], [800, 550, 58], [1000, 580, 38], [1160, 555, 66]].map(([x, y, r], i) => put(x, y, 1, burst(c[i % 5], r), 'burst')).join(''),
+        ground:
+          shape('M0 724V668H50V640H110V676H160V624H176V606H190V624H214V664H280V648H350V684H420V632H480V672H560V650H610V612H660V670H740V642H800V682H860V626H880V600H890V626H920V666H1000V646H1060V680H1120V636H1180V664H1240V644H1280V724Z', night ? '#0a0d24' : '#a9b8e6') +
+          times(70, () => `<rect class="window" x="${r1(rnd(6, 1270))}" y="${r1(rnd(688, 714))}" width="4" height="5" fill="${night ? '#ffdf8f' : '#fff6d8'}" opacity="${r1(rnd(0.5, 1))}"/>`),
+        fall: falling(30, (i) => `<rect x="-6" y="-10" width="12" height="20" rx="2" fill="${c[i % 5]}"/>`),
+      };
+    },
+    easter: (night) => ({
+      stars: night ? 40 : 0,
+      light: night ? crescent(700, 530, '#f7f0cf') : '',
+      clouds: night ? '' : cloud(300, 530, 1.1, '#fff') + cloud(880, 520, 1.2, '#fff'),
+      ground:
+        hill(632, 36, night ? '#23483d' : '#bfe0a0') + hill(668, 24, night ? '#1c3b33' : '#8fca78') +
+        put(180, 694, 1.15, bunny(night ? '#cfd8dc' : '#fff', '#f2a7bd'), 'bunny') + put(1090, 692, 1.3, bunny(night ? '#8d6e57' : '#c99d74', '#f2c4a8'), 'bunny') +
+        times(22, () => put(rnd(0, 1280), rnd(672, 714), 0.7, blossom(night ? '#b9cbd0' : '#fff', '#f7c63c'))) +
+        times(11, (i) => put(290 + i * 72, 690 + rnd(-6, 8), r1(rnd(0.9, 1.15)), egg(candy[i % 5], '#fff'), 'egg', Math.round(rnd(-18, 18)))),
+      fall: falling(16, (i) => blossom(candy[i % 5], '#fff')),
+    }),
+  });
+
   const layer = (cls, what) => (what ? `<svg class="${cls}" viewBox="0 480 1280 240" aria-hidden="true">${what}</svg>` : '');
 
   /** The markup of a scene. small = for a preview: no stars and nothing falling. */
@@ -178,6 +271,7 @@
     let out = '';
     if (!small) out += times(s.stars, () => `<i class="star" style="left:${r1(rnd(0, 100))}%;top:${r1(rnd(4, 78))}%;opacity:${r1(rnd(0.3, 0.9))}"></i>`);
     out += layer('light', s.light) + layer('clouds', s.clouds) + layer('ground', s.ground);
+    if (!small && s.top) out += `<svg class="top" viewBox="0 0 1280 60" aria-hidden="true">${s.top}</svg>`;
     if (!small && s.fall) {
       out += times(s.fall.n, (i) => {
         const place = `left:${r1(rnd(0, 98))}%;top:${r1(rnd(8, 80))}%;width:${Math.round(rnd(16, 32))}px;opacity:${r1(rnd(0.5, 0.95))}`;

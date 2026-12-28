@@ -327,9 +327,11 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   A new theme is a block there and a line in `web/public/theme.js`; `build/check_themes.py` (also in CI) checks its contrast. The choice (one,
   day and night by the clock or by the sun, as the device) is kept in the browser (`localStorage`), not in the farm; `theme.js` is a plain script in the head, so the theme is on before the first
   paint. While printing the page wears the light theme. The wall monitor loads the same two files and adds its own colours (states, alerts) per tone in its
-  `style.css`; camera tiles are dark in every theme (text over a picture). Without a built UI it is dark. Seasons, hearts and gears have a picture behind the page: `web/public/scenes.js`, SVG
+  `style.css`; camera tiles are dark in every theme (text over a picture). Without a built UI it is dark. Seasons, holidays, hearts and gears have a picture behind the page: `web/public/scenes.js`, SVG
   drawn by script in layers (stars, sun or moon, clouds, ground, falling things) so that they can be animated later; loaded only when such a theme or its preview
   is shown. "By season" (`season-day`, `season-night`) stands for the season it is now.
+- Holidays (`theme.js`, `holidays` of the choice): a holiday that is on replaces the chosen theme on its days, as light or as dark as that one; of two at once
+  the shorter one is shown.
 - Region of the browser (`web/public/region.js`, also `localStorage`): the place is the city of the device's time zone (`zones.js`, made by
   `build/time_zones.py` from the IANA database), another city or own coordinates; from it come sunrise and sunset (to a minute or two), the height and direction
   of the sun, and the half of the world for the seasons. Seasons begin on the 1st of the month or at the equinoxes and solstices.

@@ -19,6 +19,10 @@
     ['summer', 'Summer'],
     ['autumn', 'Autumn'],
     ['winter', 'Winter'],
+    ['halloween', 'Halloween'],
+    ['christmas', 'Christmas'],
+    ['newyear', 'New Year'],
+    ['easter', 'Easter'],
     ['hearts', 'Hearts'],
     ['gears', 'Gears and cars'],
   ];
@@ -30,9 +34,32 @@
   // mode: one = always the same; time = day and night by the clock; sun = by sunrise and sunset;
   // device = as the device is set.
   const fallback = { mode: 'one', one: 'dark', day: 'light', night: 'dark', dayFrom: '07:00', nightFrom: '20:00' };
+  // A holiday that is on takes the place of the chosen theme on its days, "MM-DD", both included; it may run over
+  // the New Year. Easter moves: so many days before and after Easter Sunday.
+  const holidayDefaults = {
+    halloween: { on: false, from: '10-24', to: '10-31' },
+    christmas: { on: false, from: '12-01', to: '12-26' },
+    newyear: { on: false, from: '12-27', to: '01-06' },
+    easter: { on: false, before: 7, after: 1 },
+  };
 
   const known = (id) => themes.some((t) => t.id === id);
   const isTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+
+  const isDate = (s) => typeof s === 'string' && /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);
+  const days = (n, or) => (Number.isInteger(n) && n >= 0 && n <= 30 ? n : or);
+
+  function cleanHolidays(raw) {
+    const out = {};
+    for (const [id, d] of Object.entries(holidayDefaults)) {
+      const h = raw?.[id] ?? {};
+      out[id] =
+        id === 'easter'
+          ? { on: h.on === true, before: days(h.before, d.before), after: days(h.after, d.after) }
+          : { on: h.on === true, from: isDate(h.from) ? h.from : d.from, to: isDate(h.to) ? h.to : d.to };
+    }
+    return out;
+  }
 
   /** A choice with everything unknown or broken put back to the default. */
   function clean(raw) {
@@ -44,6 +71,7 @@
       night: known(c.night) ? c.night : fallback.night,
       dayFrom: isTime(c.dayFrom) ? c.dayFrom : fallback.dayFrom,
       nightFrom: isTime(c.nightFrom) ? c.nightFrom : fallback.nightFrom,
+      holidays: cleanHolidays(c.holidays),
     };
   }
 
@@ -51,7 +79,7 @@
     try {
       return clean(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
     } catch {
-      return { ...fallback };
+      return clean(null);
     }
   }
 
@@ -59,6 +87,51 @@
   function isDay(now, dayFrom, nightFrom) {
     if (dayFrom === nightFrom) return true;
     return dayFrom < nightFrom ? now >= dayFrom && now < nightFrom : now >= dayFrom || now < nightFrom;
+  }
+
+  /** Easter Sunday of the western churches (the Gregorian calendar; Butcher's method). */
+  function easter(year) {
+    const a = year % 19;
+    const b = Math.floor(year / 100);
+    const c = year % 100;
+    const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+    const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const n = h + l - 7 * m + 114;
+    return new Date(year, Math.floor(n / 31) - 1, (n % 31) + 1);
+  }
+
+  /** First and last day of a holiday: the one that is on at the date, else the next one. */
+  function holidayDays(id, date) {
+    const h = choice.holidays[id];
+    const today = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const on = (year, mmdd) => {
+      const [m, d] = mmdd.split('-').map(Number);
+      return new Date(year, m - 1, Math.min(d, new Date(year, m, 0).getDate())); // 31 February is the last of it
+    };
+    for (let year = date.getFullYear() - 1; ; year++) {
+      let from;
+      let to;
+      if (id === 'easter') {
+        const e = easter(year);
+        from = new Date(year, e.getMonth(), e.getDate() - h.before);
+        to = new Date(year, e.getMonth(), e.getDate() + h.after);
+      } else {
+        from = on(year, h.from);
+        to = on(h.to < h.from ? year + 1 : year, h.to);
+      }
+      if (to >= today) return { from, to, now: from <= today };
+    }
+  }
+
+  /** The holiday of the date, '' when there is none. Of two at once the shorter one. */
+  function holiday(date) {
+    const now = Object.keys(choice.holidays)
+      .filter((id) => choice.holidays[id].on)
+      .map((id) => ({ id, ...holidayDays(id, date) }))
+      .filter((h) => h.now)
+      .sort((x, y) => x.to - x.from - (y.to - y.from));
+    return now[0]?.id ?? '';
   }
 
   /** The theme really shown for a chosen one. */
@@ -84,7 +157,10 @@
 
   function apply() {
     // Paper is white: reports are printed and saved as PDF in the light theme.
-    const id = printing ? 'light' : resolve(pick(choice));
+    let id = resolve(pick(choice));
+    const feast = holiday(new Date());
+    if (feast) id = `${feast}-${themes.find((x) => x.id === id).tone === 'dark' ? 'night' : 'day'}`; // as light or dark as the chosen one
+    if (printing) id = 'light';
     if (id === current) return;
     current = id;
     const root = document.documentElement;
@@ -155,6 +231,9 @@
     themes,
     isDay,
     resolve,
+    easter,
+    holiday: () => holiday(new Date()),
+    holidayDays: (id) => holidayDays(id, new Date()),
     preview,
     choice: () => choice,
     current: () => current,

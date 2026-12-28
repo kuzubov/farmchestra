@@ -9,6 +9,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   office can differ. The wall monitor follows the theme of the browser it is open in; its "Theme" button leads to the choice.
 - Themes with a picture behind the page, each for day and night: Spring, Summer, Autumn, Winter, Hearts, Gears and cars. A tick makes the
   season change by itself. Panels stay plain, state colours mean the same as in every theme.
+- Holiday themes, day and night: Halloween, Christmas, New Year, Easter. Each can be switched on to take the place of the chosen theme on its days (the days can
+  be changed, Easter is worked out for every year), or be chosen like any other.
 - Settings > This browser > Region: the place for sunrise and sunset (the city of the device's time zone, another city or coordinates; worked out in the
   browser, nothing is asked from the internet), and whether seasons begin on the 1st of the month or at the equinoxes and solstices.
 - Reports are printed and saved as PDF in the light colours, whatever theme is on.

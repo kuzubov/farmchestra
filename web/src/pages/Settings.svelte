@@ -24,6 +24,7 @@
   import PrinterGroups from '../components/PrinterGroups.svelte';
   import NetworkScan from '../components/NetworkScan.svelte';
   import ThemeSettings from '../components/ThemeSettings.svelte';
+  import HolidaySettings from '../components/HolidaySettings.svelte';
   import RegionSettings from '../components/RegionSettings.svelte';
   import About from '../components/About.svelte';
 
@@ -55,7 +56,7 @@
     {
       label: 'This browser',
       items: [
-        { id: 'look', label: 'Appearance', hint: 'Theme, day and night, seasons' },
+        { id: 'look', label: 'Appearance', hint: 'Theme, day and night, seasons, holidays' },
         { id: 'region', label: 'Region', hint: 'Place, start of the seasons' },
       ],
     },
@@ -207,6 +208,7 @@
       <ElectricitySettings />
     {:else if current === 'look'}
       <ThemeSettings />
+      <HolidaySettings />
     {:else if current === 'region'}
       <RegionSettings />
     {:else if current === 'power'}

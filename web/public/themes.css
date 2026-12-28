@@ -140,7 +140,7 @@
 }
 
 /*
- * Themes with a picture behind the page (scenes.js): seasons, hearts, gears, each for day and night.
+ * Themes with a picture behind the page (scenes.js): seasons, holidays, hearts, gears, each for day and night.
  * --sky is the colour of the page at its lower edge. Panels stay plain, so the data reads as in any theme.
  */
 [data-theme$='-night'] {
@@ -320,6 +320,119 @@
   --selected: #224366;
 }
 
+/* Holidays. */
+[data-theme='christmas-day'] {
+  --bg: #e2f0e9;
+  --sky: #f6faf7;
+  --surface: #ffffff;
+  --surface-2: #ebf3ef;
+  --border: #c0d6cb;
+  --text: #14271e;
+  --text-dim: #4a6257;
+  --accent: #b3261e;
+  --on-accent: #fff;
+  --link: #b3261e;
+  --selected: #f5e3e2;
+}
+
+[data-theme='christmas-night'] {
+  --bg: #0d2a1f;
+  --sky: #174534;
+  --surface: #123527;
+  --surface-2: #1b4433;
+  --border: #2c5c47;
+  --text: #f6f3e8;
+  --text-dim: #a9c6b7;
+  --accent: #ff8a82;
+  --on-accent: #3a0504;
+  --link: #ff8a82;
+  --selected: #414639;
+}
+
+[data-theme='halloween-day'] {
+  --bg: #ffe6c7;
+  --sky: #ffc996;
+  --surface: #fffaf3;
+  --surface-2: #f8ebdc;
+  --border: #e3c7a6;
+  --text: #2a1538;
+  --text-dim: #66506f;
+  --accent: #6b2fa0;
+  --on-accent: #fff;
+  --link: #6b2fa0;
+  --selected: #ece0e8;
+}
+
+[data-theme='halloween-night'] {
+  --bg: #170d22;
+  --sky: #4a1f3a;
+  --surface: #21142f;
+  --surface-2: #2f1d41;
+  --border: #46305c;
+  --text: #f5ebfb;
+  --text-dim: #b8a3ca;
+  --accent: #ff8c1a;
+  --on-accent: #2a1200;
+  --link: #ff8c1a;
+  --selected: #4d2c2b;
+}
+
+[data-theme='newyear-day'] {
+  --bg: #e4eafb;
+  --sky: #fdf1d3;
+  --surface: #ffffff;
+  --surface-2: #edf0fb;
+  --border: #c8d0ea;
+  --text: #171a35;
+  --text-dim: #535a7d;
+  --accent: #3d3fb3;
+  --on-accent: #fff;
+  --link: #3d3fb3;
+  --selected: #e6e6f5;
+}
+
+[data-theme='newyear-night'] {
+  --bg: #0a0d24;
+  --sky: #1e2354;
+  --surface: #131737;
+  --surface-2: #1d224a;
+  --border: #313868;
+  --text: #f4f2ff;
+  --text-dim: #a8acd4;
+  --accent: #ffcf5c;
+  --on-accent: #2a1e00;
+  --link: #ffcf5c;
+  --selected: #423c3e;
+}
+
+[data-theme='easter-day'] {
+  --bg: #e4f3dc;
+  --sky: #fdf3c4;
+  --surface: #ffffff;
+  --surface-2: #f1f5e8;
+  --border: #cfdcbc;
+  --text: #212a18;
+  --text-dim: #55634a;
+  --accent: #7440a8;
+  --on-accent: #fff;
+  --link: #7440a8;
+  --selected: #ede6f4;
+}
+
+[data-theme='easter-night'] {
+  --bg: #111e2b;
+  --sky: #23423c;
+  --surface: #182a38;
+  --surface-2: #223848;
+  --border: #345064;
+  --text: #eef6f2;
+  --text-dim: #a3b9bd;
+  --accent: #cba6ff;
+  --on-accent: #220a40;
+  --link: #cba6ff;
+  --selected: #3c4360;
+}
+
 /* The picture. Its layers are described in scenes.js. --ground is the height of the landscape; on a narrow
    screen the landscape is wider than the page and shows its middle. */
 :root {
@@ -342,6 +455,13 @@
   max-width: none;
   transform: translateX(-50%);
   overflow: visible;
+}
+/* Hangs from the header of the page. */
+.farm-scene > svg.top {
+  top: 50px;
+  bottom: auto;
+  height: calc(var(--ground) / 4);
+  aspect-ratio: 1280 / 60;
 }
 .farm-scene .star {
   position: absolute;
