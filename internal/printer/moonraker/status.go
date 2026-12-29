@@ -107,6 +107,7 @@ func applyStatus(doc map[string]any, st *printer.Status) {
 	}
 
 	st.PrintTimeS = int(getFloat(ps, "print_duration", 0))
+	st.ElapsedS = int(getFloat(ps, "total_duration", 0))
 	st.FilamentUsedMM = getFloat(ps, "filament_used", 0)
 
 	// Remaining time is not reported; estimate it from print time and progress.
@@ -131,6 +132,7 @@ func applyStatus(doc map[string]any, st *printer.Status) {
 	st.ChamberTemp = getFloat(getMap(doc, "temperature_sensor chamber_temp"), "temperature", 0)
 
 	st.AMS, st.Trays = parseCFS(doc)
+	st.PrintSlots = printSlots(getMap(getMap(doc, "box"), "map"), st.Trays)
 
 	if led := getMap(doc, "output_pin LED"); led != nil {
 		if getFloat(led, "value", 0) > 0 {
@@ -275,6 +277,28 @@ func parseCFS(doc map[string]any) ([]printer.AMSUnit, []printer.Tray) {
 		trays = append(trays, tr)
 	}
 	return units, trays
+}
+
+// printSlots is the CFS slot of every tool of the G-code (T0 = slot A of box
+// 1, T4 = slot A of box 2): box.map says where the printer takes each from. An
+// empty slot feeds nothing (the print runs from the spool holder).
+func printSlots(m map[string]any, trays []printer.Tray) []*printer.TrayRef {
+	var out []*printer.TrayRef
+	for n := 0; n < 16; n++ {
+		name := getStr(m, fmt.Sprintf("T%d%c", n/4+1, 'A'+n%4))
+		if len(name) != 3 || name[0] != 'T' {
+			continue
+		}
+		for _, t := range trays {
+			if t.Unit == int(name[1]-'1') && t.Slot == int(name[2]-'A') && t.Unit >= 0 && !t.Empty {
+				for len(out) <= n {
+					out = append(out, nil)
+				}
+				out[n] = &printer.TrayRef{Unit: t.Unit, Slot: t.Slot}
+			}
+		}
+	}
+	return out
 }
 
 // creColor converts Creality colors ("08a43ff" = 0 + RRGGBB) to RRGGBB.

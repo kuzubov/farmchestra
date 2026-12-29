@@ -186,12 +186,17 @@ func (d *Driver) Tree(ctx context.Context, dir string) ([]printer.FileEntry, err
 
 // Download implements printer.Storage.
 func (d *Driver) Download(ctx context.Context, p string, w io.Writer) (int64, error) {
+	return d.DownloadFrom(ctx, p, 0, w)
+}
+
+// DownloadFrom implements printer.TailReader.
+func (d *Driver) DownloadFrom(ctx context.Context, p string, offset int64, w io.Writer) (int64, error) {
 	c, err := d.ftpDial(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer d.ftpClose(c)
-	r, err := c.Retr(path.Clean("/" + p))
+	r, err := c.RetrFrom(path.Clean("/"+p), uint64(max(offset, 0)))
 	if err != nil {
 		return 0, err
 	}

@@ -111,7 +111,6 @@ func (t *Tracker) closeEndedWhileOff(ctx context.Context) {
 
 // closeEstimated closes a job as finished at its estimated end.
 func (t *Tracker) closeEstimated(ctx context.Context, j *store.Job, at time.Time) {
-	st, _ := t.hub.Get(j.PrinterID)
 	t.hub.SetJobPlate(j.PrinterID, nil)
 	if err := t.store.EndJob(ctx, j.ID, "finished", "", at); err != nil {
 		t.log.Error("job end", "job", j.ID, "err", err)
@@ -120,7 +119,8 @@ func (t *Tracker) closeEstimated(ctx context.Context, j *store.Job, at time.Time
 	if err := t.store.SetJobEndEstimated(ctx, j.ID); err != nil {
 		t.log.Error("job end estimated", "job", j.ID, "err", err)
 	}
-	t.recordUsage(ctx, j.ID, "finished", st)
+	// Nothing of what the printer reports now is about this print.
+	t.recordUsage(ctx, j.ID, "finished", printer.Status{ID: j.PrinterID})
 	if task, plate, err := t.store.JobTask(ctx, j.ID); err == nil && task > 0 {
 		if err := t.store.CountTaskJob(ctx, j.ID); err != nil {
 			t.log.Error("task plate printed", "task", task, "plate", plate, "err", err)

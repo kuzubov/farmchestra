@@ -12,6 +12,8 @@ import (
 // as fact (Klipper reports the length it fed); otherwise the slicer's estimate
 // stands, scaled by the progress when the print was stopped.
 func (t *Tracker) recordUsage(ctx context.Context, jobID int64, result string, st printer.Status) {
+	t.usageMu.Lock()
+	defer t.usageMu.Unlock()
 	u, err := t.store.JobUsageOf(ctx, jobID)
 	if err != nil || u == nil {
 		return

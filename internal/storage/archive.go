@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -36,6 +37,37 @@ func (m *Manager) Tree(ctx context.Context, id, dir string) ([]printer.FileEntry
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
 	return s.Tree(ctx, dir)
+}
+
+// ReadTail returns the last n bytes of a file on a printer, or the whole file
+// when the printer cannot send a part (or the file is not longer).
+func (m *Manager) ReadTail(ctx context.Context, id string, f printer.FileEntry, n int64) ([]byte, error) {
+	s, err := m.store(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.lock(ctx, id, true); err != nil {
+		return nil, err
+	}
+	defer m.unlock(id)
+	var b bytes.Buffer
+	if r, ok := s.(printer.TailReader); ok && f.Size > n {
+		tctx, cancel := context.WithTimeout(ctx, time.Minute)
+		_, err := r.DownloadFrom(tctx, f.Path, f.Size-n, &b)
+		cancel()
+		// More than asked for: the printer does not know offsets and sent all.
+		if got := int64(b.Len()); got == n || got == f.Size {
+			return b.Bytes(), nil
+		}
+		m.log.Info("storage: a part of a file could not be read, reading all of it", "printer", id, "file", f.Name, "got", b.Len(), "err", err)
+		b.Reset()
+	}
+	dctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	if _, err := s.Download(dctx, f.Path, &b); int64(b.Len()) != f.Size {
+		return nil, fmt.Errorf("download incomplete (%d of %d bytes): %v", b.Len(), f.Size, err)
+	}
+	return b.Bytes(), nil
 }
 
 // Archive downloads files into destDir and deletes each one from the printer only

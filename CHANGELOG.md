@@ -4,6 +4,12 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Prints sent straight from a slicer (Bambu Studio, OrcaSlicer, Creality Print) or started at the printer now count their filament too: the farm reads
+  grams and time from the end of the print file on the printer, and the slots from what the printer says. They count in the filament stock, spools
+  with a chip, wear and reports like prints sent by the farm. Prints of this kind made before stay without grams.
+- A print that began while the farm server was off is recorded from when it really began (worked out from the time left on the printer, a few
+  minutes off), with its filament. A print that ended while the server was off keeps its filament also when another print is running by then.
+- A spool is no longer marked used up when the printer reports a runout but the slot never got empty (seen on an H2S at a colour change).
 - Languages: German, French, Italian and Spanish next to English, for the farm's pages and the wall monitor, with what the farm itself says (events,
   warnings, reasons why a print cannot start). A browser takes the language of its device; another one is chosen in Settings > This browser > Region,
   so every person can have their own. The names on the printers' screens, the maker's error texts and what you type stay as they are.

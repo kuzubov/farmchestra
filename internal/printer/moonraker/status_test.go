@@ -205,3 +205,11 @@ func TestCFSLinkedSpools(t *testing.T) {
 		}
 	}
 }
+
+func TestCFSPrintSlots(t *testing.T) {
+	trays := []printer.Tray{{Unit: 0, Slot: 0}, {Unit: 0, Slot: 1}, {Unit: 0, Slot: 2, Empty: true}, {Unit: 1, Slot: 0}, {Unit: -1}}
+	got := printSlots(map[string]any{"T1A": "T1B", "T1B": "T1B", "T1C": "T1C", "T2A": "T2A", "T3A": "T3A"}, trays)
+	if len(got) != 5 || got[0].Slot != 1 || got[1].Slot != 1 || got[2] != nil || got[3] != nil || got[4].Unit != 1 || got[4].Slot != 0 {
+		t.Errorf("slots: %+v", got)
+	}
+}

@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/kuzubov/farmchestra/internal/printer"
@@ -81,6 +83,16 @@ type JobFilament struct {
 	UsedSource string  `json:"used_source,omitempty"`
 }
 
+// FeedFrom sets the slot a filament is fed from and what the printer reports
+// in it at the start of the print.
+func (f *JobFilament) FeedFrom(t printer.Tray) {
+	f.Unit, f.Slot, f.ExtID = t.Unit, t.Slot, t.ExtID
+	f.Extruder, f.Spool = t.Extruder, t.SpoolUUID
+	f.LoadedType, f.LoadedColor = t.Type, strings.ToUpper(t.Color)
+	f.LoadedBrand, f.LoadedProfile, f.LoadedProduct = t.Brand, t.ProfileID, t.ProductID
+	f.RemainStartG, f.RemainStartPct = TrayRemain(t)
+}
+
 // JobUsage is the estimate and the outcome of one print.
 type JobUsage struct {
 	JobID         int64     `json:"job_id"`
@@ -123,7 +135,6 @@ func TrayRemain(t printer.Tray) (g, pct int) {
 	return g, pct
 }
 
-// SetJobPlan stores the model and the slicer's estimate of a print.
 // SetJobBuildPlate records the build plate a print is on: its type, the plate
 // itself and its side (0 = not known). A plate read or set while it prints is
 // the one under it.
@@ -133,6 +144,7 @@ func (s *Store) SetJobBuildPlate(ctx context.Context, jobID int64, plate string,
 	return err
 }
 
+// SetJobPlan stores the model and the slicer's estimate of a print.
 func (s *Store) SetJobPlan(ctx context.Context, jobID int64, p JobPlan) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -167,6 +179,20 @@ func (s *Store) SetJobPlan(ctx context.Context, jobID int64, p JobPlan) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// SetJobEstimate stores what the print file of a job says, for a print the farm
+// did not send, whose file is read after the start. The build plate stays.
+func (s *Store) SetJobEstimate(ctx context.Context, jobID int64, p JobPlan) error {
+	u, err := s.JobUsageOf(ctx, jobID)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		return sql.ErrNoRows
+	}
+	p.Model, p.BuildPlate, p.PlateUnit, p.PlateSide = u.Model, u.BuildPlate, u.PlateUnit, u.PlateSide
+	return s.SetJobPlan(ctx, jobID, p)
 }
 
 // SetJobOutcome stores what the printer reported at the end of a print and

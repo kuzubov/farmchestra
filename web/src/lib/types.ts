@@ -294,6 +294,7 @@ export interface Job {
   // farm: sent by the farm; direct: started at the printer or from a slicer.
   source: 'farm' | 'direct' | '';
   start_unseen?: boolean; // already running when the server first saw the printer
+  start_estimated?: boolean; // that start is worked out from the printer's progress
   end_unseen?: boolean; // ended while the server did not see the printer
   end_estimated?: boolean; // ended while the server was off: end time and filament from the slicer
 }

@@ -54,6 +54,9 @@ type Job struct {
 	// StartUnseen: the print was already running when the server first saw the
 	// printer (server or printer was off): StartedAt is when it was found.
 	StartUnseen bool `json:"start_unseen,omitempty"`
+	// StartEstimated: the start was not seen, and StartedAt is worked out from
+	// what the printer says of its progress.
+	StartEstimated bool `json:"start_estimated,omitempty"`
 	// EndUnseen: the print ended while the server did not see the printer:
 	// EndedAt is when that was found.
 	EndUnseen bool `json:"end_unseen,omitempty"`
@@ -133,7 +136,7 @@ func (s *Store) StartJob(ctx context.Context, j *Job) error {
 
 // OpenJob returns the unfinished job of a printer, if any.
 func (s *Store) OpenJob(ctx context.Context, printerID string) (*Job, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id, printer_id, name, file, started_at, ended_at, result, snapshot, cleanup, project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, end_unseen, rejected_at, reject_reason, end_estimated
+	row := s.db.QueryRowContext(ctx, `SELECT id, printer_id, name, file, started_at, ended_at, result, snapshot, cleanup, project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, start_estimated, end_unseen, rejected_at, reject_reason, end_estimated
 		FROM print_jobs WHERE printer_id = ? AND ended_at = '' ORDER BY id DESC LIMIT 1`, printerID)
 	j, err := scanJob(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -148,7 +151,7 @@ func scanJob(r scanner) (*Job, error) {
 	var j Job
 	var started, ended, rejected string
 	var snap sql.NullString
-	if err := r.Scan(&j.ID, &j.PrinterID, &j.Name, &j.File, &started, &ended, &j.Result, &snap, &j.Cleanup, &j.ProjectID, &j.ProjectFileID, &j.ProjectRun, &j.Timelapse, &j.StopReason, &j.PrinterReason, &j.Source, &j.StartUnseen, &j.EndUnseen,
+	if err := r.Scan(&j.ID, &j.PrinterID, &j.Name, &j.File, &started, &ended, &j.Result, &snap, &j.Cleanup, &j.ProjectID, &j.ProjectFileID, &j.ProjectRun, &j.Timelapse, &j.StopReason, &j.PrinterReason, &j.Source, &j.StartUnseen, &j.StartEstimated, &j.EndUnseen,
 		&rejected, &j.RejectReason, &j.EndEstimated); err != nil {
 		return nil, err
 	}
@@ -158,6 +161,18 @@ func scanJob(r scanner) (*Job, error) {
 	}
 	j.Media = []Media{}
 	return &j, nil
+}
+
+// SetJobStart sets the start of a print that was not seen to where it is
+// estimated. A print before it that was closed as "unknown" when this one was
+// found had ended by then.
+func (s *Store) SetJobStart(ctx context.Context, id int64, at time.Time) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE print_jobs SET started_at = ?, start_estimated = 1 WHERE id = ?`, ts(at), id); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE print_jobs SET ended_at = ? WHERE id < ? AND result = 'unknown' AND ended_at > ? AND started_at < ?
+		AND printer_id = (SELECT printer_id FROM print_jobs WHERE id = ?)`, ts(at), id, ts(at), ts(at), id)
+	return err
 }
 
 // EndJob closes a job; file replaces the stored file name when not empty.
@@ -211,7 +226,7 @@ func (s *Store) LeftFiles(ctx context.Context) ([]LeftFile, error) {
 // result were closed by the farm, not by the printer: nothing to clean up.
 func (s *Store) PendingCleanups(ctx context.Context, since time.Time) ([]*Job, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, printer_id, name, file, started_at, ended_at, result, snapshot, cleanup,
-		project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, end_unseen, rejected_at, reject_reason, end_estimated FROM print_jobs
+		project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, start_estimated, end_unseen, rejected_at, reject_reason, end_estimated FROM print_jobs
 		WHERE ended_at <> '' AND ended_at >= ? AND cleanup = '' AND result <> 'unknown' ORDER BY id`, ts(since))
 	if err != nil {
 		return nil, err
@@ -248,7 +263,7 @@ func (s *Store) ListJobsPage(ctx context.Context, printerID string, limit, offse
 	if offset < 0 {
 		offset = 0
 	}
-	q := `SELECT id, printer_id, name, file, started_at, ended_at, result, snapshot, cleanup, project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, end_unseen, rejected_at, reject_reason, end_estimated FROM print_jobs`
+	q := `SELECT id, printer_id, name, file, started_at, ended_at, result, snapshot, cleanup, project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, start_estimated, end_unseen, rejected_at, reject_reason, end_estimated FROM print_jobs`
 	args := []any{}
 	if printerID != "" {
 		q += ` WHERE printer_id = ?`
@@ -507,7 +522,7 @@ func (s *Store) SetJobEndEstimated(ctx context.Context, id int64) error {
 // OpenJobs returns the unfinished jobs of all printers.
 func (s *Store) OpenJobs(ctx context.Context) ([]*Job, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, printer_id, name, file, started_at, ended_at, result, snapshot, cleanup,
-		project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, end_unseen, rejected_at, reject_reason, end_estimated
+		project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, start_estimated, end_unseen, rejected_at, reject_reason, end_estimated
 		FROM print_jobs WHERE ended_at = '' ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -527,7 +542,7 @@ func (s *Store) OpenJobs(ctx context.Context) ([]*Job, error) {
 // LastJob returns the newest job of a printer, nil when it has none.
 func (s *Store) LastJob(ctx context.Context, printerID string) (*Job, error) {
 	j, err := scanJob(s.db.QueryRowContext(ctx, `SELECT id, printer_id, name, file, started_at, ended_at, result, snapshot, cleanup,
-		project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, end_unseen, rejected_at, reject_reason, end_estimated
+		project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, start_estimated, end_unseen, rejected_at, reject_reason, end_estimated
 		FROM print_jobs WHERE printer_id = ? ORDER BY id DESC LIMIT 1`, printerID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -579,5 +594,5 @@ func (s *Store) SetJobEndUnseen(ctx context.Context, id int64) error {
 // GetJob returns one job.
 func (s *Store) GetJob(ctx context.Context, id int64) (*Job, error) {
 	return scanJob(s.db.QueryRowContext(ctx, `SELECT id, printer_id, name, file, started_at, ended_at, result, snapshot, cleanup,
-		project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, end_unseen, rejected_at, reject_reason, end_estimated FROM print_jobs WHERE id = ?`, id))
+		project_id, project_file_id, project_run, timelapse, stop_reason, printer_reason, source, start_unseen, start_estimated, end_unseen, rejected_at, reject_reason, end_estimated FROM print_jobs WHERE id = ?`, id))
 }

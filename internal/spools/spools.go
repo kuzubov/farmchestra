@@ -20,6 +20,7 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -358,8 +359,9 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 					!(p.Run.has(from) && p.Run.has(k)) && !alike(g.Type, g.Color, t.Type, t.Color) {
 					continue
 				}
-				// A print not sent by the farm has no parts to go on with.
-				direct := len(openFeeds()) == 0
+				// A print not sent by the farm may have no parts to go on with,
+				// or none whose slot is known.
+				direct := !slices.ContainsFunc(openFeeds(), func(f store.SpoolFeed) bool { return f.Unit > -2 })
 				if s.nextFeed(ctx, openFeeds(), from, k, progress, now) || direct {
 					haveFeeds = false
 					s.usedUp(ctx, st, from, g, now)
@@ -380,6 +382,13 @@ func (s *Service) onStatus(ctx context.Context, st printer.Status) {
 		codes[e.Code] = true
 		k, ok := codeSlot(e.Code)
 		if !ok || !p.watched || p.codes[e.Code] || p.Slots[k] == nil {
+			continue
+		}
+		// A spool that ends leaves its slot empty minutes before the printer
+		// says so. An H2S also says it at a colour change with the spool in
+		// its slot all the time: that spool is not used up.
+		if g := p.Gone[k]; (g == nil || now.Sub(g.At) > tailTime) && p.Slots[k].In {
+			s.log.Info("the printer says a spool ran out, but its slot never got empty: not counted", "printer", st.ID, "slot", k, "code", e.Code)
 			continue
 		}
 		s.runout(ctx, st, p, k, openFeeds, progress, now)

@@ -1033,20 +1033,6 @@ func (s *Sender) remapped(dir, full string, tools map[int]int) (string, error) {
 
 // jobPlan is the slicer's estimate of the plate being printed, with the slot
 // every filament is fed from, kept with the job to compare with the outcome.
-// nozzleOf is the nozzle of an extruder (the only one when the printer has
-// one, or the extruder is unknown on a one-nozzle printer); nil when unknown.
-func nozzleOf(st printer.Status, extruder int) *printer.Extruder {
-	if len(st.Extruders) == 1 {
-		return &st.Extruders[0]
-	}
-	for i := range st.Extruders {
-		if extruder >= 0 && st.Extruders[i].ID == extruder {
-			return &st.Extruders[i]
-		}
-	}
-	return nil
-}
-
 func jobPlan(m projects.Meta, r Result, st printer.Status) *store.JobPlan {
 	plan := &store.JobPlan{Model: groups.ModelOf(st), EstTimeS: m.TimeS, EstChanges: m.FilamentChanges,
 		Filaments: []store.JobFilament{}, Slicer: m.App, MachinePreset: m.PrinterID, ProcessPreset: m.PrintProfile,
@@ -1088,14 +1074,11 @@ func jobPlan(m projects.Meta, r Result, st printer.Status) *store.JobPlan {
 			jf.Unit, jf.Slot, jf.ExtID = fm.Tray.Unit, fm.Tray.Slot, fm.Tray.ExtID
 			for _, t := range st.Trays {
 				if t.Unit == fm.Tray.Unit && t.Slot == fm.Tray.Slot && t.ExtID == fm.Tray.ExtID {
-					jf.Extruder, jf.Spool = t.Extruder, t.SpoolUUID
-					jf.LoadedType, jf.LoadedColor = t.Type, strings.ToUpper(t.Color)
-					jf.LoadedBrand, jf.LoadedProfile, jf.LoadedProduct = t.Brand, t.ProfileID, t.ProductID
-					jf.RemainStartG, jf.RemainStartPct = store.TrayRemain(t)
+					jf.FeedFrom(t)
 				}
 			}
 		}
-		if n := nozzleOf(st, jf.Extruder); n != nil {
+		if n := st.NozzleOf(jf.Extruder); n != nil {
 			jf.NozzleDiameter, jf.NozzleType = n.NozzleDiameter, n.NozzleType
 		}
 		plan.Filaments = append(plan.Filaments, jf)

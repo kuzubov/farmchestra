@@ -46,6 +46,9 @@ type Tracker struct {
 	expected map[string]expectation // by printer: the project file the farm just sent
 	sending  map[string]sendingFile // by printer: a print file being sent and started
 	cleaning map[int64]bool         // jobs whose cleanup is waiting or running
+	direct   map[int64]*directRead  // prints not sent by the farm whose file is to be read
+	ctx      context.Context        // of Run
+	usageMu  sync.Mutex             // the estimate and the outcome of a job are written one after the other
 	snap     Snapshotter            // camera for the end-of-print photo (nil = none)
 
 	// synced: printers whose state was compared with the open job since the
@@ -150,6 +153,7 @@ func (t *Tracker) Run(ctx context.Context) {
 	retry := time.NewTicker(time.Minute)
 	defer retry.Stop()
 	t.runStart = time.Now()
+	t.ctx = ctx
 	t.retryCleanups(ctx)
 	if beds, err := t.store.BedJobs(ctx); err == nil {
 		for _, b := range beds {
@@ -163,6 +167,7 @@ func (t *Tracker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-retry.C:
+			t.readDirects(ctx)
 			t.closeEndedWhileOff(ctx)
 			t.retryCleanups(ctx)
 			t.deleteLeftFiles(ctx)
@@ -229,6 +234,7 @@ func (t *Tracker) sync(ctx context.Context, st printer.Status) {
 			if u, err := t.store.JobUsageOf(ctx, open.ID); err == nil {
 				t.hub.SetJobPlate(st.ID, jobPlate(u.Plate, u.PlateName))
 			}
+			t.watchDirect(open, &st)
 			return
 		}
 		t.log.Info("print found running, its start was not seen", "printer", st.ID, "name", st.Job)
@@ -239,8 +245,7 @@ func (t *Tracker) sync(ctx context.Context, st printer.Status) {
 			return
 		}
 		if !same { // another print came and went: its end is all that is known
-			t.hub.SetJobPlate(st.ID, nil)
-			t.endUnseen(ctx, open.ID, "unknown")
+			t.closeOld(ctx, open)
 			return
 		}
 		result := "finished"
@@ -271,13 +276,20 @@ func (t *Tracker) sync(ctx context.Context, st printer.Status) {
 		// The print is over and the printer does not say how (it was
 		// switched off and on). Ended while the server was off: taken as
 		// finished by the slicer's time; else not known.
-		if at, ok := t.estimatedEnd(ctx, open, time.Now()); ok {
-			t.closeEstimated(ctx, open, at)
-			return
-		}
-		t.hub.SetJobPlate(st.ID, nil)
-		t.endUnseen(ctx, open.ID, "unknown")
+		t.closeOld(ctx, open)
 	}
+}
+
+// closeOld closes a job whose print is over without the printer saying how: as
+// finished, with its filament, when it ended while the server was off (by the
+// slicer's time), else as unknown.
+func (t *Tracker) closeOld(ctx context.Context, open *store.Job) {
+	if at, ok := t.estimatedEnd(ctx, open, time.Now()); ok {
+		t.closeEstimated(ctx, open, at)
+		return
+	}
+	t.hub.SetJobPlate(open.PrinterID, nil)
+	t.endUnseen(ctx, open.ID, "unknown")
 }
 
 // endUnseen closes a job whose end was not seen.
@@ -304,13 +316,14 @@ func (t *Tracker) started(ctx context.Context, id string, unseen bool) {
 	if !ok {
 		return
 	}
-	// A print started at the printer itself: the bed was cleared there.
-	if st.BedJob != nil {
-		t.setBed(ctx, id, nil)
-	}
 	// A job left open (server stopped, print outcome missed) is closed first.
-	if open, err := t.store.OpenJob(ctx, id); err == nil && open != nil {
-		_ = t.store.EndJob(ctx, open.ID, "unknown", "", time.Now())
+	open, err := t.store.OpenJob(ctx, id)
+	if err == nil && open != nil {
+		t.closeOld(ctx, open)
+	}
+	// A print started at the printer itself: the bed was cleared there.
+	if st.BedJob != nil || open != nil {
+		t.setBed(ctx, id, nil)
 	}
 	// A print the farm did not send was started at the printer or from a slicer.
 	j := &store.Job{PrinterID: id, Name: st.Job, File: st.File, StartedAt: time.Now(), Source: store.SourceDirect,
@@ -337,6 +350,9 @@ func (t *Tracker) started(ctx context.Context, id string, unseen bool) {
 		t.log.Error("job start", "printer", id, "err", err)
 		return
 	}
+	if unseen {
+		t.estimateStart(ctx, j, st, time.Now(), 0)
+	}
 	plan := store.JobPlan{Model: groups.ModelOf(st)}
 	if link.Plan != nil {
 		plan = *link.Plan
@@ -353,6 +369,7 @@ func (t *Tracker) started(ctx context.Context, id string, unseen bool) {
 	if len(link.Picture) > 0 {
 		t.slicedPicture(ctx, *j, st.Label, link.Picture)
 	}
+	t.watchDirect(j, &st)
 	t.log.Info("job started", "printer", id, "job", j.ID, "source", j.Source, "start_unseen", unseen, "name", j.Name, "file", j.File, "project", j.ProjectID,
 		"videos_known", len(j.Snapshot), "build_plate", plan.BuildPlate)
 }
@@ -513,6 +530,7 @@ func (t *Tracker) cleanup(ctx context.Context, j *store.Job) {
 	if j.Attention != "" {
 		notes = append(notes, j.Attention)
 	}
+	t.lastDirectRead(ctx, j) // before the file goes
 	if t.opts.CollectVideos {
 		notes = append(notes, t.collectVideos(ctx, j))
 	}

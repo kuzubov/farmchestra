@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"io"
 	"math"
 	"os"
@@ -217,6 +218,84 @@ func readAs(file, name string) (Meta, []byte) {
 		return m, thumb
 	}
 	return Meta{}, nil
+}
+
+// errBefore: the part of the file asked for is before the tail at hand.
+var errBefore = errors.New("not in the tail of the file")
+
+// tailAt is the end of a file, read by the offsets of the whole file.
+type tailAt struct {
+	b    []byte
+	base int64
+}
+
+func (t tailAt) ReadAt(p []byte, off int64) (int, error) {
+	if off < t.base {
+		return 0, errBefore
+	}
+	if off -= t.base; off >= int64(len(t.b)) {
+		return 0, io.EOF
+	}
+	n := copy(p, t.b[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// ReadTail reads what each plate of a print file uses from the last bytes of
+// the file; size is the size of the whole file. Slicers write it at the end: a
+// 3MF is a ZIP with its list of contents last and the short slice_info.config
+// after the G-code; G-code of Orca and Creality Print ends with the estimates.
+// ok is false when the tail does not say how much filament is used.
+func ReadTail(tail []byte, size int64, name string) (m Meta, ok bool) {
+	at := tailAt{b: tail, base: size - int64(len(tail))}
+	if !strings.HasSuffix(strings.ToLower(name), ".3mf") {
+		m, _ = readGcode(bytes.NewReader(tail), gcodeHead)
+		m.Sliced = true
+		if at.base > 0 { // the slicer's name is at the top, changes are all over the file
+			m.App, m.FilamentChanges = "", 0
+		}
+		return m, usesFilament(m.Filaments)
+	}
+	z, err := zip.NewReader(at, size)
+	if err != nil {
+		return Meta{}, false
+	}
+	for _, f := range z.File {
+		if mm := plateGcodeRe.FindStringSubmatch(f.Name); mm != nil {
+			i, _ := strconv.Atoi(mm[1])
+			m.GcodePlates = append(m.GcodePlates, i)
+			m.Sliced = true
+		}
+		if f.Name != "Metadata/slice_info.config" {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return Meta{}, false
+		}
+		b, err := io.ReadAll(io.LimitReader(rc, 1<<20))
+		rc.Close()
+		if err != nil {
+			return Meta{}, false
+		}
+		m.Plates = readSliceInfo(b)
+	}
+	sort.Ints(m.GcodePlates)
+	for _, p := range m.Plates {
+		ok = ok || usesFilament(p.Filaments)
+	}
+	return m, ok
+}
+
+func usesFilament(fs []Filament) bool {
+	for _, f := range fs {
+		if f.UsedG > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func read3MF(file string) (Meta, []byte) {

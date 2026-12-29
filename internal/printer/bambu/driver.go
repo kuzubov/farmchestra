@@ -60,6 +60,7 @@ type Driver struct {
 	mac         string
 	product     string // last known model name, shown while the printer is offline
 	doc         map[string]any
+	start       *startCmd // how the last print was started, nil when not seen
 	online      bool
 	sink        printer.Sink
 	raw         *rawlog.Writer
@@ -275,6 +276,9 @@ func (d *Driver) onMessage(c mqtt.Client, m mqtt.Message) {
 
 	d.mu.Lock()
 	merge(d.doc, delta)
+	if s := readStart(delta); s != nil {
+		d.start = s
+	}
 	d.online = true
 	first := d.firstReport
 	d.firstReport = nil
@@ -493,6 +497,7 @@ func (d *Driver) buildLocked() printer.Status {
 	st.MAC = d.mac
 	st.UpdatedAt = time.Now()
 	applyReport(d.doc, &st)
+	d.start.apply(d.doc, &st)
 	if st.ProductName == "" {
 		st.ProductName = d.product
 	}

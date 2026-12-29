@@ -194,6 +194,14 @@ type Status struct {
 	// print time in seconds and filament fed in mm; 0 when not reported.
 	PrintTimeS     int     `json:"-"`
 	FilamentUsedMM float64 `json:"-"`
+	// ElapsedS is how long ago the print began, pauses included (Klipper); 0
+	// when not reported.
+	ElapsedS int `json:"-"`
+	// PrintPlate is the plate of the print file being printed (0 = not known)
+	// and PrintSlots the slot each filament of it is fed from (index = number
+	// in the file - 1, nil = not used or not known), as the printer tells them.
+	PrintPlate int        `json:"-"`
+	PrintSlots []*TrayRef `json:"-"`
 
 	NozzleTemp   float64 `json:"nozzle_temp"`
 	NozzleTarget float64 `json:"nozzle_target"`
@@ -259,6 +267,20 @@ type Status struct {
 	OfflineSince time.Time `json:"offline_since,omitzero"`
 
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// NozzleOf is the nozzle of an extruder (the only one when the printer has
+// one, also when the extruder is unknown); nil when unknown.
+func (s Status) NozzleOf(extruder int) *Extruder {
+	if len(s.Extruders) == 1 {
+		return &s.Extruders[0]
+	}
+	for i := range s.Extruders {
+		if extruder >= 0 && s.Extruders[i].ID == extruder {
+			return &s.Extruders[i]
+		}
+	}
+	return nil
 }
 
 // NewStatus returns the initial offline status for a configured printer.

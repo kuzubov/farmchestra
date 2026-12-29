@@ -399,3 +399,18 @@ func TestLearn(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 }
+
+// As seen on an H2S (2026-12-28): the runout message at a colour change while
+// the spool stays in its slot and feeds later prints.
+func TestRunoutMessageWithSpoolIn(t *testing.T) {
+	f := setup(t)
+	pr := printer.StatePrinting
+	f.see("h2", printer.StateIdle, 0, nil, chip(0, "A", 100), plain(1))
+	f.begin("h2", 200, chip(0, "A", 100))
+	f.see("h2", pr, 92, nil, on(chip(0, "A", 100)), plain(1))
+	f.see("h2", pr, 93, []string{"0700_2000_0003_0001"}, on(chip(0, "A", 100)), plain(1))
+	f.see("h2", pr, 94, nil, chip(0, "A", 100), on(plain(1)))
+	if runouts, _ := f.st.SpoolRunouts(f.ctx); len(runouts) != 0 {
+		t.Fatalf("runouts %+v", runouts)
+	}
+}

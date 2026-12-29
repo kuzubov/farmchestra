@@ -94,7 +94,9 @@
   function duration(j: Job): string {
     if (!j.ended_at) return say('running');
     const min = Math.round((Date.parse(j.ended_at) - Date.parse(j.started_at)) / 60000);
-    if (j.end_estimated && !j.start_unseen) return say`about ${fmtMinutes(min)}`;
+    const from = !j.start_unseen || j.start_estimated;
+    const to = !j.end_unseen || j.end_estimated;
+    if (from && to && (j.start_estimated || j.end_estimated)) return say`about ${fmtMinutes(min)}`;
     return j.start_unseen || j.end_unseen ? say`over ${fmtMinutes(min)}` : fmtMinutes(min);
   }
 
@@ -139,7 +141,7 @@
             <span class="name" title={j.file}>{j.name || j.file || say('unnamed')}</span>
             <span class="res {j.result || 'running'}">{say(j.result || 'printing')}</span>
             <span class="dim small"
-              >{j.start_unseen ? say`before ${when(j.started_at)}` : when(j.started_at)} &middot; {duration(j)}</span
+              >{j.start_estimated ? say`about ${when(j.started_at)}` : j.start_unseen ? say`before ${when(j.started_at)}` : when(j.started_at)} &middot; {duration(j)}</span
             >
             {#if j.end_estimated}<span
                 class="unseen small"
@@ -147,12 +149,14 @@
                 >end estimated</span
               >{:else if j.start_unseen || j.end_unseen}<span
                 class="unseen small"
-                title="The server or the printer was off or not connected at that moment, so the times are not exact"
+                title={j.start_estimated
+                  ? say('The print began while the server did not see the printer: the start is worked out from the time left on the printer and is a few minutes off')
+                  : say('The server or the printer was off or not connected at that moment, so the times are not exact')}
                 >{j.start_unseen && j.end_unseen ? say('start and end not seen') : j.start_unseen ? say('start not seen') : say('end not seen')}</span
               >{/if}
             {#if j.source === 'direct'}<span
                 class="direct small"
-                title="Started at the printer or sent from a slicer, not through the farm: no project, no queue task, no slicer estimate"
+                title="Started at the printer or sent from a slicer, not through the farm: no project, no queue task. The filament is read from the print file on the printer"
                 >direct</span
               >{/if}
             {#if j.project_id}<span class="tl small" class:on={j.timelapse}>{j.timelapse ? say('timelapse on') : say('timelapse off')}</span>{/if}

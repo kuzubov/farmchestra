@@ -167,6 +167,11 @@ func (d *Driver) Tree(ctx context.Context, dir string) ([]printer.FileEntry, err
 
 // Download implements printer.Storage.
 func (d *Driver) Download(ctx context.Context, p string, w io.Writer) (int64, error) {
+	return d.DownloadFrom(ctx, p, 0, w)
+}
+
+// DownloadFrom implements printer.TailReader.
+func (d *Driver) DownloadFrom(ctx context.Context, p string, offset int64, w io.Writer) (int64, error) {
 	host, err := d.storageHost()
 	if err != nil {
 		return 0, err
@@ -176,13 +181,16 @@ func (d *Driver) Download(ctx context.Context, p string, w io.Writer) (int64, er
 	if err != nil {
 		return 0, err
 	}
+	if offset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
 	// no client timeout: files can be large; ctx bounds the transfer
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return 0, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return 0, fmt.Errorf("download %s: %s", p, resp.Status)
 	}
 	return io.Copy(w, resp.Body)

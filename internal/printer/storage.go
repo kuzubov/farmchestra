@@ -67,6 +67,13 @@ type Storage interface {
 	Download(ctx context.Context, path string, w io.Writer) (int64, error)
 }
 
+// TailReader is storage that can send a file from a given byte to its end. A
+// printer may send the whole file all the same: the caller goes by the number
+// of bytes.
+type TailReader interface {
+	DownloadFrom(ctx context.Context, path string, offset int64, w io.Writer) (int64, error)
+}
+
 // Storage content categories.
 const (
 	CatPrints    = "prints"    // print files: .gcode, .3mf, laser projects .lac

@@ -639,6 +639,7 @@ var migrations = []string{
 		reason     TEXT NOT NULL,
 		note       TEXT NOT NULL DEFAULT ''
 	);`,
+	`ALTER TABLE print_jobs ADD COLUMN start_estimated INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

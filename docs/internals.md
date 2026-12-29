@@ -289,6 +289,16 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   `backups/farm-YYYYMMDD-HHMMSS.db` every day at a set time (default 03:00) and at start when the newest copy
   is older than a day; the newest N copies are kept (default 14). "Back up now" makes one right away.
 - Wall monitor at `/monitor/` with live WebSocket updates. Advertised over mDNS (own responder, A record for `<hostname>.local`) as `http://farmchestra.local`, so phones on the LAN can open it by name. The server answers on port 80 as well as `listen` (config `listen_also`, skipped with a warning when the port is busy), so the address needs no port.
+- Prints the farm did not send (`internal/jobs/direct.go`): the print file on the printer says how much filament each colour takes. Only its last
+  512 KB are read (FTP `REST`, HTTP `Range`): a 3MF is a ZIP with its list of contents and `slice_info.config` at the end, G-code of Orca and
+  Creality Print ends with the estimates; the whole file is read when that does not work. It is tried at the start, up to four times more while it
+  prints, and for the last time before the after-print cleanup deletes the file. The slots: Bambu printers repeat the start command of any sender in
+  their reports (`ams_mapping2`, the plate in `param`; an A2L tells the slots nowhere else), an H2 also has `mapping` (AMS unit * 256 + slot, as it
+  is now, changing at a runout); on a K2 tool N is slot N of the CFS (`box.map`). A slot not named is the only one with that material and colour, else
+  not known: the grams then count by the colour in the file.
+- Prints that began while the server was off: the start is the slicer's time less the time left on the printer (`elapsed` in
+  `internal/jobs/direct.go`; a K2 tells how long it has been printing), not before the end of the print before; `print_jobs.start_estimated`.
+  Prints that ended while it was off: `internal/jobs/offend.go`. A print that began and ended while it was off is not recorded.
 - Linked spools: spools the printer itself switches between when one runs out (Bambu AMS filament
   backup, reported per extruder as `filam_bak` slot masks; Creality CFS auto refill, `same_material`
   groups) carry a chain badge with their group number on the printer page, the operator page's slot
