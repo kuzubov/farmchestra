@@ -11,6 +11,9 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 - "Repair and save in the project": the farm moves a wipe tower that stands on the parts or over the edge of the bed, closes holes in a model, and lowers a wall
   transition angle at which Arachne walls fail. It repairs a copy, slices it, and only when that works puts it in the place of the file, so
   later prints use the repaired project.
+- The server log no longer gets a line every minute for each printer that is switched off: the first failure, each new reason, one reminder a day, and
+  how long the printer was away.
+- Files left in a project's work folder by a server that was ended in the middle of slicing or sending are removed at the next start.
 
 ## [1.4.0] - 2026-12-29
 

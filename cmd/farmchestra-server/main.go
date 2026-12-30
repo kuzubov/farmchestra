@@ -415,6 +415,7 @@ func run(cfgPath string, log *slog.Logger, out *logWriter) (string, power.Action
 	// Two-nozzle printers (H2D): the nozzles an AMS feeds on the farm's printers
 	// of a model, so that a switched project goes where they reach.
 	library.UseAMSNozzles(func(model string) []int { return amsNozzles(h.Snapshot(), model) })
+	library.CleanWork()
 	go library.RunSlicing(ctx)
 	go library.SyncAll(ctx)
 

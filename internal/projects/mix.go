@@ -126,7 +126,11 @@ func (m *Manager) addMix(ctx context.Context, p *store.Project, model string, pa
 	if use == "bambu" && m.slicing.paths.BambuStudio != "" {
 		flush = filepath.Join(filepath.Dir(m.slicing.paths.BambuStudio), "resources", "flush")
 	}
-	tmp, err := os.MkdirTemp(m.Dir(p), "mix-*")
+	dir := filepath.Join(m.Dir(p), farmDir, "layout")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp(dir, "mix-*")
 	if err != nil {
 		return nil, err
 	}

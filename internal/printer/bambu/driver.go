@@ -54,6 +54,8 @@ type Driver struct {
 	log  *slog.Logger
 	opts Options
 
+	outage *printer.Outage
+
 	mu          sync.Mutex
 	host        string // current address, may differ from cfg.Host after relocation
 	serial      string // known or detected serial, empty until known
@@ -77,6 +79,7 @@ type Driver struct {
 func New(cfg printer.Config, log *slog.Logger, opts Options) *Driver {
 	d := &Driver{cfg: cfg, log: log.With("printer", cfg.ID), opts: opts, host: cfg.Host, doc: map[string]any{},
 		moved: make(chan string, 1)}
+	d.outage = printer.NewOutage(d.log)
 	if validSerial(cfg.Serial) {
 		d.serial = cfg.Serial
 	}
@@ -124,8 +127,10 @@ func (d *Driver) Run(ctx context.Context, sink printer.Sink) error {
 		if ctx.Err() != nil {
 			break
 		}
+		if d.outage.Failed(d.getHost(), err) == 1 {
+			failures = 0 // it did answer since the last failure
+		}
 		failures++
-		d.log.Warn("session ended", "host", d.getHost(), "err", err, "failures", failures)
 
 		if failures >= 2 {
 			if newHost, how, ok := d.relocate(ctx); ok {
@@ -285,6 +290,7 @@ func (d *Driver) onMessage(c mqtt.Client, m mqtt.Message) {
 	st := d.buildLocked()
 	d.mu.Unlock()
 	if first != nil {
+		d.outage.Back()
 		close(first)
 	}
 	d.sink.UpdateStatus(st)

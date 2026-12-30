@@ -46,6 +46,8 @@ type Driver struct {
 	opts Options
 	http *http.Client
 
+	outage *printer.Outage
+
 	mu        sync.Mutex
 	host      string
 	mac       string
@@ -64,11 +66,13 @@ type Driver struct {
 
 // New creates a driver.
 func New(cfg printer.Config, log *slog.Logger, opts Options) *Driver {
-	return &Driver{
+	d := &Driver{
 		cfg: cfg, log: log.With("printer", cfg.ID), opts: opts,
 		http: &http.Client{Timeout: httpTimeout},
 		host: cfg.Host, doc: map[string]any{}, moved: make(chan string, 1), watch: newWatch(),
 	}
+	d.outage = printer.NewOutage(d.log)
+	return d
 }
 
 // MovedTo hands over an address a network scan found for this printer (matched
@@ -105,8 +109,10 @@ func (d *Driver) Run(ctx context.Context, sink printer.Sink) error {
 		if ctx.Err() != nil {
 			break
 		}
+		if d.outage.Failed(d.getHost(), err) == 1 {
+			failures = 0 // it did answer since the last failure
+		}
 		failures++
-		d.log.Warn("session ended", "host", d.getHost(), "err", err, "failures", failures)
 		if failures >= 2 {
 			if h, how, ok := d.relocate(ctx); ok {
 				d.log.Info("printer found at new address", "from", d.getHost(), "to", h, "via", how)
@@ -286,6 +292,7 @@ func (d *Driver) applyDelta(delta map[string]any, full bool) {
 	d.online = true
 	st := d.buildLocked()
 	d.mu.Unlock()
+	d.outage.Back()
 	d.sink.UpdateStatus(st)
 }
 
