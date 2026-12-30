@@ -48,6 +48,22 @@ func (s *Service) RunCleanup(ctx context.Context) {
 	}
 }
 
+// DeleteAt is when the farm deletes a one-off product by itself: the keep days
+// after its last activity. Zero for catalog products and while a task is open.
+func (s *Service) DeleteAt(ctx context.Context, p store.Project) time.Time {
+	if p.Kind != store.ProjectOneOff {
+		return time.Time{}
+	}
+	open, last, err := s.store.ProjectTaskActivity(ctx, p.ID)
+	if err != nil || open > 0 {
+		return time.Time{}
+	}
+	if p.UpdatedAt.After(last) {
+		last = p.UpdatedAt
+	}
+	return last.Add(time.Duration(s.KeepDays(ctx)) * 24 * time.Hour)
+}
+
 // Cleanup deletes the one-off products with no open task whose last activity
 // is older than the setting. Returns how many were deleted.
 func (s *Service) Cleanup(ctx context.Context, now time.Time) int {
@@ -56,20 +72,10 @@ func (s *Service) Cleanup(ctx context.Context, now time.Time) int {
 		s.log.Error("one-off cleanup", "err", err)
 		return 0
 	}
-	keep := time.Duration(s.KeepDays(ctx)) * 24 * time.Hour
 	deleted := 0
 	for _, p := range list {
-		if p.Kind != store.ProjectOneOff {
-			continue
-		}
-		open, last, err := s.store.ProjectTaskActivity(ctx, p.ID)
-		if err != nil || open > 0 {
-			continue
-		}
-		if p.UpdatedAt.After(last) {
-			last = p.UpdatedAt
-		}
-		if now.Sub(last) < keep {
+		at := s.DeleteAt(ctx, p)
+		if at.IsZero() || now.Before(at) {
 			continue
 		}
 		if err := s.projects.Delete(ctx, p.ID, store.DeletedOneOff); err != nil {
@@ -77,7 +83,7 @@ func (s *Service) Cleanup(ctx context.Context, now time.Time) int {
 			continue
 		}
 		deleted++
-		s.log.Info("one-off product deleted", "project", p.Code, "name", p.Name, "last_activity", last)
+		s.log.Info("one-off product deleted", "project", p.Code, "name", p.Name, "due", at)
 	}
 	return deleted
 }

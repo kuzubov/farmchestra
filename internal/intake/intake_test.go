@@ -242,11 +242,27 @@ func TestOneOff(t *testing.T) {
 	}
 	// Not deleted while its task is open, then after the keep days.
 	now := time.Now()
+	deleteAt := func(id int64) time.Time {
+		p, err := e.st.GetProject(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.svc.DeleteAt(ctx, *p)
+	}
+	if at := deleteAt(one.Project.ID); !at.IsZero() {
+		t.Fatalf("a day to delete it with an open task: %v", at)
+	}
 	if n := e.svc.Cleanup(ctx, now.Add(30*24*time.Hour)); n != 0 {
 		t.Fatalf("deleted with an open task: %d", n)
 	}
 	if err := e.st.TaskPlatePrinted(ctx, one.Task.ID, 1); err != nil {
 		t.Fatal(err)
+	}
+	if left := deleteAt(one.Project.ID).Sub(now); left < 14*24*time.Hour || left > 14*24*time.Hour+time.Minute {
+		t.Fatalf("deleted in %v, want 14 days", left)
+	}
+	if at := deleteAt(cat.Project.ID); !at.IsZero() {
+		t.Fatalf("a catalog product is deleted at %v", at)
 	}
 	if n := e.svc.Cleanup(ctx, now.Add(24*time.Hour)); n != 0 {
 		t.Fatalf("deleted too early: %d", n)

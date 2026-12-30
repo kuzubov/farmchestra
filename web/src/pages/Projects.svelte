@@ -16,6 +16,7 @@
   } from '../lib/api';
   import type { Category, ProjectSummary } from '../lib/api';
   import { projectHref } from '../lib/router.svelte';
+  import DeleteIn from '../components/DeleteIn.svelte';
   import { toast } from '../lib/toasts.svelte';
 
   let projects = $state<ProjectSummary[]>([]);
@@ -86,7 +87,8 @@
     const want = picked.map((t) => t.toLowerCase());
     const list = projects.filter((p) => {
       if (p.archived && !showArchived) return false;
-      if ((tab === 'oneoff') !== (p.kind === 'one_off')) return false;
+      // A search finds one-off products from every tab.
+      if (p.kind === 'one_off' ? tab !== 'oneoff' && !q : tab === 'oneoff') return false;
       if (tab === 'none' && p.category_id) return false;
       if (tabCategory && p.category_id !== tabCategory) return false;
       const ptags = p.tags.map((t) => t.toLowerCase());
@@ -372,6 +374,7 @@
           <div class="badges">
             {#if tab === 'all' && p.category_id}<span class="badge">{categoryName(p.category_id)}</span>{/if}
             {#if p.kind === 'one_off'}<span class="badge one">one-off</span>{/if}
+            {#if p.delete_at}<span class="badge"><DeleteIn at={p.delete_at} /></span>{/if}
             {#if p.order_ref}<span class="badge one" title="Shop order number">order {p.order_ref}</span>{/if}
             {#if p.variants}<span class="badge">{plural(p.variants, '{0} variant', '{0} variants')}</span>{/if}
             {#if p.archived}<span class="badge">archived</span>{/if}

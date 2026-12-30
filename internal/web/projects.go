@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kuzubov/farmchestra/internal/projects"
 	"github.com/kuzubov/farmchestra/internal/store"
@@ -52,6 +53,9 @@ type ProjectSummary struct {
 	Models []string       `json:"models"`          // printer models with a print file
 	// Variants counts the named variants that have files.
 	Variants int `json:"variants"`
+	// DeleteAt is when the farm deletes a one-off product by itself; left out
+	// for others and while a task of it is open.
+	DeleteAt time.Time `json:"delete_at,omitzero"`
 }
 
 func (s *Server) project(w http.ResponseWriter, r *http.Request) (*store.Project, bool) {
@@ -115,6 +119,9 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if s.intake != nil {
+			sum.DeleteAt = s.intake.DeleteAt(r.Context(), p)
+		}
 		out = append(out, sum)
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -155,6 +162,9 @@ type ProjectDetail struct {
 	Targets []projects.Target `json:"targets"`
 	// Variants of the product with their plates per printer model.
 	Variants []projects.Variant `json:"variants"`
+	// DeleteAt is when the farm deletes a one-off product by itself; left out
+	// for others and while a task of it is open.
+	DeleteAt time.Time `json:"delete_at,omitzero"`
 }
 
 // handleProject reads the project folder again (files added by hand are picked
@@ -178,8 +188,12 @@ func (s *Server) writeProjectDetail(w http.ResponseWriter, r *http.Request, p *s
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, ProjectDetail{Project: p, Dir: s.projects.Dir(p), Files: files, Targets: targets,
-		Variants: s.projects.Variants(p, files)})
+	d := ProjectDetail{Project: p, Dir: s.projects.Dir(p), Files: files, Targets: targets,
+		Variants: s.projects.Variants(p, files)}
+	if s.intake != nil {
+		d.DeleteAt = s.intake.DeleteAt(r.Context(), *p)
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {

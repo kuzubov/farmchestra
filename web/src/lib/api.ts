@@ -549,6 +549,7 @@ export interface ProjectSummary extends Project {
   counts: Partial<Record<FileKind, number>>;
   models: string[];
   variants: number; // named variants with files
+  delete_at?: string; // when the farm deletes a one-off product by itself
 }
 
 export interface Filament {
@@ -666,6 +667,7 @@ export interface ProjectDetail {
   files: ProjectFile[];
   targets: Target[];
   variants: Variant[];
+  delete_at?: string; // when the farm deletes a one-off product by itself
 }
 
 export interface PlateInfo {

@@ -36,7 +36,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `PUT /api/hms/rules/{code}` | `{"level": "critical" or "warning" or "info" or "ignore", "note": "..."}` |
 | `DELETE /api/hms/rules/{code}` | back to the default level |
 | `GET /api/discovered` | Bambu printers announced on the network (configured or not) |
-| `GET /api/projects` | project catalog: projects with preview file id, file counts by kind, printer models with a print file |
+| `GET /api/projects` | project catalog: projects with preview file id, file counts by kind, printer models with a print file; `delete_at`: when a one-off product is deleted by the farm (left out while a task of it is open), also in `GET /api/projects/{id}` |
 | `GET /api/projects/tags` | tags in use with counts |
 | `POST /api/projects` | `{"name", "kind", "tags", "notes", "allow", "deny"}`: new project (allowed on all printers by default) |
 | `GET /api/projects/{id}` | project, its files (folder re-read first) and target printers with `ready` |

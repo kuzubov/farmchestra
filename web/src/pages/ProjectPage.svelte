@@ -4,6 +4,7 @@
   // to the sub-folder of its kind, slicer projects into the chosen variant). G-code is not
   // kept: the farm slices the slicer project when it prints.
   import { serverText } from '../lib/region.svelte';
+  import DeleteIn from '../components/DeleteIn.svelte';
   import SliceFindings from '../components/SliceFindings.svelte';
   import { plural, say } from '../lib/lang';
   import {
@@ -458,6 +459,7 @@
         </select>
         {#if p.kind === 'one_off'}
           <span class="dim small">one-off</span>
+          {#if d?.delete_at}<span class="dim small"><DeleteIn at={d.delete_at} /></span>{/if}
           <input
             class="order-ref"
             title="Shop order number: a send from a generator with this number goes to this order"

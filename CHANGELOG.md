@@ -13,6 +13,7 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   later prints use the repaired project.
 - A project too big for the printer model it was made for is no longer shown as "slicing failed": it is not used on that model and prints on the
   ones it fits. Only a project that no printer of the farm can print is reported as a problem, in the queue too.
+- The search on the Projects page finds one-off products from every tab, and a one-off product tells in how many days the farm deletes it.
 - The server log no longer gets a line every minute for each printer that is switched off: the first failure, each new reason, one reminder a day, and
   how long the printer was away.
 - Files left in a project's work folder by a server that was ended in the middle of slicing or sending are removed at the next start.
