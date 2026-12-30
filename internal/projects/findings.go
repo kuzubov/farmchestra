@@ -547,17 +547,19 @@ func (m *Manager) fixOne(ctx context.Context, j sliceJob) {
 	}
 	_ = os.WriteFile(filepath.Join(work, slicerFile), []byte(res.Slicer), 0o644)
 	writeFindings(work, left)
-	if _, err := m.place(ctx, p, tmp, f.Path, true); err != nil {
-		fail(err)
-		return
-	}
-	// What was just sliced is the estimate of the repaired file; the other
-	// printer models are sliced again.
-	m.forgetSlice(p, f.ID)
+	// What was just sliced is the estimate of the repaired file. It goes into
+	// the cache before the file changes: a page open on the project would have
+	// it sliced again otherwise. The other printer models are sliced again.
 	dir := m.cacheDir(p, f.ID, "")
+	_ = os.RemoveAll(dir)
 	_ = os.MkdirAll(filepath.Dir(dir), 0o755)
 	if err := os.Rename(work, dir); err != nil {
 		m.log.Warn("slicing of the repaired project not kept", "project", p.Code, "err", err)
+	}
+	if _, err := m.place(ctx, p, tmp, f.Path, true); err != nil {
+		m.forgetSlice(p, f.ID) // the cache is not of the file that stays
+		fail(err)
+		return
 	}
 	m.log.Info("project repaired", "project", p.Code, "file", f.Path, "fixes", j.fixes)
 	if _, err := m.Sync(ctx, p); err != nil {
