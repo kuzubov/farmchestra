@@ -32,6 +32,7 @@ func (s *Server) projectRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/projects/{id}/files/{fid}", s.handleDeleteProjectFile)
 	mux.HandleFunc("POST /api/projects/{id}/open", s.handleOpenProject)
 	mux.HandleFunc("POST /api/projects/{id}/files/{fid}/slice", s.handleReslice)
+	mux.HandleFunc("POST /api/projects/{id}/files/{fid}/fix", s.handleFixProject)
 	mux.HandleFunc("POST /api/projects/{id}/variants", s.handleCreateVariant)
 	mux.HandleFunc("PUT /api/projects/{id}/variants/{name}", s.handleRenameVariant)
 	mux.HandleFunc("DELETE /api/projects/{id}/variants/{name}", s.handleDeleteVariant)
@@ -421,6 +422,28 @@ func pathEscape(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// handleFixProject repairs a slicer project ({"fixes": ["tower", "mesh",
+// "wall_angle"]}, none = all offered) in the background; the state is in the
+// file's slice (fixing, fix_error).
+func (s *Server) handleFixProject(w http.ResponseWriter, r *http.Request) {
+	p, fid, ok := s.projectFile(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Fixes []string `json:"fixes"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	switch err := s.projects.FixProject(r.Context(), p, fid, req.Fixes); {
+	case errors.Is(err, projects.ErrNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		writeError(w, http.StatusConflict, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
 }
 
 // handleReslice slices a slicer project again.

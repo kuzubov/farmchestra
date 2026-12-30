@@ -4,6 +4,14 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- What the slicer says about a project is shown, on the project page and in the queue: its own reason instead of "Failed slicing the model", and its
+  warnings when it sliced the project all the same. When Bambu Studio gives no reason, OrcaSlicer is asked for one. Warnings a farm can do nothing
+  about (kind of timelapse, bed temperature of PLA) are left out.
+- The farm checks the models itself for surfaces that are not closed: the slicers print such models without a word, sometimes with layers missing.
+- "Repair and save in the project": the farm moves a wipe tower that stands on the parts or over the edge of the bed, closes holes in a model, and lowers a wall
+  transition angle at which Arachne walls fail. It repairs a copy, slices it, and only when that works puts it in the place of the file, so
+  later prints use the repaired project.
+
 ## [1.4.0] - 2026-12-29
 
 - Languages: German, French, Italian and Spanish next to English, for the farm's pages and the wall monitor, with what the farm itself says (events,

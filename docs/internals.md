@@ -102,6 +102,12 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   moment, checks the fresh file, uploads it and starts it, so the print is always the project as it is
   now (colours, material, plate type). After the print videos and timelapses go to the media folder and
   the file is deleted from the printer; a print is never started again from a file left on the printer.
+- Problems of a project (`internal/projects/findings.go`, `mesh.go`, kept as `findings.json` next to the cached slicing, for the project's own model
+  only): the slicer's messages come from `sliced_plates[].warning_message` in Bambu Studio's `result.json` and from the `<warning>` lines of the
+  sliced 3MF; Bambu Studio prints nothing on the console. A bare code -100 is sliced once more with OrcaSlicer, which writes the reason
+  to stderr. Code -101 (paths cross) and -104 (outside the bed) lead to the wipe tower. Neither slicer reports open edges, so the farm looks for edges used
+  in one direction only (vertices at one place count as one) and closes each hole with the triangles of the smallest area, added after the existing ones so
+  that painted colours stay. A repair is made in `.farm/fix/`, sliced and checked there, then put in the place of the file.
 - Switching a project to another printer model: OrcaSlicer's system presets are packed in a format
   the farm cannot read, so the Orca plugin ("Send to farm") sends them flattened (`POST /api/presets`,
   kept in `<data_dir>/presets/orca.json`). For a printer model the farm builds the project's

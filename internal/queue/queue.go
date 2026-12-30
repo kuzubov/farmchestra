@@ -618,6 +618,10 @@ type TaskView struct {
 	Due *PlanDue `json:"due,omitempty"`
 	// Started: a plate was started; the colour rule is fixed from then on.
 	Started bool `json:"started"`
+	// File is the slicer project of the variant and Slice what is wrong with
+	// it (nil: nothing), for repairing it from the queue.
+	File  int64                `json:"file,omitempty"`
+	Slice *projects.SliceState `json:"slice,omitempty"`
 }
 
 // TaskPrint is a print of a task on one printer now.
@@ -917,6 +921,12 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 	if len(s.models) > 0 {
 		meta := metaOf(s.models[0].file)
 		v.Filaments = append(v.Filaments, meta.Filaments...)
+		for _, mf := range s.models {
+			if sl := mf.file.Slice; sl != nil && (len(sl.Findings) > 0 || sl.Fixing) {
+				v.File, v.Slice = mf.file.ID, sl
+				break
+			}
+		}
 	} else {
 		v.Problem = "the variant has no slicer project for a printer any more"
 	}

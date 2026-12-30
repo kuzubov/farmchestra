@@ -42,6 +42,11 @@ type SliceState struct {
 	// Colours is the check of the filaments per layer of a multi-colour
 	// project sliced by Bambu Studio (see ColourCheck).
 	Colours *ColourCheck `json:"colours,omitempty"`
+	// Findings is what is wrong with the project (its own model only), Fixing
+	// that the farm is repairing it now, FixError why that did not work.
+	Findings []Finding `json:"findings,omitempty"`
+	Fixing   bool      `json:"fixing,omitempty"`
+	FixError string    `json:"fix_error,omitempty"`
 
 	source  time.Time // modification time of the project when this state was made
 	stamp   time.Time // presets used (switched projects)
@@ -67,9 +72,11 @@ type Output struct {
 type sliceJob struct {
 	projectID int64
 	fileID    int64
-	path      string // slicer project, relative to the project folder
-	model     string // printer model switched to, "" = as it is
-	layout    bool   // find how many copies fit on the plate (see Layout)
+	path      string   // slicer project, relative to the project folder
+	model     string   // printer model switched to, "" = as it is
+	layout    bool     // find how many copies fit on the plate (see Layout)
+	check     bool     // only look for problems (see checkOne)
+	fixes     []string // repair the project (see FixProject)
 }
 
 // sliceKey names one slicing: a file as it is (model "") or switched to a
@@ -240,9 +247,14 @@ func (m *Manager) runJob(ctx context.Context, j sliceJob) {
 		s.mu.Unlock()
 		close(done)
 	}()
-	if j.layout {
+	switch {
+	case j.layout:
 		m.layoutOne(jctx, j)
-	} else {
+	case j.check:
+		m.checkOne(jctx, j)
+	case len(j.fixes) > 0:
+		m.fixOne(jctx, j)
+	default:
 		m.sliceOne(jctx, j)
 	}
 }
@@ -477,6 +489,16 @@ func (m *Manager) stateFor(p *store.Project, f store.ProjectFile, model string, 
 		if outs, out, err := readOutputs(dir, f); err == nil && (outs[0].Plate == 0) == wantsSliced3MF(target) {
 			st = &SliceState{State: "done", Slicer: kind, Switch: swc, source: f.ModTime, stamp: stamp, outputs: outs, meta: out,
 				Colours: readColourCheck(dir)}
+			if model == "" {
+				found, ok := readFindings(dir)
+				if st.Findings = found; !ok {
+					// Sliced before the farm looked for problems.
+					select {
+					case s.queue <- sliceJob{projectID: p.ID, fileID: f.ID, path: f.Path, check: true}:
+					default:
+					}
+				}
+			}
 			s.state[key] = st
 			return copyState(st)
 		}
@@ -626,9 +648,22 @@ func (m *Manager) sliceOne(ctx context.Context, j sliceJob) {
 				err = fmt.Errorf("%s (%w)", text, err)
 			}
 		}
+		var found []Finding
+		var fail *slicer.Failure
+		if j.model == "" && errors.As(err, &fail) {
+			found = findIssues(filepath.Join(m.Dir(p), filepath.FromSlash(f.Path)), MetaOf(f), err, nil)
+		}
 		m.log.Warn("slicing failed", "project", p.Code, "file", f.Path, "for", j.model, "err", err)
-		m.setSlice(key, src, func(s *SliceState) { s.State, s.Error, s.Log, s.At = state, err.Error(), res.Log, time.Now() })
+		m.setSlice(key, src, func(s *SliceState) {
+			s.State, s.Error, s.Log, s.At = state, err.Error(), res.Log, time.Now()
+			s.Findings = found
+		})
 		return
+	}
+	var found []Finding
+	if j.model == "" {
+		found = findIssues(filepath.Join(m.Dir(p), filepath.FromSlash(f.Path)), MetaOf(f), nil, append(res.Messages, fileWarnings(outs)...))
+		writeFindings(work, found)
 	}
 	_ = os.WriteFile(filepath.Join(work, slicerFile), []byte(res.Slicer), 0o644)
 	// The new run replaces the cache.
@@ -649,7 +684,7 @@ func (m *Manager) sliceOne(ctx context.Context, j sliceJob) {
 		"took", res.Took.Round(time.Millisecond))
 	m.setSlice(key, src, func(s *SliceState) {
 		s.State, s.Error, s.Log, s.Slicer, s.At = "done", "", "", res.Slicer, time.Now()
-		s.outputs, s.meta, s.Colours = outs, meta, colours
+		s.outputs, s.meta, s.Colours, s.Findings = outs, meta, colours, found
 	})
 }
 
@@ -727,6 +762,10 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	}
 	res, err := slicer.Slice(ctx, m.slicing.paths, use, in, work, base, wantsSliced3MF(target))
 	if err != nil {
+		var fail *slicer.Failure
+		if use == "bambu" && kind != "send" && errors.As(err, &fail) && fail.Code == codeSlicing && len(fail.Reasons) == 0 {
+			fail.Reasons = m.orcaReasons(ctx, in, work, base, wantsSliced3MF(target))
+		}
 		return work, nil, res, nil, err
 	}
 	if colours != nil && colours.State == "fixed" {
@@ -765,6 +804,22 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 		_ = os.WriteFile(filepath.Join(work, coloursFile), b, 0o644)
 	}
 	return work, outs, res, colours, err
+}
+
+// orcaReasons asks OrcaSlicer why a project cannot be sliced: Bambu Studio
+// often says only that it failed, OrcaSlicer fails the same way with a reason.
+func (m *Manager) orcaReasons(ctx context.Context, in, work, base string, sliced3MF bool) []string {
+	if m.slicing.paths.OrcaSlicer == "" {
+		return nil
+	}
+	dir := work + "_why"
+	defer os.RemoveAll(dir)
+	_, err := slicer.Slice(ctx, m.slicing.paths, "orca", in, dir, base, sliced3MF)
+	var fail *slicer.Failure
+	if errors.As(err, &fail) {
+		return fail.Reasons
+	}
+	return nil
 }
 
 // SliceNow slices a slicer project for sending it to a printer, into a new

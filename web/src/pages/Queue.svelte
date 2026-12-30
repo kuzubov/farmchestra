@@ -6,6 +6,7 @@
   // for each colour of the file. The plate is sliced at start. A finished print
   // counts the plate as done; failed or stopped prints go back to "left".
   import { serverText } from '../lib/region.svelte';
+  import SliceFindings from '../components/SliceFindings.svelte';
   import { plural, say } from '../lib/lang';
   import { tick } from 'svelte';
   import {
@@ -1012,6 +1013,7 @@
       </div>
     {/if}
     {#if t.problem}<div class="issue bad">{serverText(t.problem)}</div>{/if}
+    {#if t.file && t.slice}<SliceFindings project={t.project_id} file={t.file} slice={t.slice} onchange={load} />{/if}
     {#if t.prints.length}
       <div class="now small">
         {#each t.prints as p (p.printer_id)}

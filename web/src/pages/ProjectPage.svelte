@@ -4,6 +4,7 @@
   // to the sub-folder of its kind, slicer projects into the chosen variant). G-code is not
   // kept: the farm slices the slicer project when it prints.
   import { serverText } from '../lib/region.svelte';
+  import SliceFindings from '../components/SliceFindings.svelte';
   import { plural, say } from '../lib/lang';
   import {
     createVariant,
@@ -299,7 +300,7 @@
 
   let confirmFile = $state<number | null>(null);
   // While files are being sliced, look again every two seconds.
-  const working = (s?: SliceState) => s?.state === 'queued' || s?.state === 'slicing';
+  const working = (s?: SliceState) => s?.state === 'queued' || s?.state === 'slicing' || !!s?.fixing;
   const slicingNow = $derived(
     (d?.files ?? []).some((f) => working(f.slice) || (f.models ?? []).some((m) => working(m.slice))),
   );
@@ -819,8 +820,10 @@
                             {:else if f.slice.state === 'slicing'}Estimating with {f.slice.slicer === 'bambu' ? 'Bambu Studio' : 'OrcaSlicer'}...
                             {:else if f.slice.state === 'done'}Ready to print: sliced again when sent
                             {:else if f.slice.state === 'no_slicer'}Cannot be sliced: {serverText(f.slice.error)}
+                            {:else if f.slice.findings?.length}Slicing failed
                             {:else}Slicing failed: {serverText(f.slice.error)}{/if}
                           </div>
+                          <SliceFindings project={id} file={f.id} slice={f.slice} onchange={load} />
                           {#if f.slice.colours && (f.slice.colours.state === 'fixed' || f.slice.colours.state === 'differs')}
                             <div class="small" class:cfix={f.slice.colours.state === 'fixed'} class:err={f.slice.colours.state === 'differs'}>{serverText(f.slice.colours.text)}</div>
                           {/if}

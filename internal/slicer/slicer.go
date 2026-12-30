@@ -12,7 +12,6 @@ package slicer
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -69,6 +68,8 @@ type Result struct {
 	Outputs []Output
 	Log     string // the slicer's messages (end of)
 	Took    time.Duration
+	// Messages is what the slicer said about the plates, also when it sliced them.
+	Messages []string
 }
 
 // ErrNoSlicer is returned when the slicer for a project is not installed.
@@ -188,18 +189,16 @@ func run(ctx context.Context, paths Paths, kind, in, outDir string, args []strin
 	if ctx.Err() != nil {
 		return res, fmt.Errorf("slicing took too long: %w", ctx.Err())
 	}
-	// result.json tells success or the reason.
-	var rj struct {
-		ReturnCode  int    `json:"return_code"`
-		ErrorString string `json:"error_string"`
-	}
-	if b, rerr := os.ReadFile(filepath.Join(outDir, "result.json")); rerr == nil {
-		_ = json.Unmarshal(b, &rj)
-		if rj.ReturnCode != 0 {
-			return res, fmt.Errorf("slicer: %s (code %d)", strings.TrimSpace(rj.ErrorString), rj.ReturnCode)
-		}
+	// result.json (Bambu Studio) tells success or the reason.
+	rep, ok := readReport(outDir)
+	res.Messages = rep.messages()
+	if ok && rep.ReturnCode != 0 {
+		return res, &Failure{Code: rep.ReturnCode, Text: rep.ErrorString, Reasons: res.Messages}
 	}
 	if err != nil {
+		if code := int(int32(cmd.ProcessState.ExitCode())); kind == "orca" && code < 0 && code > -1000 {
+			return res, &Failure{Code: code, Text: orcaText(code), Reasons: consoleReasons(res.Log)}
+		}
 		return res, fmt.Errorf("slicer: %w", err)
 	}
 	return res, nil

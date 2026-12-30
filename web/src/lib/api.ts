@@ -625,6 +625,18 @@ export interface SliceState {
   at?: string;
   switch?: Switch;
   colours?: ColourCheck;
+  findings?: Finding[]; // what is wrong with the project (its own printer model only)
+  fixing?: boolean; // the farm is repairing it now
+  fix_error?: string; // why the repair did not work
+}
+
+/** Something wrong with a slicer project; fix: the farm can repair it (fix_text says how). */
+export interface Finding {
+  code: 'slicer' | 'mesh' | 'tower' | 'wall_angle';
+  level: 'error' | 'warning';
+  text: string;
+  fix?: string;
+  fix_text?: string;
 }
 
 /** Check of the filaments per layer of a multi-colour project sliced by Bambu Studio, against OrcaSlicer.
@@ -925,6 +937,11 @@ export interface PrintResponse {
   result?: CheckResult;
 }
 
+/** Repairs a slicer project in the background and saves it in the project (slice.fixing, slice.fix_error). */
+export function fixProjectFile(id: number, fileID: number): Promise<{ ok: boolean }> {
+  return call('POST', `/api/projects/${id}/files/${fileID}/fix`, {});
+}
+
 export function resliceFile(id: number, fileID: number): Promise<{ ok: boolean }> {
   return call('POST', `/api/projects/${id}/files/${fileID}/slice`);
 }
@@ -1044,6 +1061,8 @@ export interface QueueTask {
   project_code: string;
   project_name: string;
   project_order?: string; // the shop order number of a one-off order
+  file?: number; // the slicer project something is wrong with (slice)
+  slice?: SliceState;
   variant: string;
   name: string;
   sets: number;
