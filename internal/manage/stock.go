@@ -25,7 +25,33 @@ var ErrInput = errors.New("invalid input")
 const (
 	sameColor = 10.0
 	useColor  = 25.0
+
+	// A pale pink is as near to white as a dark grey is to black, but nobody
+	// calls it white: beyond sameColor a filament without a colour of its own
+	// (chroma up to neutral) and a coloured one (from tinted) do not match.
+	neutral = 9.0
+	tinted  = 13.0
+	// Two coloured ones match only with about the same hue (degrees): pale
+	// pink is no beige either.
+	sameHue = 30.0
 )
+
+// useDistance is how far the filament a print used is from a stock line, and
+// whether it may be of that line.
+func useDistance(line, used string) (float64, bool) {
+	d := colorlab.Distance(line, used)
+	if d <= sameColor {
+		return d, true
+	}
+	if d > useColor {
+		return d, false
+	}
+	a, b := colorlab.Chroma(line), colorlab.Chroma(used)
+	if min(a, b) <= neutral {
+		return d, max(a, b) < tinted
+	}
+	return d, colorlab.HueApart(line, used) <= sameHue
+}
 
 // Manager keeps the purchases and works out stock and reports.
 type Manager struct {
@@ -250,21 +276,25 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 		jobs   map[int64]bool
 	}
 	var lines []*line
-	find := func(material, color string, within float64) *line {
+	find := func(material, color string, used bool) *line {
 		var best *line
 		dist := 0.0
 		for _, l := range lines {
 			if l.Material != material {
 				continue
 			}
-			if d := colorlab.Distance(l.Color, color); d <= within && (best == nil || d < dist) {
+			d, ok := useDistance(l.Color, color)
+			if !used {
+				ok = d <= sameColor
+			}
+			if ok && (best == nil || d < dist) {
 				best, dist = l, d
 			}
 		}
 		return best
 	}
 	lineFor := func(material, color, name string) *line {
-		if l := find(material, color, sameColor); l != nil {
+		if l := find(material, color, false); l != nil {
 			if l.ColorName == "" {
 				l.ColorName = name
 			}
@@ -299,7 +329,7 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 		l.events = append(l.events, stockEvent{at: c.At, kind: 0, grams: c.Grams})
 	}
 	for _, w := range offs {
-		if l := find(w.Material, w.Color, sameColor); l != nil {
+		if l := find(w.Material, w.Color, false); l != nil {
 			l.events = append(l.events, stockEvent{at: w.At, kind: 3, grams: w.Grams})
 		}
 	}
@@ -321,7 +351,7 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 			continue
 		}
 		mat, col := Material(u.Material), colorlab.Hex(u.Color)
-		if l := find(mat, col, useColor); l != nil {
+		if l := find(mat, col, true); l != nil {
 			l.events = append(l.events, stockEvent{at: u.At, kind: 2, grams: u.Grams, n: int(u.JobID)})
 			continue
 		}
@@ -329,7 +359,7 @@ func (m *Manager) Stock(ctx context.Context) (*Stock, error) {
 	}
 	ranOut := map[*line][]time.Time{}
 	for _, r := range runouts {
-		if l := find(Material(r.Type), colorlab.Hex(r.Color), useColor); l != nil && r.Type != "" {
+		if l := find(Material(r.Type), colorlab.Hex(r.Color), true); l != nil && r.Type != "" {
 			ranOut[l] = append(ranOut[l], r.At)
 		}
 	}

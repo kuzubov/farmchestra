@@ -39,6 +39,29 @@ func Distance(a, b string) float64 {
 	return math.Sqrt(dl*dl + da*da + db*db)
 }
 
+// Chroma is how strongly coloured a colour is: 0 for white, greys and black,
+// up to about 9 for whites and blacks with a tint, 16 for a pale pink.
+func Chroma(s string) float64 {
+	r, g, b, ok := rgb(s)
+	if !ok {
+		return 0
+	}
+	_, x, y := lab(r, g, b)
+	return math.Hypot(x, y)
+}
+
+// HueApart is the angle between the hues of two colours, 0 to 180 degrees
+// (says nothing when one of them has next to no Chroma).
+func HueApart(a, b string) float64 {
+	hue := func(s string) float64 {
+		r, g, b, _ := rgb(s)
+		_, x, y := lab(r, g, b)
+		return math.Atan2(y, x) * 180 / math.Pi
+	}
+	d := math.Abs(hue(a) - hue(b))
+	return min(d, 360-d)
+}
+
 // lab converts an sRGB colour to CIELAB (D65 white).
 func lab(r, g, b int) (float64, float64, float64) {
 	lin := func(c int) float64 {

@@ -345,7 +345,7 @@ func (b *priceBook) perGram(material, color string) (float64, bool) {
 		if l.Material != material || l.BoughtG <= 0 {
 			continue
 		}
-		if d := colorlab.Distance(l.Color, color); d <= useColor && (best < 0 || d < dist) {
+		if d, ok := useDistance(l.Color, color); ok && (best < 0 || d < dist) {
 			best, dist = i, d
 		}
 	}

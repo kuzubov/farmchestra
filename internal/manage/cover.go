@@ -73,7 +73,7 @@ func cover(lines []StockLine, needs []Need) *Cover {
 			if l.Material != mat {
 				continue
 			}
-			if d := colorlab.Distance(l.Color, col); d <= useColor && (best < 0 || d < dist) {
+			if d, ok := useDistance(l.Color, col); ok && (best < 0 || d < dist) {
 				best, dist = i, d
 			}
 		}

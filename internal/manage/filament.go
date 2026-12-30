@@ -89,14 +89,14 @@ func (m *Manager) Filament(ctx context.Context, weeks int) (*FilamentReport, err
 		var best *FilamentLine
 		dist := 0.0
 		for _, l := range lines {
-			within := sameColor
-			if l.InStock {
-				within = useColor
-			}
 			if l.Material != material {
 				continue
 			}
-			if d := colorlab.Distance(l.Color, color); d <= within && (best == nil || d < dist) {
+			d, ok := useDistance(l.Color, color)
+			if !l.InStock {
+				ok = d <= sameColor
+			}
+			if ok && (best == nil || d < dist) {
 				best, dist = l, d
 			}
 		}
