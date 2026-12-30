@@ -176,7 +176,7 @@ func (m *Manager) Variants(p *store.Project, files []File) []Variant {
 		}
 		vm.Files++
 		if f.Slice != nil {
-			vm.State, vm.Error, vm.Colours = f.Slice.State, f.Slice.Error, f.Slice.Colours
+			vm.State, vm.Error, vm.Colours, vm.Switch = f.Slice.State, f.Slice.Error, f.Slice.Colours, f.Slice.Switch
 		}
 		meta := f.Estimate
 		if meta == nil {

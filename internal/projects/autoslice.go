@@ -467,8 +467,10 @@ func (m *Manager) stateFor(p *store.Project, f store.ProjectFile, model string, 
 		return copyState(st)
 	}
 	st := s.state[key]
-	if st != nil && st.State != "cannot" && st.source.Equal(f.ModTime) && st.stamp.Equal(stamp) && st.Slicer == kind {
-		return copyState(st) // queued, slicing, done or failed for this version
+	// "cannot" of another model is worked out from the presets each time; of
+	// its own model it is what the slicing found.
+	if st != nil && (st.State != "cannot" || model == "") && st.source.Equal(f.ModTime) && st.stamp.Equal(stamp) && st.Slicer == kind {
+		return copyState(st) // queued, slicing, done, failed or cannot for this version
 	}
 	var swc *Switch
 	if sw != nil {
@@ -636,17 +638,19 @@ func (m *Manager) sliceOne(ctx context.Context, j sliceJob) {
 	work, outs, res, colours, err := m.slice(ctx, p, f, "slice", ch)
 	if err != nil {
 		_ = os.RemoveAll(work)
+		if ctx.Err() == nil && j.model == "" {
+			if sw := ownMisfit(MetaOf(f)); sw != nil {
+				// Nothing went wrong: it prints on the models it fits.
+				m.log.Info("project does not fit on its own printer model", "project", p.Code, "file", f.Path, "text", sw.Text)
+				m.setSlice(key, src, func(s *SliceState) {
+					s.State, s.Error, s.Log, s.Switch, s.Findings, s.At = "cannot", sw.Text, "", sw, nil, time.Now()
+				})
+				return
+			}
+		}
 		state := "failed"
 		if errors.Is(err, slicer.ErrNoSlicer) {
 			state = "no_slicer"
-		}
-		if j.model == "" {
-			// A slicer refusal of a plate outside the bed says little: say which.
-			var meta Meta
-			_ = json.Unmarshal(f.Meta, &meta)
-			if text := OwnFit(meta); text != "" {
-				err = fmt.Errorf("%s (%w)", text, err)
-			}
 		}
 		var found []Finding
 		var fail *slicer.Failure

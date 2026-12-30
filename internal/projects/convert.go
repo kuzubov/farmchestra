@@ -185,9 +185,6 @@ func baseName(name string) string {
 	return strings.TrimSpace(name)
 }
 
-// PlanSwitch finds how a slicer project (its metadata) is switched to a
-// printer model with the stored presets: which presets, and whether every
-// plate fits on the printer.
 // OwnFit tells, for a project on its own printer model, which plate stands
 // outside the bed of the project ("" = every plate fits or nothing is known).
 func OwnFit(m Meta) string {
@@ -204,6 +201,19 @@ func OwnFit(m Meta) string {
 	return ""
 }
 
+// ownMisfit is OwnFit as the state of a printer model a project cannot go to
+// (nil = it fits).
+func ownMisfit(m Meta) *Switch {
+	text := OwnFit(m)
+	if text == "" {
+		return nil
+	}
+	return &Switch{Model: m.PrinterModel, From: m.PrinterModel, Problem: "does_not_fit", Text: text}
+}
+
+// PlanSwitch finds how a slicer project (its metadata) is switched to a
+// printer model with the stored presets: which presets, and whether every
+// plate fits on the printer.
 func PlanSwitch(m Meta, model string, ps PresetSource) Switch {
 	s := Switch{Model: model, From: m.PrinterModel}
 	if ps == nil {

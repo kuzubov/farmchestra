@@ -674,6 +674,9 @@
                 {:else}
                   <div class="dim small">no slicer project for a printer yet</div>
                 {/each}
+                {#if v.models.length && v.models.every((vm) => vm.state === 'cannot')}
+                  <div class="err small">Cannot be printed on any printer of the farm</div>
+                {/if}
                 {#if v.files}
                   <label class="lock small" title="Never switch this variant's project to another printer model (for work that must print on its own printer)">
                     <input type="checkbox" checked={v.lock_model} onchange={(e) => setLock(v, (e.target as HTMLInputElement).checked)} />
@@ -819,6 +822,7 @@
                             {#if f.slice.state === 'queued'}Waiting for the slicer (time and filament estimate)...
                             {:else if f.slice.state === 'slicing'}Estimating with {f.slice.slicer === 'bambu' ? 'Bambu Studio' : 'OrcaSlicer'}...
                             {:else if f.slice.state === 'done'}Ready to print: sliced again when sent
+                            {:else if f.slice.state === 'cannot'}<span title={serverText(f.slice.error)}>Does not fit on {m.printer_model}: printed on the models it fits</span>
                             {:else if f.slice.state === 'no_slicer'}Cannot be sliced: {serverText(f.slice.error)}
                             {:else if f.slice.findings?.length}Slicing failed
                             {:else}Slicing failed: {serverText(f.slice.error)}{/if}

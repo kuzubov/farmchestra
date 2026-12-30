@@ -700,7 +700,8 @@ func (m *Manager) Targets(ctx context.Context, p *store.Project, files []File) (
 			if !Printable(f.ProjectFile) {
 				continue
 			}
-			ok := SameModel(PrinterModel(f.ProjectFile), t.Model)
+			ok := SameModel(PrinterModel(f.ProjectFile), t.Model) &&
+				(f.Slice == nil || f.Slice.State != "cannot")
 			for _, ms := range f.Models {
 				if SameModel(ms.Model, t.Model) && ms.Slice != nil && ms.Slice.State != "cannot" {
 					ok = true

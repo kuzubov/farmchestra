@@ -151,6 +151,7 @@ type modelFile struct {
 	// problem is why no project of the variant can be switched to this model
 	// ("" = it can be printed).
 	problem string
+	cannot  bool // the problem is no failure: too big, or locked to another model
 	plates  []projects.PlateInfo
 	// copies of the project the farm lays out on the plate (0 or 1 = its own
 	// layout); the times and weights of plates are then of all of them.
@@ -168,7 +169,11 @@ func variantModels(files []projects.File, variant string, pm *projects.Manager) 
 	var out []modelFile
 	for _, f := range vf {
 		mf := modelFile{model: projects.PrinterModel(f.ProjectFile), file: f, plates: platesOf(pm, f)}
-		if f.Slice != nil && f.Slice.State == "failed" {
+		switch {
+		case f.Slice == nil:
+		case f.Slice.State == "cannot":
+			mf.problem, mf.cannot = f.Slice.Error, true
+		case f.Slice.State == "failed":
 			mf.problem = sliceFailed(mf.model, f.Slice.Error)
 		}
 		out = append(out, mf)
@@ -191,7 +196,7 @@ func variantModels(files []projects.File, variant string, pm *projects.Manager) 
 			switch {
 			case ms.Slice == nil:
 			case ms.Slice.State == "cannot":
-				mf.problem = ms.Slice.Error
+				mf.problem, mf.cannot = ms.Slice.Error, true
 			case ms.Slice.State == "failed":
 				mf.problem = sliceFailed(ms.Model, ms.Slice.Error)
 			}
@@ -210,6 +215,20 @@ func variantModels(files []projects.File, variant string, pm *projects.Manager) 
 		}
 	}
 	return out
+}
+
+// printsNowhere tells that no printer model of the farm can print a task. Not
+// fitting on some of them is nothing to report: it goes to the others.
+func printsNowhere(models []modelFile, farm []string) bool {
+	checked := false
+	for _, model := range farm {
+		mf, ok := fileFor(models, model)
+		if !ok || !mf.cannot {
+			return false
+		}
+		checked = true
+	}
+	return checked
 }
 
 // sliceFailed is the problem of a model whose slicing failed: the farm would
@@ -929,6 +948,9 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 		}
 	} else {
 		v.Problem = "the variant has no slicer project for a printer any more"
+	}
+	if printsNowhere(s.models, q.projects.FarmModels()) {
+		v.Problem = "Cannot be printed on any printer of the farm"
 	}
 	for i, k := range t.Kinds {
 		kv := KindView{TaskKind: k, Printing: printing[-1-i]}

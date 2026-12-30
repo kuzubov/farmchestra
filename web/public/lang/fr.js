@@ -1670,6 +1670,8 @@ window.farmText = {
   ", {0} pcs": ", {0} pcs",
   " ({0} pcs)": " ({0} pcs)",
   "Files added: {0}": "Fichiers ajout\u00e9s\u00a0: {0}",
+  "Cannot be printed on any printer of the farm": "Ne peut \u00eatre imprim\u00e9 sur aucune imprimante de la ferme",
+  "Does not fit on {0}: printed on the models it fits": "Ne tient pas sur {0}\u00a0: imprim\u00e9 sur les mod\u00e8les o\u00f9 il tient",
   "does not fit": "ne rentre pas",
   "not used: only on its own printer model": "non utilis\u00e9\u00a0: seulement sur son propre mod\u00e8le",
   "no OrcaSlicer presets: ": "pas de pr\u00e9r\u00e9glages OrcaSlicer\u00a0: ",
