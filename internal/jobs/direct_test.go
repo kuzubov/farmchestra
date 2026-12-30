@@ -199,8 +199,10 @@ func TestDirectPrintServerOff(t *testing.T) {
 	run(func(st *store.Store, h *hub.Hub, ctx context.Context) {
 		h.UpdateStatus(s)
 		waitFor(t, func() bool { u := usage(t, st, ctx); return u.Result == "finished" && u.Filaments[0].UsedG == 80.07 })
+		// The mark is written after the result.
+		waitFor(t, func() bool { j, _ := st.GetJob(ctx, 1); return j.EndUnseen })
 		j, _ := st.GetJob(ctx, 1)
-		if j.StartedAt.Sub(began).Abs() > 5*time.Second || !j.EndUnseen {
+		if j.StartedAt.Sub(began).Abs() > 5*time.Second {
 			t.Errorf("job %+v", j)
 		}
 	})
