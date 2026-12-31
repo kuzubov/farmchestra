@@ -1,5 +1,6 @@
 import { say } from './lang';
 import type { FarmEvent, HMSError, HMSRule, Level, Status, Tray } from './types';
+import { colourText } from './swatch';
 import { fmtClock, fmtDate, fmtGrams, fmtNum } from './units';
 
 export function fmtMinutes(min: number | undefined | null): string {
@@ -195,11 +196,11 @@ export function trayTitle(p: Status, t: Tray): string {
   if (t.empty && t.active) return say`${name}: loaded, filament type not set`;
   if (t.empty) return say`${name}: empty`;
   if (t.spool?.told) {
-    return say`${name}: ${t.spool.name || t.spool.type}${t.spool.color ? ' #' + t.spool.color : ''} (leftovers mode: the printer was told another colour)`;
+    return say`${name}: ${t.spool.name || t.spool.type}${t.spool.color ? ' ' + colourText(t.spool.color) : ''} (leftovers mode: the printer was told another colour)`;
   }
   if (t.unidentified) return say`${name}: filament in, but the printer does not know what it is`;
   return [
-    `${name}: ${t.brand || t.type} #${t.color}${t.rfid ? say(' (spool with a chip)') : ''}`,
+    `${name}: ${t.brand || t.type} ${colourText(t.color)}${t.rfid ? say(' (spool with a chip)') : ''}`,
     t.unverified ? say('Spool changed, not confirmed: the printer may show the old spool') : '',
     linkText(p, t),
     t.spool?.empty ? say('This spool ran out before: see Manager > Spools') : '',

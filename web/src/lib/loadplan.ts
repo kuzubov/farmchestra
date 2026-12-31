@@ -9,6 +9,7 @@
 import { say } from './lang';
 import type { CheckResult, LoadItem, StockLine } from './api';
 import { dist } from './contrast';
+import { colourText } from './swatch';
 import { slotName, trayGrams } from './format';
 import type { Status, Tray } from './types';
 
@@ -37,7 +38,7 @@ export function planLoad(p: Status, check: CheckResult, stock: StockLine[], wear
     if (f.match !== 'none' || !f.type) continue;
     const lines = stock.filter((l) => same(l.material, f.type));
     const line = lines.sort((a, b) => dist(a.color, f.color) - dist(b.color, f.color))[0];
-    const color = (line?.color ?? f.color).replace('#', '').slice(0, 6).toUpperCase();
+    const color = (line?.color ?? f.color).replace('#', '').toUpperCase();
     const k = `${f.type.toUpperCase()}:${color}`;
     const had = done.get(k);
     if (had) {
@@ -46,7 +47,7 @@ export function planLoad(p: Status, check: CheckResult, stock: StockLine[], wear
     }
     const t = free.shift();
     if (!t) {
-      out.unplaced.push(`${f.type} #${color}`);
+      out.unplaced.push(`${f.type} ${colourText(color)}`);
       continue;
     }
     const item: LoadItem = {
@@ -56,7 +57,7 @@ export function planLoad(p: Status, check: CheckResult, stock: StockLine[], wear
       material: f.type.toUpperCase(),
       color,
       color_name: line?.color_name ?? '',
-      out: t.empty ? '' : `${t.type || say('unknown spool')}${t.color ? ' #' + t.color.slice(0, 6) : ''}`,
+      out: t.empty ? '' : `${t.type || say('unknown spool')}${t.color ? ' ' + colourText(t.color) : ''}`,
       grams: f.used_g ?? 0,
     };
     done.set(k, item);

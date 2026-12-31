@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fill } from '../lib/swatch';
   // One product (print project): name, category, tags, notes, where it may be printed, its
   // variants (sub-folders of slicer/ and print/) and its files (drop files to add; each goes
   // to the sub-folder of its kind, slicer projects into the chosen variant). G-code is not
@@ -801,7 +802,7 @@
                           <div class="fils">
                             {#each m.filaments as fl, i (i)}
                               <span class="fil" title={fl.profile || ''}>
-                                <span class="dot" style:background={fl.color || 'transparent'}></span>
+                                <span class="dot" style:background={fill(fl.color)}></span>
                                 {fl.type || '?'}{fl.used_g ? ` ${fmtGrams(fl.used_g, 1)}` : ''}
                               </span>
                             {/each}

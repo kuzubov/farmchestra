@@ -1,8 +1,10 @@
 <script lang="ts">
   // A colour: a swatch that opens the colour picker and, where a name is kept,
   // the name beside it. A known name sets the colour by itself, until a person
-  // picks one. color is "#RRGGBB", "" = not known yet.
+  // picks one. color is "#RRGGBB", "#RRGGBB80" for a see-through filament, "" = not
+  // known yet.
   import { say } from '../lib/lang';
+  import { colourText, fill, seeThrough, solid, withMark } from '../lib/swatch';
   import { onMount } from 'svelte';
   import { colourNames, nameParts, type ColourNames } from '../lib/colours';
   import { dist } from '../lib/contrast';
@@ -15,11 +17,14 @@
   let open = $state(false);
   // svelte-ignore state_referenced_locally
   let picked = $state(!!color);
+  // Ticked by hand: kept while the name still sets the colour.
+  // svelte-ignore state_referenced_locally
+  let marked = $state(seeThrough(color));
 
   const match = $derived(name ? (names?.find(name) ?? null) : null);
 
   function follow() {
-    if (names && !picked) color = match?.hex ?? '';
+    if (names && !picked) color = withMark(match?.hex ?? '', marked || seeThrough(match?.hex));
   }
 
   onMount(async () => {
@@ -35,7 +40,8 @@
     open = false;
     color = hex;
     if (name !== undefined) name = newName;
-    picked = !!hex && match?.hex !== hex;
+    marked = seeThrough(hex);
+    picked = !!hex && (!match || solid(match.hex) !== solid(hex));
   }
 
   function useName() {
@@ -49,19 +55,31 @@
     type="button"
     class="swatch"
     class:none={!color}
-    style:background={color || undefined}
-    title={say`${label}: ${color || say('not known')}. Click to pick`}
-    aria-label={`${label}: ${color || say('not known')}`}
+    style:background={fill(color)}
+    title={say`${label}: ${colourText(color) || say('not known')}. Click to pick`}
+    aria-label={`${label}: ${colourText(color) || say('not known')}`}
     onclick={() => (open = true)}>{color ? '' : '?'}</button
+  >
+  <label class="clear" title="See-through filament: clear, or with a tint. Counted apart from the solid colour."
+    ><input
+      type="checkbox"
+      checked={seeThrough(color)}
+      disabled={!color}
+      onchange={(e) => {
+        marked = e.currentTarget.checked;
+        color = withMark(color, marked);
+      }}
+    />
+    transparent</label
   >
   {#if name !== undefined}
     <span class="named">
       <input bind:value={name} oninput={follow} placeholder="colour name" aria-label="Colour name" />
       {#if names && name.trim()}
         {#if picked}
-          {#if match?.exact && dist(match.hex, color) > 12}
+          {#if match?.exact && dist(solid(match.hex), solid(color)) > 12}
             <button type="button" class="hint link" onclick={useName}
-              >use <span class="dot" style:background={match.hex}></span> of this name</button
+              >use <span class="dot" style:background={fill(match.hex)}></span> of this name</button
             >
           {/if}
         {:else if !match}
@@ -94,6 +112,14 @@
     border-style: dashed;
     color: var(--warn);
     font-weight: 700;
+  }
+  .clear {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 33px;
+    font-size: 12px;
+    white-space: nowrap;
   }
   .named {
     display: flex;

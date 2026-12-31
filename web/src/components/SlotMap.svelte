@@ -2,6 +2,8 @@
   // Every slot of a printer drawn big (for a phone at the printer): what each
   // slot holds, and the slot a person has to put a spool in.
   import { say } from '../lib/lang';
+  import { fill } from '../lib/swatch';
+  import SeeThrough from './SeeThrough.svelte';
   import Icon from './Icon.svelte';
   import { linkText, slotName, trayLeft } from '../lib/format';
   import type { Status, Tray } from '../lib/types';
@@ -76,18 +78,19 @@
             <span class="name">{label(t)}</span>
             {#if hit && want && (t.empty || !fresh(t))}
               <!-- the spool to put in, until one is in -->
-              <span class="spool want" style:background={want.color ? '#' + want.color : undefined}></span>
+              <span class="spool want" style:background={fill(want.color ? '#' + want.color : undefined)}></span>
             {:else if paint[`${t.unit}:${t.slot}`]}
-              <span class="spool want" style:background={paint[`${t.unit}:${t.slot}`]}></span>
+              <span class="spool want" style:background={fill(paint[`${t.unit}:${t.slot}`])}></span>
             {:else}
               <span
                 class="spool"
                 class:none={t.empty}
                 class:unknown={t.unidentified && !t.spool?.told}
-                style:background={drawn(t)}
+                style:background={fill(drawn(t))}
               ></span>
             {/if}
             <span class="what">{text(t)}</span>
+            {#if drawn(t)}<SeeThrough color={drawn(t)} />{/if}
             {#if t.linked}<span class="link" class:l2={t.linked % 2 === 0} title={linkText(p, t)}
                 ><Icon name="link" size={13} />{t.linked}</span
               >{/if}

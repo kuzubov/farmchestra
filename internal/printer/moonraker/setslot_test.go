@@ -9,7 +9,7 @@ import (
 )
 
 func TestModifyMaterial(t *testing.T) {
-	b, err := modifyMaterial(printer.SlotSetting{Unit: 0, Slot: 2, ProfileID: "001001", Type: "PLA", Color: "2850E0"},
+	b, err := modifyMaterial(printer.SlotSetting{Unit: 0, Slot: 2, ProfileID: "001001", Type: "PLA", Color: "2850E080"},
 		knownCodes["01001"])
 	if err != nil {
 		t.Fatal(err)

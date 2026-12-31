@@ -9,24 +9,57 @@ import (
 	"strings"
 )
 
-// Hex normalizes "#rrggbb", "rrggbbaa" and similar to "#RRGGBB" ("" when it
-// is no colour).
+// clear ends the colour of a see-through filament: "#FF000080" is transparent
+// red, "#FF0000" plain red. Bambu Lab writes them so too (chips, slots,
+// projects), and 00000000 for a filament that is clear, with no tint.
+const clear = "80"
+
+// apart is what Distance adds between a see-through and a solid filament:
+// more than any limit within which two colours count as alike.
+const apart = 100
+
+// Hex normalizes "#rrggbb", "rrggbbaa" and similar to "#RRGGBB", or to
+// "#RRGGBB80" when the filament is see-through ("" when it is no colour).
 func Hex(s string) string {
-	s = strings.TrimPrefix(strings.TrimSpace(s), "#")
-	if len(s) == 8 {
-		s = s[:6]
-	}
-	if len(s) != 6 {
+	s = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(s), "#"))
+	if len(s) != 6 && len(s) != 8 {
 		return ""
 	}
 	if _, err := strconv.ParseUint(s, 16, 32); err != nil {
 		return ""
 	}
-	return "#" + strings.ToUpper(s)
+	switch {
+	case len(s) == 6 || s[6:] == "FF":
+		return "#" + s[:6]
+	case s == "00000000":
+		return "#FFFFFF" + clear
+	}
+	return "#" + s[:6] + clear
+}
+
+// Code is Hex without the "#", as printers write colours.
+func Code(s string) string { return strings.TrimPrefix(Hex(s), "#") }
+
+// SeeThrough tells whether a colour is one of a see-through filament.
+func SeeThrough(s string) bool { return len(Hex(s)) == 9 }
+
+// Solid is the colour (or tint) alone, "#RRGGBB", without the see-through mark.
+func Solid(s string) string {
+	h := Hex(s)
+	return h[:min(len(h), 7)]
+}
+
+// Text is a colour in a message: "#FF0000", "#FF0000 transparent".
+func Text(s string) string {
+	if SeeThrough(s) {
+		return Solid(s) + " transparent"
+	}
+	return Hex(s)
 }
 
 // Distance is delta E between two colours (math.MaxFloat64 when one is no
-// colour).
+// colour). A see-through and a solid filament are never alike, but the nearest
+// of several still is the one with the nearest tint.
 func Distance(a, b string) float64 {
 	ra, ga, ba, ok1 := rgb(a)
 	rb, gb, bb, ok2 := rgb(b)
@@ -36,7 +69,11 @@ func Distance(a, b string) float64 {
 	l1, a1, b1 := lab(ra, ga, ba)
 	l2, a2, b2 := lab(rb, gb, bb)
 	dl, da, db := l1-l2, a1-a2, b1-b2
-	return math.Sqrt(dl*dl + da*da + db*db)
+	d := math.Sqrt(dl*dl + da*da + db*db)
+	if SeeThrough(a) != SeeThrough(b) {
+		d += apart
+	}
+	return d
 }
 
 // Chroma is how strongly coloured a colour is: 0 for white, greys and black,
@@ -86,7 +123,7 @@ func lab(r, g, b int) (float64, float64, float64) {
 }
 
 func rgb(s string) (int, int, int, bool) {
-	h := Hex(s)
+	h := Solid(s)
 	if h == "" {
 		return 0, 0, 0, false
 	}

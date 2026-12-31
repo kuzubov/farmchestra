@@ -4,6 +4,7 @@
   // goes on from one to the next, and keeps in mind what each spool really is.
   import { serverText } from '../lib/region.svelte';
   import { say } from '../lib/lang';
+  import { colourName, colourText, fill } from '../lib/swatch';
   import { onMount } from 'svelte';
   import {
     changeLeftovers,
@@ -80,8 +81,8 @@
         .filter((l) => same(l.material, type))
         .map((l) => ({
           key: `s:${l.color}`,
-          text: `${l.material} ${l.color_name || l.color}`,
-          f: { type, color: l.color.replace('#', '').toUpperCase(), name: `${l.material} ${l.color_name || l.color}` },
+          text: `${l.material} ${colourName(l.color_name, l.color)}`,
+          f: { type, color: l.color.replace('#', '').toUpperCase(), name: `${l.material} ${colourName(l.color_name, l.color)}` },
         })),
       ...spools
         .filter((s) => !s.here && !s.emptied_at && same(s.type, type) && !used.has(s.uuid))
@@ -99,10 +100,10 @@
   // said, unless something else is picked here.
   const OWN = 'own';
   function own(t: Tray): LeftFilament | undefined {
-    const c = (t.color ?? '').slice(0, 6).toUpperCase();
-    if (t.empty || byChip(t) || !same(t.type, material) || !/^[0-9A-F]{6}$/.test(c)) return undefined;
+    const c = (t.color ?? '').toUpperCase();
+    if (t.empty || byChip(t) || !same(t.type, material) || !/^[0-9A-F]{6}(80)?$/.test(c)) return undefined;
     const l = stock.find((x) => same(x.material, material) && same(x.color.replace('#', ''), c));
-    return { type: material, color: c, name: `${material} ${l?.color_name || '#' + c}` };
+    return { type: material, color: c, name: `${material} ${colourName(l?.color_name, c)}` };
   }
   const pick = (t: Tray) => said[k(t)] ?? (own(t) ? OWN : '');
   const content = (t: Tray) => (pick(t) === OWN ? own(t) : option(pick(t)));
@@ -179,7 +180,7 @@
   {#if view}
     <span class="dim"
       >The printer believes every slot holds {view.type}
-      <span class="sw small" style:background={'#' + view.color}></span> #{view.color}. The farm counts what is really in them.</span
+      <span class="sw small" style:background={fill('#' + view.color)}></span> {colourText(view.color)}. The farm counts what is really in them.</span
     >
     {#if view.ending}
       <span class="warn">Ending: the slots get their real filament back {view.printing ? say('when the print is over') : 'now'}.</span>
@@ -193,14 +194,14 @@
         <div class="slot" class:feeding={s.state === 'feeding'} class:put={!!s.put} class:asks={s.ask}>
           <strong>{s.slot_name}</strong>
           {#if s.state !== 'empty' && (s.filament || s.ask)}
-            <span class="sw" class:any={s.filament?.color === ANY} style:background={bg(s.filament)}></span>
+            <span class="sw" class:any={s.filament?.color === ANY} style:background={fill(bg(s.filament))}></span>
             <span>{s.filament?.name ?? say('What was put in?')}</span>
             <span class="dim">{s.state === 'feeding' ? say('printing now') : s.ready ? say('waits for its turn') : say('being set')}</span>
           {:else if s.state === 'feeding'}
             <span class="dim">its end is being printed</span>
           {/if}
           {#if s.put}
-            <span class="sw" class:any={s.put.color === ANY} style:background={bg(s.put)}></span>
+            <span class="sw" class:any={s.put.color === ANY} style:background={fill(bg(s.put))}></span>
             <span class="do">Put in: {s.put.name}</span>
           {:else if s.hold}
             <span class="do hold">Leave empty for now</span>
@@ -245,11 +246,11 @@
           {#if t.empty}
             <span class="dim">empty</span>
           {:else if byChip(t)}
-            <span class="sw" style:background={'#' + t.color}></span>
+            <span class="sw" style:background={fill('#' + t.color)}></span>
             <span>{t.brand || t.type}</span>
             <span class="dim">{same(t.type, material) ? say('by its chip') : say`not ${material}: left out`}</span>
           {:else}
-            <span class="sw" class:any={content(t)?.color === ANY} style:background={bg(content(t))}></span>
+            <span class="sw" class:any={content(t)?.color === ANY} style:background={fill(bg(content(t)))}></span>
             {@render choose(pick(t), (key) => (said[k(t)] = key), say`What is in ${slotName(p, t)}`, own(t))}
           {/if}
         </div>
@@ -262,7 +263,7 @@
     {#each next as f, i (i)}
       <div class="row">
         <span class="n">{i + 1}.</span>
-        <span class="sw small" class:any={f.color === ANY} style:background={bg(f)}></span>
+        <span class="sw small" class:any={f.color === ANY} style:background={fill(bg(f))}></span>
         <span class="grow">{f.name}{f.spool ? say` (chip ${f.spool.slice(0, 6)})` : ''}</span>
         <button disabled={busy || i === 0} onclick={() => up(i)}>Up</button>
         <button disabled={busy} onclick={() => setNext(next.filter((_, n) => n !== i))}>Remove</button>

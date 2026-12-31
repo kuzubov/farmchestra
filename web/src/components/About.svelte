@@ -26,7 +26,7 @@
   </p>
   <p>
     Works offline: the server talks only to printers and programs on your local network and never connects to
-    the internet. Links on this page open in your browser only when you click them.
+    the internet by itself; it downloads the error codes of Bambu Lab and Creality only when you press the button for it. Links on this page open in your browser only when you click them.
   </p>
   <p>
     Colour names from the

@@ -462,3 +462,28 @@ func TestRemoteName(t *testing.T) {
 		}
 	}
 }
+
+// White and clear: the file's white never takes the clear spool by itself, a
+// task fixed to clear takes no other.
+func TestCheckSeeThrough(t *testing.T) {
+	st := h2s()
+	st.Trays[0].Color = "FFFFFF80"
+	st.Trays[2] = printer.Tray{Unit: 0, Slot: 2, Type: "PLA", Color: "FFFFFF", RemainG: -1}
+	m := sliced("Bambu Lab H2S", projects.Filament{Slot: 1, Type: "PLA", Color: "#FFFFFF", UsedG: 5})
+	r := Check("cat.gcode.3mf", m, 0, st, farm)
+	if !r.OK || r.Mapping[0].Slot != 2 {
+		t.Errorf("white: %+v %+v", r.Problems, r.Mapping)
+	}
+	st.Trays[2].Empty = true
+	if r = Check("cat.gcode.3mf", m, 0, st, farm); r.OK || !strings.Contains(r.Problems[0].Text, "PLA #FFFFFF transparent") {
+		t.Errorf("only clear is loaded: %+v", r.Problems)
+	}
+	fixed := map[int]store.TaskColor{1: {Type: "PLA", Color: "#FFFFFF80"}}
+	if r = CheckColors("cat.gcode.3mf", m, 0, st, farm, store.ColorsSame, nil, fixed); !r.OK {
+		t.Errorf("a clear task: %+v", r.Problems)
+	}
+	st.Trays[0].Color = "FFFFFF"
+	if r = CheckColors("cat.gcode.3mf", m, 0, st, farm, store.ColorsSame, nil, fixed); r.OK {
+		t.Error("a clear task must not go on in white")
+	}
+}

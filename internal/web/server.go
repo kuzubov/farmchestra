@@ -115,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/printers/{id}/files/delete", s.handleDeleteFiles)
 	mux.HandleFunc("POST /api/printers/{id}/storage/scan", s.handleScan)
 	mux.HandleFunc("POST /api/printers/{id}/bed-clear", s.handleBedClear)
+	mux.HandleFunc("POST /api/printers/{id}/errors/{code}/checked", s.handleErrorChecked)
 	mux.HandleFunc("POST /api/printers/{id}/files/archive", s.handleArchive)
 	mux.HandleFunc("GET /api/jobs", s.handleJobs)
 	mux.HandleFunc("GET /api/usage", s.handleUsage)
@@ -131,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/layouts/{page}", s.handleSaveLayout)
 	mux.HandleFunc("GET /api/hms/catalog", s.handleCatalog)
 	mux.HandleFunc("POST /api/hms/catalog", s.handleImportCatalog)
+	mux.HandleFunc("POST /api/hms/catalog/download", s.handleDownloadCatalog)
 	mux.HandleFunc("GET /api/hms/rules", s.handleRules)
 	mux.HandleFunc("PUT /api/hms/rules/{code}", s.handleSetRule)
 	mux.HandleFunc("DELETE /api/hms/rules/{code}", s.handleDeleteRule)
@@ -860,14 +862,40 @@ func (s *Server) handleBedClear(w http.ResponseWriter, r *http.Request) {
 		Good *int `json:"good"`
 		// Kinds: the good pieces of every kind when the plate holds several.
 		Kinds []int `json:"kinds"`
+		// Force: a person looked, the printer is not asked what it sees.
+		Force bool `json:"force"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req) // the body is optional
+	if s.plates != nil && req.Force {
+		s.plates.Vouch(r.PathValue("id"))
+	} else if s.plates != nil {
+		// Pressed by habit with the print still on the bed, the next print
+		// would drive the nozzle into it: the printer looks first.
+		if err := s.plates.BedFree(r.Context(), r.PathValue("id")); err != nil {
+			code := "bed_unknown"
+			if errors.Is(err, plates.ErrOnBed) {
+				code = "bed_not_clear"
+			}
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "code": code})
+			return
+		}
+	}
 	if err := s.bed.BedClear(r.Context(), r.PathValue("id"), req.Reason, req.Rejected, req.Good, req.Kinds); err != nil {
 		code := http.StatusNotFound
 		if errors.Is(err, jobs.ErrReasonNeeded) || errors.Is(err, jobs.ErrNotFinished) || goodRefused(err) {
 			code = http.StatusConflict
 		}
 		writeError(w, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleErrorChecked: a person looked at a printer that reports an error and
+// found it fit to print; the error does not stop the farm on it any more.
+func (s *Server) handleErrorChecked(w http.ResponseWriter, r *http.Request) {
+	if err := s.hub.CheckError(r.PathValue("id"), r.PathValue("code")); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

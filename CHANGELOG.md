@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-31
+
 - What the slicer says about a project is shown, on the project page and in the queue: its own reason instead of "Failed slicing the model", and its
   warnings when it sliced the project all the same. When Bambu Studio gives no reason, OrcaSlicer is asked for one. Warnings a farm can do nothing
   about (kind of timelapse, bed temperature of PLA) are left out.
@@ -14,7 +16,21 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 - A project too big for the printer model it was made for is no longer shown as "slicing failed": it is not used on that model and prints on the
   ones it fits. Only a project that no printer of the farm can print is reported as a problem, in the queue too.
 - The search on the Projects page finds one-off products from every tab, and a one-off product tells in how many days the farm deletes it.
+- "Bed is clear" is checked: a Bambu Lab H2S or H2D looks at its bed with its camera first (about half a minute) and the farm does not take the
+  confirmation when the printer still sees something there. "I looked myself: it is clear" is the way past a false alarm.
+  It also looks before the farm has it read its build plate; something seen there takes "Bed is clear" back and stops the start.
+- An error a printer keeps showing after its cause is gone no longer locks the printer: "I checked it: the printer is fine" on the Operator page and on
+  the page of the printer lets the farm send prints again. A new error asks again.
+- Settings > Error code catalog: a button each downloads the error texts of Bambu Lab and of Creality and installs them. They are the only thing
+  Farmchestra gets from the internet, only when the button is pressed; files saved on another computer can be imported. An error of a Creality
+  printer then shows Creality's code and text (FR2839) with a link to its wiki.
+- Prints forgotten on the bed: when the printer stops with an error while the farm checks its build plate (homing fails), the start ends at once and says to
+  look at the bed. Before, the farm waited out the check, asked the camera instead and went on slicing.
 - Pale pink, pale blue and the like no longer count as white or beige in the filament stock, the costs and the filament report.
+- Transparent filament is a filament of its own: "transparent" can be ticked beside every filament colour, clear or with a tint, and names like "Transparent
+  Red" or "Crystal clear" tick it by themselves. Its swatch is half chequered and says "transparent" in the slots, the stock, the operator page, the
+  queue and the reports, and it is counted, priced and loaded apart from the solid colour: a white part never takes the clear spool by itself.
+  Bambu Lab spools with a chip bring the mark along; for a Creality CFS, which has no place for it, the farm keeps it as long as the spool is in.
 - The server log no longer gets a line every minute for each printer that is switched off: the first failure, each new reason, one reminder a day, and
   how long the printer was away.
 - Files left in a project's work folder by a server that was ended in the middle of slicing or sending are removed at the next start.
@@ -237,6 +253,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.5.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.0
 [1.4.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.4.0
 [1.3.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.3.0
 [1.2.4]: https://github.com/kuzubov/farmchestra/releases/tag/v1.2.4

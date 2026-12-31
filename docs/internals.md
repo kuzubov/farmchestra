@@ -46,8 +46,15 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
 - Simulated printer (`brand: mock`) for testing without hardware.
 - Events derived from state changes: online/offline, print started/paused/resumed/finished/failed, HMS errors.
 - Printer error codes (Bambu HMS and print errors) decoded with Bambu's public code catalog. The catalog
-  is Bambu Lab's and does not come with Farmchestra; the farm never connects to the internet: the user saves
-  it from Bambu's address on any computer and imports it in Settings (codes change only with new firmware).
+  is Bambu Lab's and does not come with Farmchestra; the farm never connects to the internet by itself:
+  a button in Settings has the server download it (internal/hms/download.go, called from nowhere else), or the user imports a file saved
+  on another computer (codes change only with new firmware).
+  A Creality printer sends a key and a few words (`key839`); Creality's own number is 2000 + the key (FR2839). The texts are the table
+  `printerCode` in the biggest script of Creality Print's device page, published on GitHub (internal/hms/creality.go): same rule, a button or an
+  import. The file name changes with each version, so the folder is listed first. Kept as `creality_en.json` in the data folder.
+  A critical error keeps the farm from sending prints. Some stay in the printer's list after their cause is gone, so a person can confirm
+  that they checked the printer (internal/hub/checked.go): the error is then a reminder on that printer until it drops it or a new
+  print error comes.
   Without it a code is shown with a link to Bambu's wiki. Each code has a level
   (critical / warning / info / ignore) derived from its severity; farm-wide rules with a note override
   it. Ignored codes are hidden and produce no events. Active codes survive a server restart, so they
@@ -254,7 +261,15 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   series: the JPEG stream on port 6000; Klipper: the webcams Moonraker lists. A snapshot is shared
   with other viewers for 2 s; at most 3 live views at once (MJPEG, 8 frames a second, up to 1280 px).
 - Bed confirmation: when a print ends (finished, failed or stopped by the user) the printer shows
-  "remove print" and takes no print from the farm until "Bed is clear" is pressed. A stopped print
+  "remove print" and takes no print from the farm until "Bed is clear" is pressed. An H2S or H2D then looks
+  at its bed first (internal/plates/bedcheck.go, bambu/bedcheck.go): `G28 X`, `G150.3`, then `M972 S26 P0 C0` on a textured PEI plate or
+  `M972 S36 P0 C0 X1` on others, the "foreign object detection" of the slicer's start G-code, without homing in Z. The printer reports the
+  steps it runs; the last one, `M972 S26|S36 P1 C0 I1` or `I0`, tells whether something is there. It raises no error outside a print. A
+  person can pass a false alarm; a printer that is off, prints already or has no such check is not asked. The same look comes
+  before the farm has a printer read its plate, unless the bed was seen empty in the last 10 minutes or a person vouched for it since the
+  last print: reading homes in Z. When something is seen then, "Bed is clear" is taken back (jobs.StillOnBed) and nothing is printed; when the
+  look does not work, the printer does not read its plate and the camera is asked. An error of the printer during a look or while it reads its
+  plate ends it, and nothing is printed. A stopped print
   needs the reason first: a usual one or the user's own words. When the printer stopped it itself,
   what it reported is filled in for the user to check. Reasons are kept in the job history. Printer warnings left
   at the end of a print (e.g. a loose belt) are written to the job as "needs attention". Only codes that
@@ -276,6 +291,10 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   first names of own purchases and counts, then the table colourTable.ts (made by build/colour_names.py from
   open filament data, loaded by the browser when a colour field is shown), then the longest known part of the
   name; a colour picked by hand stays. An unknown name leaves the colour empty, which cannot be saved.
+  See-through filament carries its mark in the colour, `#RRGGBB80` (any alpha below FF is read as that, `00000000` as clear), the way Bambu Lab
+  writes it on chips and in slots. `colorlab.Distance` puts see-through and solid 100 apart, more than every limit in use, so they never match, while
+  the nearest tint stays the nearest. A CFS has no alpha: `hub.WriteSlot` keeps the mark (setting `slots.see_through`) and puts it back on what the
+  printer reports, until the slot is empty or shows another colour. Slicers and pictures get the tint only. UI: `web/src/lib/swatch.ts`.
   Filament stock - by material and colour (all
   brands together, colours that look alike are one line): the last shelf count or the first purchase,
   plus purchases, minus what the prints used since (slicer weights, not weighed; prints before are

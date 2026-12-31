@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kuzubov/farmchestra/internal/chips"
+	"github.com/kuzubov/farmchestra/internal/colorlab"
 	"github.com/kuzubov/farmchestra/internal/printer"
 	"github.com/kuzubov/farmchestra/internal/spools"
 )
@@ -50,7 +51,7 @@ func (x *spoolSlots) SetSlotAs(ctx context.Context, id string, unit, slot int, p
 		return printer.ErrUnsupported
 	}
 	st, _ := x.s.hub.Get(id)
-	set := printer.SlotSetting{Unit: unit, Slot: slot, ProfileID: profile, Type: typ, Color: strings.ToUpper(color)}
+	set := printer.SlotSetting{Unit: unit, Slot: slot, ProfileID: profile, Type: typ, Color: colorlab.Code(color)}
 	if st.Brand == "bambu" {
 		f, ok := x.s.filaments[profile]
 		if !ok {
@@ -71,7 +72,7 @@ func (x *spoolSlots) SetSlotAs(ctx context.Context, id string, unit, slot int, p
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	return setter.SetSlot(ctx, set)
+	return x.s.hub.WriteSlot(ctx, id, setter, set)
 }
 
 // ClearSlot has the printer forget its description of a slot.

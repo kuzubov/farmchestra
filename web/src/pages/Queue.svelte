@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { colourName, colourText, fill } from '../lib/swatch';
+  import SeeThrough from '../components/SeeThrough.svelte';
   // The print queue: tasks (a variant of a product, every plate printed N times) in
   // order. A task names no printer: each task lists the printers it may go to, and a
   // person chooses where to start it. Free printers come checked for every plate
@@ -408,7 +410,7 @@
         return;
       }
       await callOperator({ printer_id: p.id, task_id: t.id, task_name: t.name, plate: pc.plate, items: plan.items });
-      const what = plan.items.map((i) => `${i.material} ${i.color_name || '#' + i.color} -> ${i.slot_name}`).join(', ');
+      const what = plan.items.map((i) => `${i.material} ${colourName(i.color_name, i.color)} -> ${i.slot_name}`).join(', ');
       toast('ok', say`Operator called to #${p.label}: ${what}${plan.unplaced.length ? `; no slot for ${plan.unplaced.join(', ')}` : ''}`, 8000);
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -572,7 +574,7 @@
   function trayLabel(printerID: string, t: Tray): string {
     const p = live.printers[printerID];
     const left = trayGrams(t) >= 0 ? say` (${fmtGrams(trayGrams(t))} left)` : '';
-    return `${p ? slotName(p, t) : `${t.unit}/${t.slot}`} ${t.type ?? '?'} #${t.color ?? ''}${left}`;
+    return `${p ? slotName(p, t) : `${t.unit}/${t.slot}`} ${t.type ?? '?'} ${colourText(t.color)}${left}`;
   }
 
   // lowFilament warns when a chosen slot (spools with a chip only) holds less
@@ -624,7 +626,7 @@
 
   function trayColor(printerID: string, key: string): string {
     const t = loadedTrays(printerID).find((x) => trayKey({ unit: x.unit, slot: x.slot, ext_id: x.ext_id }) === key);
-    return t?.color ? `#${t.color.slice(0, 6)}` : 'transparent';
+    return t?.color ? `#${t.color}` : 'transparent';
   }
 
   function slotValue(t: QueueTask, c: TaskPrinter, pc: PlateCheck, slot: number): string {
@@ -838,7 +840,7 @@
     <span class="dim">Filament for the queue:</span>
     {#each coverSummary.lines as l (l.material + l.color)}
       <span class="fil" class:short={l.need_g > l.left_g}
-        ><span class="dot" style:background={l.color}></span>{l.material} {l.color_name || l.color}
+        ><span class="dot" style:background={fill(l.color)}></span>{l.material} {colourName(l.color_name, l.color)}
         <b>{grams(l.need_g)}</b>
         <span class="dim">of {grams(Math.max(0, l.left_g))}</span>{#if l.need_g > l.left_g}<span class="bad"
             >&nbsp;short {grams(l.need_g - Math.max(0, l.left_g))}</span
@@ -847,7 +849,7 @@
     {/each}
     {#each coverSummary.missing as m (m.type + m.color)}
       <span class="fil short"
-        ><span class="dot" style:background={m.color}></span>{m.type} <b>{grams(m.g)}</b><span class="bad">&nbsp;not in stock</span></span
+        ><span class="dot" style:background={fill(m.color)}></span>{m.type} <SeeThrough color={m.color} /> <b>{grams(m.g)}</b><span class="bad">&nbsp;not in stock</span></span
       >
     {/each}
     {#each coverSummary.any as a (a.type)}
@@ -958,7 +960,7 @@
       <div class="fils">
         <span class="dim">File:</span>
         {#each t.filaments as f, k (k)}
-          <span class="fil"><span class="dot" style:background={f.color || 'transparent'}></span>{f.type || '?'}</span>
+          <span class="fil"><span class="dot" style:background={fill(f.color)}></span>{f.type || '?'} <SeeThrough color={f.color} /></span>
         {/each}
       </div>
     {/if}
@@ -969,8 +971,8 @@
             <span class="dim">{k === 0 ? say('Left to print:') : say('Whole task:')}</span>
             {#each nd.items as f (f.key)}
               {@const sk = k === 0 && t.status === 'active' ? stockOf(t, f.key) : {}}
-              <span class="fil" title={t.colors === 'one' ? say('one spool for all colours') : `${f.type} ${f.color}`}
-                >{#if f.color}<span class="dot" style:background={f.color}></span>{/if}{f.type}{t.colors === 'one'
+              <span class="fil" title={t.colors === 'one' ? say('one spool for all colours') : `${f.type} ${colourText(f.color)}`}
+                >{#if f.color}<span class="dot" style:background={fill(f.color)}></span>{/if}{f.type} <SeeThrough color={f.color} />{t.colors === 'one'
                   ? say(' (one spool)')
                   : ''}
                 <b>{grams(f.g)}</b>{#if sk.missing}<span class="bad small">&nbsp;not in stock</span>{:else if sk.line && f.g > sk.line.left_g}<span
@@ -991,12 +993,12 @@
         {#if fx.length}
           {#each fx as f (f.n)}
             {#if t.colors === 'one'}
-              <span class="fil" title={say`Every plate of this task is printed in ${f.type} ${f.color}`}
-                ><span class="dot" style:background={f.color}></span>{f.type}</span
+              <span class="fil" title={say`Every plate of this task is printed in ${f.type} ${colourText(f.color)}`}
+                ><span class="dot" style:background={fill(f.color)}></span>{f.type} <SeeThrough color={f.color} /></span
               >
             {:else}
-              <span class="fil" title={say`Filament ${f.n}: every plate is printed in ${f.type} ${f.color}`}
-                ><span class="dot" style:background={f.color}></span>{f.n}: {f.type}</span
+              <span class="fil" title={say`Filament ${f.n}: every plate is printed in ${f.type} ${colourText(f.color)}`}
+                ><span class="dot" style:background={fill(f.color)}></span>{f.n}: {f.type} <SeeThrough color={f.color} /></span
               >
             {/if}
           {/each}
@@ -1070,7 +1072,7 @@
             <td>{time(p.time_s)}</td>
             <td class="grams">
               {#each p.grams ?? [] as gr (gr.slot)}
-                <span title={say`Filament ${gr.slot}`}><span class="dot" style:background={fileColour(t, gr.slot)}></span>{grams(gr.used_g)}</span>
+                <span title={say`Filament ${gr.slot}`}><span class="dot" style:background={fill(fileColour(t, gr.slot))}></span>{grams(gr.used_g)}</span>
               {/each}
             </td>
             <td
@@ -1258,9 +1260,9 @@
                 {@const v = slotValue(t, c, pc, pc.check.filaments[0].slot)}
                 <div class="slots small">
                   <label>
-                    {#each pc.check.filaments as f (f.slot)}<span class="dot" style:background={f.color || 'transparent'}></span>{/each}
+                    {#each pc.check.filaments as f (f.slot)}<span class="dot" style:background={fill(f.color)}></span>{/each}
                     all colours &rarr;
-                    <span class="dot" style:background={trayColor(c.printer_id, v)}></span>
+                    <span class="dot" style:background={fill(trayColor(c.printer_id, v))}></span>
                     <select value={v} onchange={(e) => setAllSlots(t, c, pc, (e.currentTarget as HTMLSelectElement).value)}>
                       <option value="" disabled>choose a slot</option>
                       {#each loadedTrays(c.printer_id) as tr (trayKey(tr))}
@@ -1277,9 +1279,9 @@
                   {#each pc.check.filaments as f (f.slot)}
                     {@const v = slotValue(t, c, pc, f.slot)}
                     <label>
-                      <span class="dot" style:background={f.color || 'transparent'}></span>
+                      <span class="dot" style:background={fill(f.color)}></span>
                       {f.type}{#if (t.colors === 'same' && t.color_set?.[f.slot]) || (t.colors === 'one' && fixedColours(t).length)}<span class="dim">(fixed)</span>{/if} &rarr;
-                      <span class="dot" style:background={trayColor(c.printer_id, v)}></span>
+                      <span class="dot" style:background={fill(trayColor(c.printer_id, v))}></span>
                       <select
                         value={v}
                         onchange={(e) => pickSlot(t, c, pc, f.slot, (e.currentTarget as HTMLSelectElement).value)}
@@ -1299,8 +1301,8 @@
                 <div class="fils">
                   {#each pc.check.filaments as f (f.slot)}
                     <span class="fil {f.match}" title={f.match === 'none' ? say('not loaded') : f.match === 'close' ? say('different shade') : 'loaded'}>
-                      <span class="dot" style:background={f.color || 'transparent'}></span>
-                      {f.type}
+                      <span class="dot" style:background={fill(f.color)}></span>
+                      {f.type} <SeeThrough color={f.color} />
                       {#if f.tray_name && f.match !== 'none'}<span class="dim">in {f.tray_name}</span>{/if}
                     </span>
                   {/each}

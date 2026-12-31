@@ -846,6 +846,22 @@ func (t *Tracker) setBed(ctx context.Context, printerID string, b *printer.BedJo
 	t.hub.SetBedJob(printerID, b)
 }
 
+// StillOnBed takes "Bed is clear" back: the printer sees something on a bed
+// the farm took for clear. The last print stands as the one to be removed.
+func (t *Tracker) StillOnBed(ctx context.Context, printerID string) {
+	if st, ok := t.hub.Get(printerID); !ok || st.BedJob != nil {
+		return
+	}
+	j, err := t.store.LastJob(ctx, printerID)
+	if err != nil || j == nil || j.EndedAt.IsZero() {
+		t.log.Warn("something on the bed, no print known that it could be", "printer", printerID, "err", err)
+		return
+	}
+	t.log.Info("bed not clear after all", "printer", printerID, "job", j.ID)
+	t.setBed(ctx, printerID, &printer.BedJob{JobID: j.ID, Name: j.Name, Result: j.Result, Since: j.EndedAt, PrinterReason: j.PrinterReason})
+	t.hub.Emit(printer.Event{PrinterID: printerID, Time: time.Now(), Kind: "bed_not_clear", Message: "the printer still sees something on its bed"})
+}
+
 // ErrReasonNeeded is returned when a stopped print (by a person or by the
 // printer) is cleared without saying why it was stopped.
 var ErrReasonNeeded = errors.New("say why the print was stopped")
@@ -890,7 +906,14 @@ func (t *Tracker) BedClear(ctx context.Context, printerID, reason string, reject
 			return err
 		}
 	}
-	if b := st.BedJob; b != nil && (good != nil || kinds != nil) && !rejected {
+	counts := good != nil || kinds != nil
+	if b := st.BedJob; b != nil && counts && !rejected {
+		// Marked bad before the printer saw it still lying there: no piece counts.
+		if j, err := t.store.GetJob(ctx, b.JobID); err == nil && !j.RejectedAt.IsZero() {
+			counts = false
+		}
+	}
+	if b := st.BedJob; b != nil && counts && !rejected {
 		n := 0
 		if good != nil {
 			n = *good

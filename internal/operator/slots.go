@@ -153,5 +153,5 @@ func (s *Service) writeSlot(ctx context.Context, printerID string, set printer.S
 	}
 	c, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	return setter.SetSlot(c, set)
+	return s.hub.WriteSlot(c, printerID, setter, set)
 }

@@ -297,6 +297,7 @@ func run(cfgPath string, log *slog.Logger, out *logWriter) (string, power.Action
 		log.Error("load active hms", "err", err)
 	}
 	h.UseHMS(catalog, rules, active)
+	h.LoadChecked(ctx)
 	if last, err := st.LastConnectivity(ctx); err == nil {
 		h.UseConnectivity(last)
 	} else {
@@ -458,6 +459,7 @@ func run(cfgPath string, log *slog.Logger, out *logWriter) (string, power.Action
 	if err := plateMgr.Load(ctx); err != nil {
 		log.Error("printer plates", "err", err)
 	}
+	plateMgr.OnBed = tracker.StillOnBed
 	go plateMgr.Run(ctx)
 	sender.UsePlates(plateMgr)
 	// Chips of the spools: read after a printer was switched on and after a

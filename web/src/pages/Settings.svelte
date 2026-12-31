@@ -49,7 +49,7 @@
         { id: 'queue', label: say('Print queue'), hint: say('Working hours, quiet hours, night window') },
         { id: 'intake', label: say('Sending from programs'), hint: say('Generators, knowledge pack') },
         { id: 'cameras', label: say('Cameras'), hint: say('Live view quality') },
-        { id: 'errors', label: say('Error code catalog'), hint: say('Bambu error texts') },
+        { id: 'errors', label: say('Error code catalog'), hint: say('Bambu and Creality error texts') },
       ],
     },
     {

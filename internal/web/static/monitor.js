@@ -146,6 +146,14 @@ function farmLeft(t) {
   return s && s.left_g !== undefined && !s.empty ? `${grams(s.left_g)}${s.guess ? "?" : ""}` : "";
 }
 
+// A see-through filament has the colour RRGGBB80: tint beside a checkerboard, as in web/src/lib/swatch.ts.
+const seeThrough = (c) => /^[0-9a-f]{8}$/i.test(c || "");
+function fill(c) {
+  const h = "#" + c.slice(0, 6);
+  return seeThrough(c) ? `linear-gradient(135deg, ${h} 50%, ${h}4D 50%), repeating-conic-gradient(#666 0 25%, #fff 0 50%) 0 0 / 8px 8px` : h;
+}
+const colourText = (c) => seeThrough(c) ? say`${"#" + c.slice(0, 6)} transparent` : "#" + c;
+
 function trayEl(t, label) {
   // A slot without filament info that is feeding an extruder: spool loaded, type not set on the printer.
   // An unidentified slot: filament sensed, the printer does not know what it is.
@@ -158,7 +166,7 @@ function trayEl(t, label) {
     : t.unidentified ? say`${label}: filament in, but the printer does not know what it is`
     : t.empty ? say`${label}: empty`
     : [
-        `${label}: ${t.brand || t.type} #${t.color}${t.rfid ? say(" (spool with a chip)") : ""}`,
+        `${label}: ${t.brand || t.type} ${colourText(t.color)}${t.rfid ? say(" (spool with a chip)") : ""}`,
         t.unverified && say("Spool changed, not confirmed: the printer may show the old spool"),
         t.linked && say`Linked ${t.linked}: when one runs out the printer goes on with the next`,
         farmLeft(t) && say`Left by the farm's count: ${farmLeft(t)}`,
@@ -171,7 +179,7 @@ function trayEl(t, label) {
   sw.className = "sw";
   if (!t.empty && !t.unidentified && t.color) {
     sw.style.background = t.colors && t.colors.length > 1
-      ? `conic-gradient(${t.colors.map(c => "#" + c).join(",")})` : `#${t.color}`;
+      ? `conic-gradient(${t.colors.map(c => "#" + c).join(",")})` : fill(t.color);
   }
   const rem = unset ? "?" : t.empty ? "-" : farmLeft(t) || (t.remain_pct >= 0 ? `${t.remain_pct}%` : "?");
   if (t.linked) {

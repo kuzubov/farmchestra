@@ -2,9 +2,10 @@
 // using Bambu's public code catalog, and assigns each code an importance level.
 //
 // The catalog is Bambu Lab's text and is not part of Farmchestra. The farm never
-// downloads it: the user saves it from DownloadURL on any computer with internet
-// and imports it (Import); it is then kept in the data directory. Without it a
-// code is shown with a link to Bambu's wiki. Codes change only with new firmware.
+// gets it by itself: a person presses the button for it (Download), or saves it
+// on a computer with internet and imports it (Import); it is then kept in the
+// data directory. Without it a code is shown with a link to Bambu's wiki. Codes
+// change only with new firmware. The texts of Creality printers: creality.go.
 package hms
 
 import (
@@ -40,8 +41,8 @@ func (l Level) Valid() bool {
 }
 
 const (
-	// DownloadURL is Bambu's catalog, to be saved on a computer with internet
-	// and imported; the farm itself never opens it.
+	// DownloadURL is Bambu's catalog. It is fetched only when a person presses
+	// the button (Download), or saved on another computer and imported.
 	DownloadURL = "https://e.bambulab.com/query.php?lang=en"
 	catalogFile = "hms_en.json"
 	wikiURL     = "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/"
@@ -57,6 +58,8 @@ type Catalog struct {
 	src    string            // "imported", or "" when there is no catalog
 	hms    map[string]string // 16 hex digits, no separators
 	errors map[string]string // 8 hex digits
+
+	creality crealityTexts
 }
 
 type rawCatalog struct {
@@ -105,6 +108,7 @@ func Load(log *slog.Logger, dataDir string) *Catalog {
 	if b, err := os.ReadFile(filepath.Join(dataDir, catalogFile)); err == nil {
 		c.set(b, "imported")
 	}
+	c.loadCreality()
 	log.Info("hms catalog loaded", "version", c.Version(), "codes", c.size())
 	return c
 }
@@ -151,7 +155,8 @@ func (c *Catalog) Info() CatalogInfo {
 var ErrNotNewer = fmt.Errorf("this catalog is not newer than the one in use")
 
 // Import installs a catalog file (Bambu's JSON as saved from DownloadURL, or
-// gzipped) when it is newer than the one in use, and keeps it in the data directory.
+// gzipped) when it is newer than the one in use, and keeps it in the data
+// directory. The script with Creality's table (CrealityPage) is taken too.
 func (c *Catalog) Import(b []byte) error {
 	if len(b) > 2 && b[0] == 0x1f && b[1] == 0x8b {
 		var err error
@@ -161,21 +166,32 @@ func (c *Catalog) Import(b []byte) error {
 	}
 	ver, _, _, err := parse(b)
 	if err != nil {
-		return fmt.Errorf("the file is not a Bambu error code catalog: %w", err)
+		if t, err := parseCreality(b); err == nil {
+			return c.installCreality(t, "")
+		}
+		return fmt.Errorf("the file is not an error code catalog of Bambu or Creality: %w", err)
 	}
 	if ver <= c.Version() {
 		return fmt.Errorf("%w (file %d, in use %d)", ErrNotNewer, ver, c.Version())
 	}
-	tmp := filepath.Join(c.dir, catalogFile+".tmp")
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(c.dir, catalogFile)); err != nil {
-		os.Remove(tmp)
+	if err := c.write(catalogFile, b); err != nil {
 		return err
 	}
 	c.set(b, "imported")
 	c.log.Info("hms catalog imported", "version", c.Version(), "codes", c.size())
+	return nil
+}
+
+// write keeps a file in the data directory.
+func (c *Catalog) write(name string, b []byte) error {
+	tmp := filepath.Join(c.dir, name+".tmp")
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(c.dir, name)); err != nil {
+		os.Remove(tmp)
+		return err
+	}
 	return nil
 }
 

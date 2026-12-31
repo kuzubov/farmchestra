@@ -2,6 +2,8 @@
   // "What did you put in?": the same filament as before, or another one
   // (from the filament stock, or a material and any colour).
   import { say } from '../lib/lang';
+  import { fill } from '../lib/swatch';
+  import SeeThrough from './SeeThrough.svelte';
   import { answerSpool } from '../lib/api';
   import { live } from '../lib/live.svelte';
   import { toast } from '../lib/toasts.svelte';
@@ -52,14 +54,14 @@
     <button class="choice" disabled={busy} onclick={() => (other = true)}>I put in another filament...</button>
   {:else if answered && !other}
     <div class="choice sel">
-      {#if ask.color}<span class="sw" style:background={'#' + ask.color}></span>{/if}
-      {ask.answer === 'same' ? say('The same: ') : ''}{nowName}
+      {#if ask.color}<span class="sw" style:background={fill('#' + ask.color)}></span>{/if}
+      {ask.answer === 'same' ? say('The same: ') : ''}{nowName} <SeeThrough color={ask.color} />
     </div>
     <button class="link" onclick={() => (other = true)}>Change the answer</button>
   {:else if !other}
     <button class="choice" class:sel={!answered} disabled={busy || !ask.prev_type} onclick={() => send({ same: true })}>
-      {#if ask.prev_color}<span class="sw" style:background={'#' + ask.prev_color}></span>{/if}
-      The same: {prevName}
+      {#if ask.prev_color}<span class="sw" style:background={fill('#' + ask.prev_color)}></span>{/if}
+      The same: {prevName} <SeeThrough color={ask.prev_color} />
     </button>
     <button class="choice" disabled={busy} onclick={() => (other = true)}>Other filament...</button>
     <span class="hint">No answer = the same.</span>

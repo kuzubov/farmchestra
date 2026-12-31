@@ -17,7 +17,7 @@ export async function call<T>(method: string, url: string, body?: unknown): Prom
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(serverText(data.error) || `${r.status} ${r.statusText}`);
+  if (!r.ok) throw Object.assign(new Error(serverText(data.error) || `${r.status} ${r.statusText}`), { code: data.code as string | undefined });
   return data as T;
 }
 
@@ -25,9 +25,15 @@ export function sendCommand(id: string, action: Action): Promise<CommandResult> 
   return call('POST', `/api/printers/${encodeURIComponent(id)}/command`, { action });
 }
 
-/** Confirms the bed is clear. rejected: the finished print came out bad (reason says why). */
-export function bedClear(id: string, reason = '', rejected = false, good?: number, kinds?: number[]): Promise<{ ok: boolean }> {
-  return call('POST', `/api/printers/${encodeURIComponent(id)}/bed-clear`, { reason, rejected, good, kinds });
+/** A person looked at a printer that reports this error: it is fit, the farm may send prints again. */
+export function errorChecked(id: string, code: string): Promise<{ ok: boolean }> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/errors/${encodeURIComponent(code)}/checked`);
+}
+
+/** Confirms the bed is clear. rejected: the finished print came out bad (reason says why). A printer that can
+    looks at its bed first (about half a minute); force: a person looked, it is not asked. */
+export function bedClear(id: string, reason = '', rejected = false, good?: number, kinds?: number[], force = false): Promise<{ ok: boolean }> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/bed-clear`, { reason, rejected, good, kinds, force });
 }
 
 /** Sets how many pieces of a serial print are good; the queue prints what is missing. */
@@ -1473,13 +1479,19 @@ export interface CatalogInfo {
   codes: number;
   source: 'imported' | ''; // '' = no catalog yet: codes are shown with a link to Bambu's wiki
   download_url: string;
+  creality: { date: string; codes: number; download_url: string }; // date '' = none yet
 }
 
 export function hmsCatalog(): Promise<CatalogInfo> {
   return call('GET', '/api/hms/catalog');
 }
 
-/** Imports an error code catalog file (Bambu's JSON as saved from download_url). */
+/** Has the server download the error texts of a maker; updated: false = those in use are the newest. */
+export function downloadHmsCatalog(of: 'bambu' | 'creality'): Promise<{ updated: boolean; catalog: CatalogInfo }> {
+  return call('POST', `/api/hms/catalog/download?of=${of}`);
+}
+
+/** Imports an error code catalog file (Bambu's JSON as saved from download_url, or the script with Creality's table). */
 export async function importHmsCatalog(file: File): Promise<CatalogInfo> {
   const r = await fetch('/api/hms/catalog', { method: 'POST', body: file });
   const data = await r.json().catch(() => ({}));

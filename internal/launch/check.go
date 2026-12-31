@@ -180,7 +180,7 @@ func CheckColors(name string, m projects.Meta, plate int, st printer.Status, far
 	for _, e := range st.Errors {
 		switch e.Level {
 		case "critical":
-			r.problem("printer_error", "Printer error %s: %s", e.Code, orCode(e.Text))
+			r.problem("printer_error", "Printer error %s: %s. Look at the printer; when it is fine, confirm it on the Operator page or on the page of the printer.", e.Code, strings.TrimSuffix(orCode(e.Text), "."))
 		case "warning":
 			r.warn("printer_error", "Printer warning %s: %s", e.Code, orCode(e.Text))
 		}
@@ -250,17 +250,17 @@ func CheckColors(name string, m projects.Meta, plate int, st printer.Status, far
 			case colors == store.ColorsOne && (!sameType(fc.Type, fm.TrayType) || d > closeColor):
 				toldOne = true
 				r.problem("same_colors", "This task is printed in one colour, %s %s, as on the plates already printed; %s holds %s.",
-					fc.Type, hexColor(fc.Color), fm.TrayName, trayLabel(fm))
+					fc.Type, colorlab.Text(fc.Color), fm.TrayName, trayLabel(fm))
 			case colors == store.ColorsOne && d > exactColor:
 				toldOne = true
 				r.warn("filament_shade", "This task is printed in %s %s, as on the plates already printed: %s holds %s, a slightly different colour.",
-					fc.Type, hexColor(fc.Color), fm.TrayName, trayLabel(fm))
+					fc.Type, colorlab.Text(fc.Color), fm.TrayName, trayLabel(fm))
 			case !sameType(fc.Type, fm.TrayType) || d > closeColor:
 				r.problem("same_colors", "Filament %d must be %s %s, as on the plates already printed for this task; %s holds %s.",
-					f.Slot, fc.Type, hexColor(fc.Color), fm.TrayName, trayLabel(fm))
+					f.Slot, fc.Type, colorlab.Text(fc.Color), fm.TrayName, trayLabel(fm))
 			case d > exactColor:
 				r.warn("filament_shade", "Filament %d (%s %s, as on the plates already printed): %s holds %s, a slightly different colour.",
-					f.Slot, fc.Type, hexColor(fc.Color), fm.TrayName, trayLabel(fm))
+					f.Slot, fc.Type, colorlab.Text(fc.Color), fm.TrayName, trayLabel(fm))
 			}
 		}
 		if fm.Match != "none" && fm.Tray != nil && f.Slot >= 1 && f.Slot <= len(r.Mapping) {
@@ -701,14 +701,14 @@ func filamentLabel(f projects.Filament) string {
 	if f.Color == "" {
 		return f.Type
 	}
-	return f.Type + " " + hexColor(f.Color)
+	return f.Type + " " + colorlab.Text(f.Color)
 }
 
 func trayLabel(fm FilamentMatch) string {
 	if fm.TrayColor == "" {
 		return fm.TrayType
 	}
-	return fm.TrayType + " " + fm.TrayColor
+	return fm.TrayType + " " + colorlab.Text(fm.TrayColor)
 }
 
 // sameType compares materials by their base name: "PLA" and "PLA Matte" are
@@ -726,7 +726,7 @@ func normType(s string) string {
 	return s
 }
 
-// hexColor normalizes "#rrggbb", "rrggbbaa" and similar to "#RRGGBB".
+// hexColor normalizes "#rrggbb", "rrggbbaa" and similar to "#RRGGBB" (see-through: "#RRGGBB80").
 func hexColor(s string) string { return colorlab.Hex(s) }
 
 func colorDistance(a, b string) float64 { return colorlab.Distance(a, b) }

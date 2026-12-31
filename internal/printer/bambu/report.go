@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kuzubov/farmchestra/internal/colorlab"
 	"github.com/kuzubov/farmchestra/internal/printer"
 )
 
@@ -548,12 +549,12 @@ func parseTray(m map[string]any, unit int) printer.Tray {
 	tr.Type = typ
 	tr.Brand, _ = getStr(m, "tray_sub_brands")
 	if c, _ := getStr(m, "tray_color"); len(c) >= 6 {
-		tr.Color = strings.ToUpper(c[:6])
+		tr.Color = colorlab.Code(c)
 	}
 	if cols, ok := m["cols"].([]any); ok && len(cols) > 1 {
 		for _, c := range cols {
 			if cs, ok := c.(string); ok && len(cs) >= 6 {
-				tr.Colors = append(tr.Colors, strings.ToUpper(cs[:6]))
+				tr.Colors = append(tr.Colors, colorlab.Code(cs))
 			}
 		}
 	}

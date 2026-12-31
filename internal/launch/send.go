@@ -18,6 +18,7 @@ import (
 	"github.com/kuzubov/farmchestra/internal/fleet"
 	"github.com/kuzubov/farmchestra/internal/groups"
 	"github.com/kuzubov/farmchestra/internal/hub"
+	"github.com/kuzubov/farmchestra/internal/plates"
 	"github.com/kuzubov/farmchestra/internal/power"
 	"github.com/kuzubov/farmchestra/internal/presets"
 	"github.com/kuzubov/farmchestra/internal/preview"
@@ -359,6 +360,10 @@ func (s *Sender) checkPlate(ctx context.Context, printerID string) error {
 	if err != nil {
 		done.Failed, done.Error = 1, err.Error()
 		s.hub.SetStorageTask(printerID, &done)
+		var stopped *plates.StoppedError
+		if errors.As(err, &stopped) || errors.Is(err, plates.ErrOnBed) {
+			return err // never print on: something may be on the bed
+		}
 		if st.Plate != nil {
 			s.log.Warn("plate check failed, the known plate is used", "printer", printerID, "plate", st.Plate.Type, "err", err)
 			return nil
@@ -605,7 +610,14 @@ func (s *Sender) Prepare(ctx context.Context, p *store.Project, f store.ProjectF
 
 	// The plate on the printer decides the plate the file is sliced for.
 	if err := s.checkPlate(ctx, printerID); err != nil {
-		r.problem("plate_unknown", "%v", err)
+		var stopped *plates.StoppedError
+		if errors.Is(err, plates.ErrOnBed) {
+			r.problem("bed_not_clear", "The printer still sees something on its bed: take everything off and confirm that the bed is clear.")
+		} else if errors.As(err, &stopped) {
+			r.problem("bed_check", "The printer could not check its bed: %s Look whether something is still on the bed, then start again.", stopped.Text)
+		} else {
+			r.problem("plate_unknown", "%v", err)
+		}
 		r.OK = false
 		return nil, r, ErrNotPrintable
 	}

@@ -3,6 +3,7 @@
   // shelf), or - when it is not in the stock - a material and any colour.
   // Bambu printers also get the slicer preset (generic one by default).
   import { say } from '../lib/lang';
+  import { colourName, colourText, fill } from '../lib/swatch';
   import { onMount, untrack } from 'svelte';
   import type { StockLine } from '../lib/api';
   import type { Status, SystemFilament, Tray } from '../lib/types';
@@ -61,7 +62,7 @@
     profile = m ? untrack(() => slotProfile(p, tray, m, list, c)) : '';
   });
 
-  const ready = $derived(!!material && /^#?[0-9a-fA-F]{6}$/.test(color) && (!bambu || !!profile));
+  const ready = $derived(!!material && /^#?[0-9a-fA-F]{6}(80)?$/.test(color) && (!bambu || !!profile));
 
   function pickLine(i: number) {
     own = false;
@@ -78,7 +79,7 @@
         type: material,
         color: hex,
         profile,
-        label: l ? `${l.material} ${l.color_name || l.color}` : `${material} #${hex}`,
+        label: l ? `${l.material} ${colourName(l.color_name, l.color)}` : `${material} ${colourText(hex)}`,
       });
     } finally {
       busy = false;
@@ -95,8 +96,8 @@
       <div class="lines">
         {#each stock as l, i (l.material + l.color)}
           <button class="line" class:on={!own && line === i} onclick={() => pickLine(i)}>
-            <span class="sw" style:background={l.color}></span>
-            <span>{l.material} {l.color_name || l.color}</span>
+            <span class="sw" style:background={fill(l.color)}></span>
+            <span>{l.material} {colourName(l.color_name, l.color)}</span>
           </button>
         {/each}
       </div>
@@ -118,7 +119,7 @@
           <input type="text" maxlength="20" placeholder="Material, e.g. PLA-CF" bind:value={ownOther} />
         {/if}
         <span class="color">Colour <ColourField bind:color={ownColor} /></span>
-        <span class="dim mono">{ownColor.toUpperCase()}</span>
+        <span class="dim mono">{colourText(ownColor)}</span>
       </div>
     {/if}
 

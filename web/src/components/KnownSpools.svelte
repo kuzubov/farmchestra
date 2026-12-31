@@ -3,6 +3,8 @@
   // read the chip (another maker's AMS): a person says which one is in it and
   // the count of that spool goes on.
   import { say } from '../lib/lang';
+  import { fill } from '../lib/swatch';
+  import SeeThrough from './SeeThrough.svelte';
   import { onMount } from 'svelte';
   import { getSpools, pickSpool, setSlot, type SpoolInfo } from '../lib/api';
   import { slotName, spoolGrams } from '../lib/format';
@@ -73,9 +75,9 @@
     <div class="lines">
       {#each free as s (s.uuid)}
         <button class="line" disabled={!!busy} onclick={() => pick(s)}>
-          <span class="sw" style:background={'#' + s.color}></span>
+          <span class="sw" style:background={fill('#' + s.color)}></span>
           <span class="txt">
-            <strong>{s.name || s.type}</strong>
+            <strong>{s.name || s.type}</strong> <SeeThrough color={s.color} />
             <span class="dim">{[s.left_g === null ? '' : say`${spoolGrams(s)} left`, lastSeen(s), s.note].filter(Boolean).join(', ')}</span>
           </span>
         </button>

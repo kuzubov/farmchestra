@@ -1,6 +1,8 @@
 <script lang="ts">
   // Filament slots grouped by AMS/CFS unit plus external spools.
   import { say } from '../lib/lang';
+  import { fill } from '../lib/swatch';
+  import SeeThrough from './SeeThrough.svelte';
   import Icon from './Icon.svelte';
   import { slotName, trayLeft, trayTitle, trayUnsure } from '../lib/format';
   import type { Status, Tray } from '../lib/types';
@@ -68,7 +70,7 @@
             onclick={onpick ? () => onpick(t) : undefined}
           >
             <div class="swbox">
-              <div class="sw" style:background={swatch(t)}></div>
+              <div class="sw" style:background={fill(swatch(t))}></div>
               {#if t.linked}<span class="link" class:l2={t.linked % 2 === 0}
                   ><Icon name="link" size={compact ? 8 : 11} />{#if !compact}{t.linked}{/if}</span
                 >{/if}
@@ -77,6 +79,7 @@
             {#if !compact}
               <span class="type">{unset ? `${name}?` : t.empty ? name : `${t.type || name}${t.unverified ? '?' : ''}`}</span>
               <span class="rem dim">{unset ? '?' : t.empty ? '-' : trayLeft(t) || '?'}</span>
+              {#if swatch(t)}<SeeThrough color={t.spool?.told ? t.spool.color : t.color} />{/if}
             {/if}
           </svelte:element>
         {/each}

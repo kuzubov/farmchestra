@@ -57,8 +57,9 @@ type Driver struct {
 	outage *printer.Outage
 
 	mu          sync.Mutex
-	host        string // current address, may differ from cfg.Host after relocation
-	serial      string // known or detected serial, empty until known
+	bedVerdict  chan bool // waits for the end of a bed check (CheckBed)
+	host        string    // current address, may differ from cfg.Host after relocation
+	serial      string    // known or detected serial, empty until known
 	mac         string
 	product     string // last known model name, shown while the printer is offline
 	doc         map[string]any
@@ -283,6 +284,12 @@ func (d *Driver) onMessage(c mqtt.Client, m mqtt.Message) {
 	merge(d.doc, delta)
 	if s := readStart(delta); s != nil {
 		d.start = s
+	}
+	if found, ok := readBedVerdict(delta); ok && d.bedVerdict != nil {
+		select {
+		case d.bedVerdict <- found:
+		default:
+		}
 	}
 	d.online = true
 	first := d.firstReport
@@ -510,6 +517,7 @@ func (d *Driver) buildLocked() printer.Status {
 	if st.ProductName != "" && !hasChamberLight(st.ProductName) {
 		st.Light = "" // reported, but there is no light
 	}
+	st.SeesBed = seesBed[st.ProductName]
 	if st.ProductName != "" && !hasChamber(st.ProductName) {
 		st.ChamberTemp = 0 // open frame: the reported value is not a measurement
 	}

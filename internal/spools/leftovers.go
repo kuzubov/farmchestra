@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kuzubov/farmchestra/internal/colorlab"
 	"github.com/kuzubov/farmchestra/internal/operator"
 	"github.com/kuzubov/farmchestra/internal/printer"
 	"github.com/kuzubov/farmchestra/internal/store"
@@ -100,12 +101,14 @@ var (
 	ErrOff      = errors.New("the printer is offline")
 )
 
-var hexColor = regexp.MustCompile(`^[0-9A-F]{6}$`)
+var hexColor = regexp.MustCompile(`^[0-9A-F]{6}(80)?$`)
 
 func (f *Filament) clean(typ string) bool {
 	f.Type = strings.TrimSpace(f.Type)
 	f.Name = strings.TrimSpace(f.Name)
-	f.Color = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(f.Color), "#"))
+	if f.Color = strings.TrimSpace(f.Color); f.Color != store.AnyColor {
+		f.Color = colorlab.Code(f.Color)
+	}
 	return strings.EqualFold(f.Type, typ) && typ != "" && (f.Color == store.AnyColor || hexColor.MatchString(f.Color))
 }
 

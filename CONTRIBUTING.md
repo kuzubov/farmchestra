@@ -13,10 +13,11 @@ By contributing you agree that your contribution is licensed under the
 
 ## Ground rules
 
-- **Offline, always.** Farmchestra never connects to the internet. No telemetry, update checks, CDNs,
+- **Offline, always.** Farmchestra never connects to the internet by itself and works without it. No telemetry, update checks, CDNs,
   web fonts, cloud services or "phone home" of any kind. The test `internal/offline` fails on any internet
   address in the source; a link the user clicks (opened by the browser, not the server) may be added to
-  its allowed list with the reason.
+  its allowed list with the reason. The only downloads there are (the error codes of Bambu Lab and Creality, `internal/hms`) run only when
+  a person presses the button; another one needs the same: optional, explained on the page, never automatic, agreed on first.
 - **The printer is the source of truth.** Never keep or show stale printer state; what the printer reports wins.
 - **Never surprise the user.** Nothing destructive on a printer (stopping a print, deleting files) without the
   user asking for it; no system changes (autostart, firewall, ...) without the user turning them on.
@@ -116,7 +117,7 @@ internal/printer/         brand-agnostic model and Driver interface
 internal/fleet/           farm printer list: add/remove at runtime, network scan, access code matching
 internal/discovery/       mDNS responder, subnet sweep, ARP cache
 internal/hub/             live state of all printers, events, HMS rules, pub/sub
-internal/hms/             Bambu error code catalog (imported by the user) and levels
+internal/hms/             error texts of Bambu Lab and Creality (downloaded or imported by the user) and levels
 internal/progress/        smooth fractional progress estimator
 internal/storage/         printer storage scans, browsing, safe deletion, download-then-delete
 internal/jobs/            print job records, video collection and file cleanup after prints, photos

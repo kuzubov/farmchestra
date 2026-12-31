@@ -54,22 +54,28 @@ type Manager struct {
 	codes   map[string]string // last plate code seen from each printer
 	refused map[string]bool   // the printer shows the "wrong plate" error
 	reading map[string]*readCall
+	looking map[string]bool      // beds being looked at (BedFree)
+	vouched map[string]bool      // beds a person vouched for, until the next print
+	emptyAt map[string]time.Time // when a bed was last seen empty
 	online  map[string]bool      // last online state seen of each printer (absent = no status yet)
 	offAt   map[string]time.Time // when a printer was seen going offline
 
 	// AutoDelay is how long a printer that has just come online is left to
 	// settle before its plate is checked; 0 turns the check off.
 	AutoDelay time.Duration
+	// OnBed, when set, is told that the printer saw something on a bed the farm
+	// took for clear.
+	OnBed func(ctx context.Context, id string)
 	// BeforeAuto, when set, waits for other work a printer does after it was
 	// switched on (the AMS reading chips) before its plate is checked.
 	BeforeAuto func(ctx context.Context, id string)
 }
 
-// Reading reports whether the plate of a printer is being checked now.
+// Reading reports whether the plate or the bed of a printer is being checked now.
 func (m *Manager) Reading(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.reading[id] != nil
+	return m.reading[id] != nil || m.looking[id]
 }
 
 // readCall is a plate check in progress; other callers wait for its result.
@@ -82,7 +88,8 @@ type readCall struct {
 // New creates the manager; Run must be started.
 func New(log *slog.Logger, st *store.Store, h *hub.Hub, drivers Drivers, camera Snapshotter, lights Lights) *Manager {
 	return &Manager{log: log, store: st, hub: h, drivers: drivers, camera: camera, lights: lights,
-		codes: map[string]string{}, reading: map[string]*readCall{}, refused: map[string]bool{},
+		codes: map[string]string{}, reading: map[string]*readCall{}, looking: map[string]bool{},
+		vouched: map[string]bool{}, emptyAt: map[string]time.Time{}, refused: map[string]bool{},
 		online: map[string]bool{}, offAt: map[string]time.Time{}, AutoDelay: 20 * time.Second}
 }
 
@@ -122,6 +129,7 @@ func (m *Manager) Run(ctx context.Context) {
 				return
 			}
 			if msg.Type == "status" && msg.Printer != nil {
+				m.printing(*msg.Printer)
 				m.seen(ctx, *msg.Printer)
 				m.cameOnline(ctx, *msg.Printer)
 			}
@@ -436,6 +444,15 @@ func (m *Manager) UnitChanged(ctx context.Context, unit int64) {
 // second caller now waits for the running check instead.
 var ErrReading = errors.New("the plate of this printer is being checked right now")
 
+// StoppedError is a plate check the printer broke off with an error of its own
+// (homing failed because prints were still on the bed, say). Nothing may be
+// printed then before a person has looked: the camera is not asked instead.
+type StoppedError struct{ Text string }
+
+func (e *StoppedError) Error() string {
+	return "the printer stopped with an error: " + e.Text
+}
+
 // Read finds out which plate is on a printer: the printer reads the plate
 // marker (it moves the head, and homes first when it has to); when that
 // fails, or for printers that move their bed into the camera's view, the
@@ -460,6 +477,10 @@ func (m *Manager) Read(ctx context.Context, id string) (*printer.PlateState, err
 			return c.p, c.err
 		}
 	}
+	if m.looking[id] {
+		m.mu.Unlock()
+		return nil, ErrLooking
+	}
 	c := &readCall{done: make(chan struct{})}
 	m.reading[id] = c
 	m.mu.Unlock()
@@ -473,13 +494,38 @@ func (m *Manager) Read(ctx context.Context, id string) (*printer.PlateState, err
 
 func (m *Manager) read(ctx context.Context, id string, st printer.Status) (*printer.PlateState, error) {
 	var errs []error
-	if d, ok := m.drivers.Driver(id); ok && st.ReadsPlate {
+	byPrinter := st.ReadsPlate
+	if byPrinter && st.SeesBed && !st.Busy() && !m.knownEmpty(id) {
+		// Reading homes the printer and moves the head low over the plate: a
+		// print forgotten on the bed must be seen before that.
+		err := m.look(ctx, id, st)
+		var stopped *StoppedError
+		switch {
+		case errors.Is(err, ErrOnBed):
+			if m.OnBed != nil {
+				m.OnBed(ctx, id)
+			}
+			return nil, err
+		case errors.As(err, &stopped), ctx.Err() != nil:
+			return nil, err
+		case err != nil: // nothing is known of the bed: the head stays where it is
+			m.log.Warn("bed not seen, the printer does not read its plate", "printer", id, "err", err)
+			errs = append(errs, err)
+			byPrinter = false
+		}
+		st, _ = m.hub.Get(id) // looking takes the homing away
+	}
+	if d, ok := m.drivers.Driver(id); ok && byPrinter {
 		if r, ok := d.(printer.PlateReader); ok {
 			p, err := m.readByPrinter(ctx, id, r, st)
 			if err == nil {
 				return p, nil
 			}
 			m.log.Warn("plate read by the printer failed", "printer", id, "err", err)
+			var stopped *StoppedError
+			if errors.As(err, &stopped) {
+				return nil, err
+			}
 			errs = append(errs, err)
 		}
 	}
@@ -527,6 +573,7 @@ func (m *Manager) readByPrinter(ctx context.Context, id string, r printer.PlateR
 		return nil, err
 	}
 	deadline := start.Add(readTimeout)
+	seenError := st.PrintError // one from before the check says nothing about it
 	var homedAt time.Time
 	if home {
 		deadline = start.Add(homeTimeout)
@@ -544,6 +591,9 @@ func (m *Manager) readByPrinter(ctx context.Context, id string, r printer.PlateR
 		cur, ok := m.hub.Get(id)
 		if !ok || !cur.Online {
 			return nil, printer.ErrOffline
+		}
+		if err := newError(cur, &seenError); err != nil {
+			return nil, err
 		}
 		now := time.Now()
 		if homedAt.IsZero() && cur.Homed {

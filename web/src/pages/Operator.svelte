@@ -1,16 +1,18 @@
 <script lang="ts">
+  import { colourName, colourText, fill } from '../lib/swatch';
+  import SeeThrough from '../components/SeeThrough.svelte';
   // The operator page: what a person has to do at the printers, most urgent
   // first. Tasks come from the printers' state and go away by themselves when
   // the printer reports the thing done.
   import { serverText } from '../lib/region.svelte';
   import { plural, say } from '../lib/lang';
   import { onDestroy, onMount } from 'svelte';
-  import { answerSpool, getLeftovers, getStock, hidePrinterError, operatorTasks, sendCommand, setSlot, systemFilaments, type LeftoversView, type StockLine } from '../lib/api';
+  import { answerSpool, errorChecked, getLeftovers, getStock, hidePrinterError, operatorTasks, sendCommand, setSlot, systemFilaments, type LeftoversView, type StockLine } from '../lib/api';
   import { live } from '../lib/live.svelte';
   import { printerHref } from '../lib/router.svelte';
   import { toast } from '../lib/toasts.svelte';
   import { alarm, chime, soundAllowed, unlockSound } from '../lib/chime';
-  import { farmState, jobTitle, slotName } from '../lib/format';
+  import { allErrors, farmState, isActive, jobTitle, slotName } from '../lib/format';
   import type { OperatorOverview, OperatorTask, SpoolAsk, Status, SystemFilament, Tray } from '../lib/types';
   import BedClear from '../components/BedClear.svelte';
   import Leftovers from '../components/Leftovers.svelte';
@@ -84,7 +86,7 @@
       for (const d of [...list]) {
         const l = stock[d.line];
         if (!p || !l) continue;
-        const label = `${l.material} ${l.color_name || l.color}`;
+        const label = `${l.material} ${colourName(l.color_name, l.color)}`;
         try {
           const r = await setSlot(pid, {
             unit: d.unit,
@@ -204,6 +206,22 @@
     }
   }
 
+  /** An error that keeps the farm from sending anything to the printer. */
+  function blocks(p: Status | undefined, t: OperatorTask): boolean {
+    return !!p && !!t.code && !isActive(p) && allErrors(p).some((e) => e.code === t.code && e.level === 'critical');
+  }
+
+  async function checkedError(t: OperatorTask) {
+    if (!t.code) return;
+    try {
+      await errorChecked(t.printer_id, t.code);
+      toast('ok', say('Noted: the farm sends prints to this printer again'));
+      await load();
+    } catch (err) {
+      toast('error', (err as Error).message, 7000);
+    }
+  }
+
   async function hideError(t: OperatorTask) {
     if (!t.code) return;
     try {
@@ -288,7 +306,7 @@
 
   function prevText(a: SpoolAsk): string {
     const what = a.prev_brand || a.prev_type;
-    return what ? `${what}${a.prev_color ? ` #${a.prev_color}` : ''}` : say('not known to the farm');
+    return what ? `${what}${a.prev_color ? ` ${colourText(a.prev_color)}` : ''}` : say('not known to the farm');
   }
 
   const stoppedCount = $derived(data.tasks.filter((t) => t.kind === 'stopped').length);
@@ -410,7 +428,7 @@
       <div class="top">
         <div class="head">
           <span class="tag {t.level}"
-            >{t.kind === 'bed' && t.level === 'critical' ? say('Printer stopped the print') : t.kind === 'stopped' && (p?.resuming || t.auto?.state === 'resuming') ? say('Print goes on') : heading[t.kind]}{t.kind ===
+            >{t.kind === 'bed' && t.level === 'critical' ? say('Printer stopped the print') : t.kind === 'stopped' && (p?.resuming || t.auto?.state === 'resuming') ? say('Print goes on') : t.kind === 'error' && blocks(p, t) ? say('Check the printer - it gets no prints until then') : heading[t.kind]}{t.kind ===
               'stopped' || t.level === 'critical'
               ? ` - ${minutes(t.since)}`
               : ''}</span
@@ -456,6 +474,13 @@
             >{blinking[p.id] ? say('Blinking...') : say`Blink printer ${p.label}`}</button
           >
         {/if}
+        {#if t.kind === 'error' && blocks(p, t)}
+          <button
+            class="big primary"
+            title="The farm sends nothing to a printer with this error. Look at the printer first: bed empty, nothing jammed, its screen free of questions."
+            onclick={() => checkedError(t)}>I checked it: the printer is fine</button
+          >
+        {/if}
         {#if t.kind === 'error' && t.code}
           <button
             class="big"
@@ -475,12 +500,12 @@
           <div class="put">
             <span class="num">1</span>
             <span>Put in</span>
-            {#if a?.prev_color}<span class="bigsw" style:background={'#' + a.prev_color}></span>{/if}
+            {#if a?.prev_color}<span class="bigsw" style:background={fill('#' + a.prev_color)}></span>{/if}
             <strong>{prevName(a)}</strong>
             <span>into</span>
             <strong class="slotname">{t.slot.name}</strong>
           </div>
-          {#if a?.prev_color}<span class="dim">Colour #{a.prev_color} - the same spool as before (the slot ran empty)</span>{/if}
+          {#if a?.prev_color}<span class="dim">Colour {colourText(a.prev_color)} - the same spool as before (the slot ran empty)</span>{/if}
           <SlotMap {p} target={t.slot} want={{ name: prevName(a), color: a?.prev_color }} />
           {#if ss.text}<span class="slotstate {ss.cls}">{ss.text}</span>{/if}
           {#if t.auto?.state === 'wait'}
@@ -525,7 +550,7 @@
                       class="dot"
                       class:hit={isSlot(t, tr)}
                       class:empty={tr.empty}
-                      style:background={!tr.empty && tr.color ? '#' + tr.color : undefined}
+                      style:background={fill(!tr.empty && tr.color ? '#' + tr.color : undefined)}
                     ></div>
                     {slotLabel(p, tr)}
                   </div>
@@ -571,7 +596,7 @@
           <span>{name(p, a.printer_id)} {a.slot_name}</span>
           <span>{a.reason === 'runout' ? say('ran out') : 'changed'}</span>
           <span
-            >{#if a.color}<span class="sw" style:background={'#' + a.color}></span>{/if}{a.brand || a.type || '?'}</span
+            >{#if a.color}<span class="sw" style:background={fill('#' + a.color)}></span>{/if}{a.brand || a.type || '?'} <SeeThrough color={a.color} /></span
           >
           <span class="dim"
             >{a.answer === 'default' ? say('nobody answered: taken as the same') : a.answer === 'same' ? say('the same') : say('other filament')}</span

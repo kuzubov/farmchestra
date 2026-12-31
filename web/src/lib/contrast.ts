@@ -1,5 +1,6 @@
 // Which spool the other colours of a file take when a person picks a spool for
 // one of them: the one that stands out most, so a design stays readable.
+import { seeThrough } from './swatch';
 import type { Tray } from './types';
 
 export function rgb(hex: string): [number, number, number] {
@@ -7,9 +8,10 @@ export function rgb(hex: string): [number, number, number] {
   return [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0];
 }
 
+// A see-through and a solid filament are never alike, whatever the tint.
 export function dist(a: string, b: string): number {
   const [x, y] = [rgb(a), rgb(b)];
-  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) + (a && b && seeThrough(a) !== seeThrough(b) ? 300 : 0);
 }
 
 // contrast is the WCAG contrast ratio of two colours, 1 (alike) to 21 (black

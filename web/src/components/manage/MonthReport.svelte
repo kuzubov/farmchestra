@@ -2,6 +2,7 @@
   // Work of the farm in one month: tasks, prints, hours, utilization, filament,
   // money spent; per printer; and the last 12 months for comparison.
   import { say } from '../../lib/lang';
+  import { colourText, fill } from '../../lib/swatch';
   import { onMount } from 'svelte';
   import { getReport } from '../../lib/api';
   import type { Report, Spend, Work } from '../../lib/api';
@@ -159,8 +160,8 @@
                 <tbody>
                   {#each rep.materials as m (m.material + m.color)}
                     <tr>
-                      <td><span class="swatch" style:background={m.color || 'transparent'} title={m.color}></span> {m.material}</td>
-                      <td class="dim mono">{m.color}</td>
+                      <td><span class="swatch" style:background={fill(m.color)} title={m.color}></span> {m.material}</td>
+                      <td class="dim mono">{colourText(m.color)}</td>
                       <td class="num">{kg(m.grams)}</td>
                     </tr>
                   {/each}

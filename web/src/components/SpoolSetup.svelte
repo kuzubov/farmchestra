@@ -3,6 +3,7 @@
   // (material and colour), instead of the printer's own colour palette. Taps
   // only make drafts; the page sends all drafts at once (Confirm).
   import { say } from '../lib/lang';
+  import { colourName, fill } from '../lib/swatch';
   import type { StockLine } from '../lib/api';
   import type { PendingSlot, Status, SystemFilament, Tray } from '../lib/types';
   import KnownSpools from './KnownSpools.svelte';
@@ -35,7 +36,7 @@
   const draft = $derived(sel ? drafts.find((d) => d.unit === sel!.unit && d.slot === sel!.slot) : undefined);
   const chosen = $derived(draft ? stock[draft.line] : undefined);
   const same = (a?: string, b?: string) => (a ?? '').toUpperCase() === (b ?? '').toUpperCase();
-  const colorName = (l: StockLine) => l.color_name || l.color;
+  const colorName = (l: StockLine) => colourName(l.color_name, l.color);
 
   const slotName = (t: { unit: number; slot: number }) => slotNameOf(p, t);
 
@@ -82,7 +83,7 @@
     <div class="lines">
       {#each stock as l, i (l.material + l.color)}
         <button class="line" class:on={draft?.line === i} onclick={() => choose(i)}>
-          <span class="sw" style:background={l.color}></span>
+          <span class="sw" style:background={fill(l.color)}></span>
           <span>{l.material} {colorName(l)}</span>
         </button>
       {/each}

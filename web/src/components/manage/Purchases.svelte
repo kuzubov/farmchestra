@@ -2,6 +2,7 @@
   // Orders of filament, nozzles, build plates and other consumables. A bundle
   // has one price for all its items; otherwise each line may carry its price.
   import { say } from '../../lib/lang';
+  import { colourName, fill, seeThrough } from '../../lib/swatch';
   import { onMount } from 'svelte';
   import { deletePurchase, listPurchases, savePurchase } from '../../lib/api';
   import type { ItemKind, Purchase, PurchaseItem } from '../../lib/api';
@@ -259,10 +260,10 @@
         <ul>
           {#each p.items as it (it.id)}
             <li>
-              {#if it.kind === 'filament'}<span class="swatch" style:background={it.color} title={it.color}></span>{/if}
+              {#if it.kind === 'filament'}<span class="swatch" style:background={fill(it.color)} title={it.color}></span>{/if}
               <span class="dim kind">{kindLabel[it.kind]}</span>
               {itemText(it)}
-              {#if it.kind === 'filament'}<span class="dim">{it.material}{it.color_name ? `, ${it.color_name}` : ''}, {fmtGrams(it.unit_g)}</span>{/if}
+              {#if it.kind === 'filament'}<span class="dim">{it.material}{it.color_name || seeThrough(it.color) ? `, ${colourName(it.color_name, it.color)}` : ''}, {fmtGrams(it.unit_g)}</span>{/if}
               <span class="qty">x {it.qty}</span>
               {#if it.kind === 'plate' || it.kind === 'nozzle'}<span
                   class="dim"

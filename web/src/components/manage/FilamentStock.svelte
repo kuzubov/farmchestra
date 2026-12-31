@@ -2,6 +2,8 @@
   // Filament left on the shelf by material and colour (all brands and spools
   // together): bought or counted, minus what the prints used since.
   import { say } from '../../lib/lang';
+  import { colourName, colourText, fill, solid } from '../../lib/swatch';
+  import SeeThrough from '../SeeThrough.svelte';
   import { onMount } from 'svelte';
   import { addFilamentCount, deleteFilamentCount, deleteWriteOff, getStock, writeOffFilament } from '../../lib/api';
   import type { FilamentWriteOff, Stock, StockLine } from '../../lib/api';
@@ -86,7 +88,7 @@
     try {
       await writeOffFilament({ material: line.material, color: line.color, reason, note, ...(all ? { all } : { grams: off.grams ?? 0 }) });
       off = null;
-      toast('ok', say`Written off: ${line.material} ${line.color_name || line.color}`);
+      toast('ok', say`Written off: ${line.material} ${colourName(line.color_name, line.color)}`);
       await load();
     } catch (err) {
       toast('error', (err as Error).message, 7000);
@@ -171,10 +173,11 @@
                 {@const key = l.material + l.color}
                 <tr>
                   <td>
-                    <span class="swatch" style:background={l.color} title={l.color}></span>
+                    <span class="swatch" style:background={fill(l.color)} title={l.color}></span>
                     <strong>{l.material}</strong>
                     {l.color_name || ''}
-                    <span class="dim mono small">{l.color}</span>
+                    <SeeThrough color={l.color} />
+                    <span class="dim mono small">{solid(l.color)}</span>
                   </td>
                   <td class="dim">{l.brands.join(', ')}</td>
                   <td class="num left" class:low={l.left_g < 300} class:neg={l.left_g < 0}>{kg(l.left_g)}</td>
@@ -234,7 +237,7 @@
               {#each st.unmatched as u (u.material + u.color)}
                 {@const key = 'u' + u.material + u.color}
                 <tr>
-                  <td><span class="swatch" style:background={u.color || 'transparent'}></span> <strong>{u.material}</strong> <span class="dim mono small">{u.color}</span></td>
+                  <td><span class="swatch" style:background={fill(u.color)}></span> <strong>{u.material}</strong> <span class="dim mono small">{colourText(u.color)}</span></td>
                   <td class="num dim">{kg(u.used_g)} in {u.prints} prints</td>
                   <td><button onclick={() => startCount(key, u.material, u.color || '#FFFFFF')}>Count it</button></td>
                 </tr>
@@ -254,7 +257,7 @@
               {#each [...st.writeoffs].reverse() as w (w.id)}
                 <tr>
                   <td class="dim small">{day(w.at)}</td>
-                  <td><span class="swatch" style:background={w.color}></span> {w.material} {w.color_name || w.color}</td>
+                  <td><span class="swatch" style:background={fill(w.color)}></span> {w.material} {colourName(w.color_name, w.color)}</td>
                   <td class="num">{kg(w.grams)}</td>
                   <td class="dim">{reasons[w.reason]}{w.note ? `: ${w.note}` : ''}</td>
                   <td><button onclick={() => undoOff(w.id)}>Take back</button></td>
@@ -271,7 +274,7 @@
               {#each [...st.counts].reverse() as c (c.id)}
                 <tr>
                   <td class="dim small">{day(c.at)}</td>
-                  <td><span class="swatch" style:background={c.color}></span> {c.material} {c.color_name}</td>
+                  <td><span class="swatch" style:background={fill(c.color)}></span> {c.material} {colourName(c.color_name, c.color)}</td>
                   <td class="num">{kg(c.grams)}</td>
                   <td class="dim">{c.note}</td>
                   <td><button class="danger" onclick={() => removeCount(c.id)}>Delete</button></td>

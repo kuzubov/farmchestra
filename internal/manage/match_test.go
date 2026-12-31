@@ -19,6 +19,9 @@ func TestUseDistance(t *testing.T) {
 		{"#DDCDAC", "#D6BF92", true},  // two beiges
 		{"#FFFFFF", "#808080", false}, // too far
 		{"#FFFFFF", "", false},
+		{"#FFFFFF", "FFFFFF80", false}, // clear is not white
+		{"#FF000080", "#FF0000", false},
+		{"#8E8E8E80", "#8F8F8F80", true}, // two transparent greys
 	} {
 		if _, got := useDistance(c.line, c.used); got != c.want {
 			t.Errorf("%s used from %s: %v", c.used, c.line, got)

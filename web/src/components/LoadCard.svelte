@@ -4,6 +4,7 @@
   // what comes out. "Spools are in" names the slots on the printer from the
   // stock colours (a tagged spool the printer read itself is left alone).
   import { say } from '../lib/lang';
+  import { colourName, fill, seeThrough } from '../lib/swatch';
   import { closeLoad, setSlot } from '../lib/api';
   import type { LoadCall } from '../lib/api';
   import { slotProfile } from '../lib/filament';
@@ -17,10 +18,10 @@
 
   let busy = $state(false);
   const k = (u: number, s: number) => `${u}:${s}`;
-  const marks = $derived(Object.fromEntries(call.items.map((i) => [k(i.unit, i.slot), `put ${i.material} ${i.color_name || ''}`.trim()])));
+  const marks = $derived(Object.fromEntries(call.items.map((i) => [k(i.unit, i.slot), `put ${i.material} ${i.color_name || seeThrough(i.color) ? colourName(i.color_name, i.color) : ''}`.trim()])));
   const paint = $derived(Object.fromEntries(call.items.map((i) => [k(i.unit, i.slot), '#' + i.color])));
   const tray = (unit: number, slot: number) => p.trays.find((t) => t.unit === unit && t.slot === slot);
-  const what = (i: LoadCall['items'][number]) => `${i.material} ${i.color_name || '#' + i.color}`;
+  const what = (i: LoadCall['items'][number]) => `${i.material} ${colourName(i.color_name, i.color)}`;
 
   async function done() {
     busy = true;
@@ -73,7 +74,7 @@
     <div class="put">
       <span class="num">{n + 1}</span>
       {#if i.out}<span>Take out <b>{i.out}</b>, then put</span>{:else}<span>Put</span>{/if}
-      <span class="bigsw" style:background={'#' + i.color}></span>
+      <span class="bigsw" style:background={fill('#' + i.color)}></span>
       <strong>{what(i)}</strong>
       <span>into</span>
       <strong class="slotname">{i.slot_name}</strong>

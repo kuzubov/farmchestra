@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kuzubov/farmchestra/internal/colorlab"
 	"github.com/kuzubov/farmchestra/internal/printer"
 )
 
@@ -56,11 +57,10 @@ func (s *Service) AddLoad(ctx context.Context, c LoadCall) (LoadCall, error) {
 	for i := range c.Items {
 		it := &c.Items[i]
 		it.Material = strings.ToUpper(strings.TrimSpace(it.Material))
-		it.Color = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(it.Color), "#"))
-		if it.Material == "" || len(it.Color) < 6 {
+		it.Color = colorlab.Code(it.Color)
+		if it.Material == "" || it.Color == "" {
 			return c, fmt.Errorf("spool %d: need a material and a colour", i+1)
 		}
-		it.Color = it.Color[:6]
 		k := [2]int{it.Unit, it.Slot}
 		if seen[k] {
 			return c, fmt.Errorf("slot %s is named twice", it.SlotName)

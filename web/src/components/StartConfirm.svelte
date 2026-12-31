@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fill } from '../lib/swatch';
+  import SeeThrough from './SeeThrough.svelte';
   // Every print is confirmed at its start: the plate is sliced for the printer first, then shown
   // here as it was sliced (in the colours of the spools it takes) with time, grams and slots.
   // Start sends it; Cancel (or Escape, or a click beside the box) drops it and frees the printer.
@@ -24,7 +26,6 @@
   const until = $derived(
     expires ? fmtClock(expires) : '',
   );
-  const hex = (c?: string) => (c ? `#${c.slice(0, 6)}` : 'transparent');
 
   function key(e: KeyboardEvent) {
     if (e.key !== 'Escape') return;
@@ -54,8 +55,9 @@
           <ul class="fils">
             {#each result.filaments as f (f.slot)}
               <li>
-                <span class="sw" style:background={hex(f.tray_color || f.color)}></span>
+                <span class="sw" style:background={fill(f.tray_color || f.color)}></span>
                 <span>{f.tray_name || f.tray_type || f.type}</span>
+                <SeeThrough color={f.tray_color || f.color} />
                 {#if f.used_g}<span class="dim small">{fmtGrams(f.used_g)}</span>{/if}
               </li>
             {/each}

@@ -14,7 +14,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/discovery/code` | `{"code", "host"}`: try a Bambu access code on that printer, then on every other new one; adds those that accept it |
 | `PATCH /api/printers/{id}` | change `label` and/or `name` (label must be unique) |
 | `POST /api/printers/{id}/command` | `{"action": "..."}` with `pause`, `resume`, `stop`, `light_on`, `light_off`, `identify` (blink / move the bed); 200 = confirmed by the printer, 202 = sent but not confirmed, 409 = rejected, 503 = offline |
-| `POST /api/printers/{id}/slots` | `{"unit", "slot", "profile_id", "color": "RRGGBB"}`: tell a Bambu printer what an AMS slot without a tag holds; 200 = confirmed, 202 = sent but not confirmed, 409 = empty slot / tagged spool / rejected |
+| `POST /api/printers/{id}/slots` | `{"unit", "slot", "profile_id", "color": "RRGGBB"}` (`RRGGBB80` = see-through, as in every filament colour of the API): tell a Bambu printer what an AMS slot without a tag holds; 200 = confirmed, 202 = sent but not confirmed, 409 = empty slot / tagged spool / rejected |
 | `GET /api/filaments` | Bambu Studio system filaments: `id` (e.g. GFA19), `name`, `type`, `nozzle_min`, `nozzle_max` |
 | `GET /api/operator` | Operator tasks, most urgent first (`stopped`, `error`, `bed`, `spool`, `load`), and spool questions closed in the last 24 h. A print stopped for a runout that the farm resumes itself has `auto`: `{"state": "wait" / "soon" / "resuming" / "failed", "note"}` |
 | `POST /api/operator/asks/{id}/answer` | What a spool is: `{"same":true}` or `{"profile_id","color"}` / `{"type","color"}`; an idle Bambu printer gets the slot set |
@@ -30,8 +30,9 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `GET /api/jobs?printer=<id>&limit=<n>` | print jobs with cleanup notes and their media |
 | `GET /api/media?printer=<id>&unlinked=1` | media files (unlinked = moved by hand, not tied to a job) |
 | `GET /media/{id}` | the media file itself (`?download=1` to save) |
-| `GET /api/hms/catalog` | error code catalog in use: version, number of codes, source ("imported" or "" when none yet), download address |
-| `POST /api/hms/catalog` | import a catalog file (body: Bambu's JSON, or gzipped); 409 when not newer |
+| `GET /api/hms/catalog` | error code catalog in use: version, number of codes, source ("imported" or "" when none yet), download address; `creality`: the same for Creality's texts (`date`, `codes`, `download_url`) |
+| `POST /api/hms/catalog/download?of=bambu\|creality` | the server downloads the error texts of that maker (its only use of the internet, only on this request): `{"updated", "catalog"}`; 502 when it did not work |
+| `POST /api/hms/catalog` | import a catalog file (body: Bambu's JSON, or gzipped; or the script with Creality's table); 409 when not newer |
 | `GET /api/hms/rules` | farm-wide error code rules |
 | `PUT /api/hms/rules/{code}` | `{"level": "critical" or "warning" or "info" or "ignore", "note": "..."}` |
 | `DELETE /api/hms/rules/{code}` | back to the default level |
@@ -56,7 +57,8 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/projects/{id}/open` | `{"file_id"}`: open the folder, or a 3MF/model file with its program, on the server computer |
 | `POST /api/projects/{id}/files/{fid}/slice` | slice a slicer project again for the estimate |
 | `POST /api/projects/{id}/files/{fid}/fix` | `{"fixes": ["tower", "mesh", "wall_angle"]}` (left out = all offered): repair a slicer project in the background and save it in the project. What is wrong is in the file's `slice.findings` (`code`, `level` `error` or `warning`, `text`, and `fix`, `fix_text` when the farm can repair it), also as `slice` of a queue task with its `file`; `slice.fixing` while it works, `slice.fix_error` when the file was not changed. 409 when there is nothing to repair or the file is being sliced |
-| `POST /api/printers/{id}/bed-clear` | `{"reason", "rejected", "good"}`: the print was taken off the bed (a stopped print needs the reason; `rejected`: it finished but came out bad; `good`: how many pieces of a serial print are good, left out = all of a finished one, none of a stopped one; when `bed_job.kinds` lists several products, `"kinds": [n, ...]` instead: the good ones of each) |
+| `POST /api/printers/{id}/errors/{code}/checked` | a person looked at the printer after this error and found it fit: it stops the farm no more until the printer reports it anew (409: not reported now, or the printer is busy) |
+| `POST /api/printers/{id}/bed-clear` | `{"reason", "rejected", "good"}`: the print was taken off the bed (a stopped print needs the reason; `rejected`: it finished but came out bad; `good`: how many pieces of a serial print are good, left out = all of a finished one, none of a stopped one; when `bed_job.kinds` lists several products, `"kinds": [n, ...]` instead: the good ones of each). An H2S or H2D first looks at its bed (about 30 s, the head and the bed move); 409 with `"code": "bed_not_clear"` when it sees something, `"bed_unknown"` when the check did not work; `"force": true` = a person looked, no check |
 | `GET /api/plates` | build plate types (id, name, slicer name, Bambu key, marker codes) |
 | `PUT /api/printers/{id}/plate` | `{"plate"}`: the plate type on the printer, set by hand (`""` = unknown); or `{"unit", "side"}`: which of the farm's plates and its side (`unit` -1 = the type stays, which plate not known) |
 | `GET /api/plate-units` | the farm's plates with what each printed (`use`: total and per side), where each is now, and `life`: averages of thrown away plates per type |
@@ -78,7 +80,7 @@ farm server (default `http://<server>:8080`). It is plain HTTP + JSON on the loc
 | `POST /api/service/orders` | `{"orders": [{"printer_id", "day", "note", "jobs": [ids], "parts": [consumable ids]}]}`: services for the operator. From its day until finished the printer takes no print (queue and sends answer 409) and the operator page shows a service card |
 | `PUT /api/service/orders/{id}` | `{"day", "note"}`: move an open service; `DELETE` cancels it; `POST /api/service/orders/{id}/finish` closes it: ticked jobs are recorded done, ticked parts replaced (same name and limits) |
 | `POST /api/service/items/{id}/done` | tick one thing of an open service done; `DELETE` unticks it |
-| `POST /api/printers/{id}/plate/check` | the printer reads its plate marker (Bambu H2; homes first when needed), camera as backup |
+| `POST /api/printers/{id}/plate/check` | the printer reads its plate marker (Bambu H2; homes first when needed), camera as backup; an error of the printer during the check ends it |
 | `PUT /api/jobs/{id}/stop-reason` | `{"reason"}`: why the print was stopped |
 | `PUT /api/jobs/{id}/good` | `{"good"}`, or `{"kinds": [n, ...]}` for a print of several products: how many pieces of an ended serial print are good (0 to the pieces on its plate); the task is corrected by the difference |
 | `POST /api/jobs/{id}/bad` | `{"reason", "reprint"}`: a finished print found bad afterwards (also long after); `reprint` takes a queue print back from its task plate, so the plate is printed again. `DELETE` takes the mark back (a mistake) |

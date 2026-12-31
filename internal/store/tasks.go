@@ -28,7 +28,7 @@ const (
 // under ColorsSame, fixed by the first print that used the filament.
 type TaskColor struct {
 	Type  string `json:"type"`
-	Color string `json:"color"` // #RRGGBB
+	Color string `json:"color"` // #RRGGBB, #RRGGBB80 when see-through
 }
 
 // Task states.

@@ -2,6 +2,7 @@
   // Filament use: grams per week, per material and colour, and how long the stock lasts at the
   // pace of the last 30 days (stock from Purchases and shelf counts, use = what prints planned).
   import { say } from '../../lib/lang';
+  import { colourName, fill } from '../../lib/swatch';
   import { onMount } from 'svelte';
   import { filamentReport } from '../../lib/api';
   import type { FilamentLine, FilamentReport } from '../../lib/api';
@@ -44,7 +45,7 @@
     return fmtDate(l.run_out, { year: false });
   }
   function name(l: FilamentLine): string {
-    return `${l.material} ${l.color_name || l.color}`;
+    return `${l.material} ${colourName(l.color_name, l.color)}`;
   }
 
   // Chart geometry (SVG units; the SVG scales to the panel width).
@@ -191,7 +192,7 @@
                 {#each rep.lines as l (l.material + l.color)}
                   {@const lm = lineMax(l)}
                   <tr class:low={l.low}>
-                    <td class="nowrap"><span class="swatch" style:background={l.color}></span> {name(l)}</td>
+                    <td class="nowrap"><span class="swatch" style:background={fill(l.color)}></span> {name(l)}</td>
                     <td>
                       <div class="spark" title={l.weekly.map((g, i) => `${weekLabel(report!.weeks[i])}: ${kg(g)}`).join('\n')}>
                         {#each l.weekly as g, i (i)}

@@ -3,10 +3,11 @@
 // the table made from open filament data (colourTable.ts, loaded when needed).
 import { getStock, listPurchases } from './api';
 import { dist, rgb } from './contrast';
+import { saysSo, seeThrough, solid, withMark } from './swatch';
 
 export interface NamedColour {
   name: string;
-  hex: string; // #RRGGBB
+  hex: string; // #RRGGBB, #RRGGBB80 when see-through
 }
 export interface Match extends NamedColour {
   exact: boolean; // false: only a part of the name is known
@@ -43,13 +44,13 @@ export function nameParts(name: string): string[] {
     .filter((s) => key(s) && !key(s).split(' ').every((w) => FINISH.has(w))); // "Black, matte" is one
 }
 
-/** "#rgb", "rrggbb", "#RRGGBBAA" or "rgb(1, 2, 3)" as #RRGGBB, "" when it is no colour. */
+/** "#rgb", "rrggbb", "#RRGGBBAA" or "rgb(1, 2, 3)" as #RRGGBB (see-through: #RRGGBB80), "" when it is no colour. */
 export function parseHex(s: string): string {
   const f = s.trim().match(/^rgba?\(?\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/i);
   if (f) return toHex(Number(f[1]), Number(f[2]), Number(f[3]));
   let h = s.trim().replace(/^(#|0x)/i, '');
   if (/^[0-9a-f]{3}$/i.test(h)) h = h.replace(/./g, '$&$&');
-  return /^([0-9a-f]{6}|[0-9a-f]{8})$/i.test(h) ? '#' + h.slice(0, 6).toUpperCase() : '';
+  return /^([0-9a-f]{6}|[0-9a-f]{8})$/i.test(h) ? withMark('#' + h.slice(0, 6).toUpperCase(), seeThrough(h)) : '';
 }
 
 export function toHex(r: number, g: number, b: number): string {
@@ -78,6 +79,8 @@ export function fromHsv(h: number, s: number, v: number): string {
   return toHex(f(5), f(3), f(1));
 }
 
+const CLEAR = ' transparent';
+
 export class ColourNames {
   private exact = new Map<string, NamedColour>();
   private anyOrder = new Map<string, NamedColour>();
@@ -93,7 +96,8 @@ export class ColourNames {
   ) {
     for (const list of [own, common, filament, general]) {
       for (const c of list) {
-        const k = key(c.name);
+        // The key leaves "transparent" out: a see-through red is not the "red".
+        const k = key(c.name) + (seeThrough(c.hex) && saysSo(c.name) ? CLEAR : '');
         if (!k || this.exact.has(k)) continue;
         this.exact.set(k, c);
         this.all.push({ k, c });
@@ -106,11 +110,18 @@ export class ColourNames {
 
   /** The colour of a name, null when it is not known or names several colours. */
   find(name: string): Match | null {
-    const k = key(name);
-    if (!k) return null;
+    if (!saysSo(name)) return this.lookUp(name, key(name));
+    const own = this.lookUp(name, key(name) + CLEAR);
+    if (own?.exact) return own;
+    const m = this.lookUp(name, key(name));
+    return m && { ...m, hex: withMark(m.hex, true) };
+  }
+
+  private lookUp(name: string, k: string): Match | null {
+    if (!k.trim()) return null;
     const one = nameParts(name).length < 2 || this.ownKeys.has(k);
     const whole = one ? (this.exact.get(k) ?? this.anyOrder.get(sorted(k))) : undefined;
-    if (whole) return { ...whole, exact: true, own: this.ownKeys.has(key(whole.name)) };
+    if (whole) return { ...whole, exact: true, own: this.own.includes(whole) };
     if (!one) return null;
     // "Nebula Sky Blue": the longest known part, the last one of its length
     // (the colour is the last word in English).
@@ -146,7 +157,8 @@ export class ColourNames {
     let best: NamedColour | undefined;
     let least = Infinity;
     for (const c of [...this.own, ...this.common]) {
-      const d = dist(c.hex, hex);
+      // The tint counts first: a clear blue looks like the blue, not like another clear one.
+      const d = dist(solid(c.hex), solid(hex)) + (seeThrough(c.hex) === seeThrough(hex) ? 0 : 10);
       if (d < least) [best, least] = [c, d];
     }
     return best;

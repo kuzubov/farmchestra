@@ -11,11 +11,13 @@ import (
 
 // allowed are the internet hosts that may appear in the source, and why.
 var allowed = map[string]string{
-	"github.com":               "link to the project's source code (About page), opened by the user",
+	"github.com":               "links to the project's source code (About page) and to Creality's, opened by the user",
 	"lucide.dev":               "license notice of the icons, a comment",
 	"openfilamentdatabase.org": "credit of the colour names (About page), opened by the user",
 	"wiki.bambulab.com":        "link to Bambu's error code wiki next to an error, opened by the user",
-	"e.bambulab.com":           "address of Bambu's error code catalog, shown as text for a manual download",
+	"wiki.creality.com":        "link to Creality's page about an error, opened by the user",
+	"api.github.com":           "Creality's error code table, downloaded only when a person presses the button in Settings (see TestDownloadOnlyByHand)",
+	"e.bambulab.com":           "Bambu's error code catalog, downloaded only when a person presses the button in Settings (see TestDownloadOnlyByHand)",
 }
 
 // local hosts are fine: they are this computer or the local network.
@@ -26,6 +28,34 @@ var urlRe = regexp.MustCompile(`(?i)\b(?:https?|wss?|ftps?|mqtts?)://([a-z0-9.\-
 
 // sources are the files that end up in the programs or the pages they serve.
 var sourceExt = map[string]bool{".go": true, ".ts": true, ".svelte": true, ".js": true, ".html": true, ".css": true, ".json": true}
+
+// The catalog download is called from one place: the request the button in
+// Settings sends. Nothing that runs by itself may use it.
+func TestDownloadOnlyByHand(t *testing.T) {
+	call := regexp.MustCompile(`\b(?:catalog|cat|c)\.Download(?:Creality)?\(|hms\.(?:DownloadURL|CrealityPage)`)
+	var found []string
+	for _, dir := range []string{"../../cmd", "../../internal"} {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(string(b), "internal/hms\"") && call.Match(b) {
+				found = append(found, filepath.ToSlash(path))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(found) != 1 || found[0] != "../../internal/web/hmscatalog.go" {
+		t.Errorf("the download is used in %v, want only the handler of the button", found)
+	}
+}
 
 func TestNoInternetAddresses(t *testing.T) {
 	root, err := filepath.Abs("../..")

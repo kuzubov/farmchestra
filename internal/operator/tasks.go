@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kuzubov/farmchestra/internal/colorlab"
 	"github.com/kuzubov/farmchestra/internal/printer"
 	"github.com/kuzubov/farmchestra/internal/store"
 )
@@ -233,7 +234,7 @@ type Answer struct {
 	ProfileID string `json:"profile_id"` // filament id of a known filament (Bambu)
 	Type      string `json:"type"`       // material, when no profile is given
 	Brand     string `json:"brand"`
-	Color     string `json:"color"` // RRGGBB
+	Color     string `json:"color"` // RRGGBB, RRGGBB80 when see-through
 }
 
 // Errors of Answer.
@@ -257,14 +258,14 @@ func (s *Service) Answer(ctx context.Context, id int64, in Answer) (*store.Spool
 		a.Answer = store.AnswerSame
 		a.Type, a.Brand, a.Color, a.ProfileID = a.PrevType, a.PrevBrand, a.PrevColor, a.PrevProfile
 	} else {
-		in.Color = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(in.Color), "#"))
+		in.Color = colorlab.Code(in.Color)
 		if f, ok := s.filaments[in.ProfileID]; ok {
 			in.Type, in.Brand = f.Type, f.Name
 		} else if st, ok := s.hub.Get(a.PrinterID); ok && st.Brand != "bambu" && in.ProfileID == "" {
 			// Creality: the material's code, as learned from the slots.
 			in.ProfileID = s.CrealityCode(in.Type)
 		}
-		if in.Type == "" || len(in.Color) != 6 {
+		if in.Type == "" || in.Color == "" {
 			return nil, ErrBadAnswer
 		}
 		a.Answer = store.AnswerOther
@@ -303,7 +304,7 @@ func (s *Service) nameOnPrinter(ctx context.Context, a *store.SpoolAsk, later bo
 	if !ok || !st.Online || busy(st.State) {
 		return false
 	}
-	if a.ProfileID == "" || len(a.Color) != 6 {
+	if a.ProfileID == "" || colorlab.Hex(a.Color) == "" {
 		return true
 	}
 	tr, ok := tray(st, slotRef{a.Unit, a.Slot, a.ExtID})

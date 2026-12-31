@@ -160,6 +160,8 @@ export interface Status {
   plate?: PlateState;
   plate_code?: string;
   reads_plate?: boolean;
+  /** The printer can look whether something is still on its bed. */
+  sees_bed?: boolean;
   camera_plate?: boolean;
   transfer_rate?: number;
   file?: string;
@@ -317,6 +319,8 @@ export interface HMSError {
   level?: Level;
   url?: string;
   note?: string;
+  /** A person looked at the printer after this error and found it fit. */
+  checked?: boolean;
 }
 
 export interface HMSRule {

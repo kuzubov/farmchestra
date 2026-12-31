@@ -69,7 +69,7 @@ func (s *Server) handlePlateCheck(w http.ResponseWriter, r *http.Request) {
 		code := http.StatusBadGateway
 		var rej *printer.RejectedError
 		switch {
-		case errors.Is(err, plates.ErrReading):
+		case errors.Is(err, plates.ErrReading), errors.Is(err, plates.ErrLooking), errors.Is(err, plates.ErrOnBed):
 			code = http.StatusConflict
 		case errors.Is(err, printer.ErrOffline), errors.As(err, &rej):
 			code = http.StatusConflict

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/kuzubov/farmchestra/internal/colorlab"
 	"github.com/kuzubov/farmchestra/internal/operator"
 	"github.com/kuzubov/farmchestra/internal/printer"
 	"github.com/kuzubov/farmchestra/internal/store"
@@ -44,11 +45,17 @@ func (c *stay) renamed(t printer.Tray, calm time.Duration) bool {
 	case t.Unidentified || t.Type == "":
 		return false
 	case c.Type != "":
-		return c.Type != t.Type || c.Color != t.Color
+		return c.Type != t.Type || c.Color != t.Color && !unmarked(c.Color, t.Color)
 	case calm <= blankTime:
 		return false
 	}
-	return calm > lateTime || t.Type != c.WasType || t.Color != c.WasColor
+	return calm > lateTime || t.Type != c.WasType || t.Color != c.WasColor && !unmarked(c.WasColor, t.Color)
+}
+
+// unmarked: the printer gives back the colour of a see-through filament without
+// the mark, which it does not keep (a Creality CFS); nobody renamed the slot.
+func unmarked(was, now string) bool {
+	return colorlab.SeeThrough(was) && !colorlab.SeeThrough(now) && colorlab.Solid(was) == colorlab.Solid(now)
 }
 
 // ended notes that the spool g of a slot ran out. Another one may be in the

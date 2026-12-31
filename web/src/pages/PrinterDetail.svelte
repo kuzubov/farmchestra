@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { colourText, fill } from '../lib/swatch';
   import { serverText } from '../lib/region.svelte';
   import { plural, say } from '../lib/lang';
   import { live } from '../lib/live.svelte';
@@ -79,7 +80,7 @@
     try {
       const { tray: t } = await readChip(p.id, slotTray.unit, slotTray.slot);
       if (t.rfid) {
-        toast('ok', say`${where}: ${t.brand || t.type} #${t.color}, read from the chip`);
+        toast('ok', say`${where}: ${t.brand || t.type} ${colourText(t.color)}, read from the chip`);
         slotSel = null;
       } else {
         toast('ok', say`${where}: no chip found on this spool`, 6000);
@@ -278,8 +279,8 @@
         {#if !slotTray.empty}
           <div class="now dim">
             Now:
-            {#if slotTray.color && !slotTray.unidentified}<span class="sw" style:background={'#' + slotTray.color}></span>{/if}
-            {slotTray.unidentified ? say('unknown') : `${slotTray.type || '?'} ${slotTray.color ? '#' + slotTray.color : ''}`}
+            {#if slotTray.color && !slotTray.unidentified}<span class="sw" style:background={fill('#' + slotTray.color)}></span>{/if}
+            {slotTray.unidentified ? say('unknown') : `${slotTray.type || '?'} ${colourText(slotTray.color)}`}
             {slotTray.unverified ? say('(not confirmed)') : ''}
           </div>
         {/if}

@@ -56,7 +56,7 @@ type Tray struct {
 	Reading   bool   `json:"reading,omitempty"`
 	Type      string `json:"type,omitempty"`  // PLA, PETG, ...
 	Brand     string `json:"brand,omitempty"` // sub brand / product name
-	Color     string `json:"color,omitempty"` // RRGGBB hex
+	Color     string `json:"color,omitempty"` // RRGGBB hex, RRGGBB80 when see-through
 	RemainPct int    `json:"remain_pct"`      // -1 when unknown
 	RFID      bool   `json:"rfid"`            // spool identified by RFID tag
 	Active    bool   `json:"active"`          // currently feeding
@@ -133,6 +133,8 @@ type HMSError struct {
 	Level string `json:"level,omitempty"` // critical, warning, info, ignore
 	URL   string `json:"url,omitempty"`   // vendor wiki article
 	Note  string `json:"note,omitempty"`  // farm note from the rule for this code
+	// Checked: a person looked at the printer after this error and found it fit.
+	Checked bool `json:"checked,omitempty"`
 	// Own is the level given by the driver, for codes that are in no catalog.
 	Own string `json:"-"`
 }
@@ -253,6 +255,9 @@ type Status struct {
 	// ReadsPlate is true for printers that read the plate marker (and can be
 	// asked to, see PlateReader).
 	ReadsPlate bool `json:"reads_plate,omitempty"`
+	// SeesBed is true for printers that can look whether something lies on
+	// their bed (see BedChecker).
+	SeesBed bool `json:"sees_bed,omitempty"`
 	// CameraPlate is true for printers whose plate the farm checks with the
 	// chamber camera after moving the bed into view (see PlatePresenter).
 	CameraPlate bool `json:"camera_plate,omitempty"`
@@ -392,6 +397,22 @@ type PlateState struct {
 // request (it moves the head over the plate's marker).
 type PlateReader interface {
 	ReadPlate(ctx context.Context, home bool) error
+}
+
+// BedChecker is a printer that can look with its camera whether something
+// lies on its bed (it parks the head and moves the bed down a little).
+// textured: a textured PEI plate is on it, which needs another comparison.
+type BedChecker interface {
+	CheckBed(ctx context.Context, textured bool) (found bool, err error)
+}
+
+// Busy tells that a printer has a job under way.
+func (s Status) Busy() bool {
+	switch s.State {
+	case StatePrinting, StatePreparing, StatePaused, StateCalibrating:
+		return true
+	}
+	return false
 }
 
 // PlatePresenter is a printer that can move its bed where the chamber camera

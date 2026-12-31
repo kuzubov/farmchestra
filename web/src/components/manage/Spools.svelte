@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fill } from '../../lib/swatch';
+  import SeeThrough from '../SeeThrough.svelte';
   // The spools with a chip one by one: where each is and what is left on it by
   // the farm's count, which goes on in any slot of any printer.
   import { plural, say } from '../../lib/lang';
@@ -109,8 +111,8 @@
 {#snippet row(s: SpoolInfo)}
   <tr>
     <td>
-      <span class="swatch" style:background={'#' + s.color}></span>
-      <strong>{s.name || s.type}</strong>
+      <span class="swatch" style:background={fill('#' + s.color)}></span>
+      <strong>{s.name || s.type}</strong> <SeeThrough color={s.color} />
       <span class="dim mono small" title={say`Chip ${s.uuid}`}>chip {s.uuid.slice(0, 6)}</span>
       {#if s.note}<div class="dim small">{s.note}</div>{/if}
     </td>
@@ -271,8 +273,8 @@
                 {#each ended as r (r.id)}
                   <tr>
                     <td>
-                      <span class="swatch" style:background={'#' + r.color}></span>
-                      <strong>{nameOf(r)}</strong> <span class="dim mono small">{r.spool?.slice(0, 6)}</span>
+                      <span class="swatch" style:background={fill('#' + r.color)}></span>
+                      <strong>{nameOf(r)}</strong> <SeeThrough color={r.color} /> <span class="dim mono small">{r.spool?.slice(0, 6)}</span>
                     </td>
                     <td class="dim">{r.by_person ? say('written off') : say('ran out')} {day(r.at)}</td>
                     <td class="num">{fmtGrams(r.start_g)}</td>

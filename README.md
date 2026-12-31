@@ -5,8 +5,8 @@ size and any mix of brands. One small server on a Windows or Linux computer watc
 the print queue, slices and sends the next plate, tells the operator what needs hands, and keeps the
 numbers: filament, cost, hours, failures.
 
-> **Fully offline.** After installation Farmchestra never connects to the internet. It talks only to the
-> printers and programs on your local network. No account, no cloud, no telemetry, no update checks, no
+> **Fully offline.** Farmchestra needs no internet and never connects to it by itself. It talks only to the
+> printers and programs on your local network. (Two buttons in Settings download the error texts of Bambu Lab and Creality when you press them.) No account, no cloud, no telemetry, no update checks, no
 > subscription. Your farm works when the internet does not, and nothing about it leaves your building.
 
 Site and documentation: **https://kuzubov.github.io/farmchestra/**
@@ -72,8 +72,8 @@ starts and an icon appears by the clock. Open http://localhost:8080.
 unpack it and run `./farmchestra-server`. See the site for running it as a service.
 
 Optional programs on the same computer: **Bambu Studio** and/or **OrcaSlicer** (to slice projects when printing
-from the queue) and **ffmpeg** (camera of Bambu Lab H2/X1 printers). Bambu Lab error texts come from Bambu's own
-catalog, which you import once in Settings (it is Bambu's, so it does not come with Farmchestra).
+from the queue) and **ffmpeg** (camera of Bambu Lab H2/X1 printers). The error texts of Bambu Lab and Creality
+belong to them, so they do not come with Farmchestra: download them in Settings if you want them.
 
 Every release lists **SHA256 checksums** (`SHA256SUMS.txt`) and carries a build provenance attestation:
 see [Verify a download](https://kuzubov.github.io/farmchestra/verify.html).

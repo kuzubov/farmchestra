@@ -66,20 +66,39 @@
     const b = p.bed_job;
     if (b?.kinds && b.job_id !== kindsFor) {
       kindsFor = b.job_id;
-      kindsGood = b.kinds.map((k) => (b.result === 'finished' ? k.pieces : k.good));
+      const counted = b.kinds.some((k) => k.good > 0); // also when the bed is asked about again
+      kindsGood = b.kinds.map((k) => (b.result === 'finished' && !counted ? k.pieces : k.good));
     }
   });
   const kindsOk = $derived(kinds.every((k, i) => Number.isInteger(kindsGood[i]) && kindsGood[i]! >= 0 && kindsGood[i]! <= k.pieces));
   const goodOk = $derived(kinds.length ? kindsOk : !pieces || (good !== null && Number.isInteger(good) && good >= 0 && good <= pieces));
 
-  async function clear(e: Event, rejected = false) {
+  // The printer looked at its bed and saw something, or could not look: it
+  // looks again, or a person says that they looked themselves.
+  let refused = $state<{ text: string; seen: boolean; rejected: boolean } | null>(null);
+  let refusedFor: number | undefined;
+  $effect.pre(() => {
+    const id = p.bed_job?.job_id;
+    if (id !== refusedFor) {
+      refusedFor = id;
+      refused = null;
+    }
+  });
+
+  async function clear(e: Event, rejected = false, force = false) {
     e.preventDefault();
     e.stopPropagation();
     busy = true;
     try {
-      await bedClear(p.id, rejected ? rejectWhy : stopped ? reason : '', rejected, pieces && !kinds.length && !rejected ? (good ?? 0) : undefined, kinds.length && !rejected ? kindsGood.map((n) => n ?? 0) : undefined);
+      await bedClear(p.id, rejected ? rejectWhy : stopped ? reason : '', rejected, pieces && !kinds.length && !rejected ? (good ?? 0) : undefined, kinds.length && !rejected ? kindsGood.map((n) => n ?? 0) : undefined, force);
+      refused = null;
       toast('ok', rejected ? say`#${p.label}: marked bad, the plate is back in the queue` : say`#${p.label}: ready for the next print`);
     } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === 'bed_not_clear' || code === 'bed_unknown') {
+        refused = { text: (err as Error).message, seen: code === 'bed_not_clear', rejected };
+        return;
+      }
       toast('error', `#${p.label}: ${(err as Error).message}`, 7000);
     } finally {
       busy = false;
@@ -94,6 +113,22 @@
     >
     {#if p.bed_job.result === 'failed'}
       <span class="who">The printer said: <b>{p.bed_job.printer_reason || 'nothing'}</b>. Check the reason:</span>
+    {/if}
+    {#if busy && p.sees_bed}
+      <span class="who" role="status">The printer looks at its bed, about half a minute. The head and the bed move: keep your hands out.</span>
+    {:else if refused}
+      {@const r = refused}
+      <span class="who refused" role="alert">
+        {#if r.seen}
+          <b>The printer still sees something on its bed.</b> Take everything off, then let it look again.
+        {:else}
+          <b>The printer could not look at its bed:</b> {r.text}
+        {/if}
+        <button class="primary" onclick={(e) => clear(e, r.rejected)}>Look again</button>
+        <button title="Only when you stand at the printer and see an empty bed" onclick={(e) => clear(e, r.rejected, true)}
+          >I looked myself: it is clear</button
+        >
+      </span>
     {/if}
     {#if stopped}{#key p.bed_job.job_id}<StopReason bind:value={reason} />{/key}{/if}
     {#if rejecting}
@@ -196,6 +231,12 @@
   }
   .who {
     flex-basis: 100%;
+  }
+  .refused {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
   }
   .bed {
     display: flex;

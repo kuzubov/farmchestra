@@ -304,17 +304,32 @@ func slotOf(f projects.Filament, st printer.Status) *printer.Tray {
 			}
 		}
 	}
-	var found *printer.Tray
+	if t, some := onlySlot(st, f.Type, f.Color, false); some {
+		return t
+	}
+	// Slicers often know no see-through filament: the tint alone then tells.
+	t, _ := onlySlot(st, f.Type, f.Color, true)
+	return t
+}
+
+// onlySlot is the only slot with such a filament; some: there is one or more.
+func onlySlot(st printer.Status, typ, color string, tint bool) (found *printer.Tray, some bool) {
 	for k := range st.Trays {
 		t := &st.Trays[k]
-		if t.Empty || t.Color == "" || f.Color == "" || !strings.EqualFold(t.Type, f.Type) ||
-			colorlab.Distance(t.Color, f.Color) > sameColor {
+		if t.Empty || t.Color == "" || color == "" || !strings.EqualFold(t.Type, typ) {
 			continue
 		}
-		if found != nil {
-			return nil
+		have, want := t.Color, color
+		if tint {
+			have, want = colorlab.Solid(have), colorlab.Solid(want)
 		}
-		found = t
+		if colorlab.Distance(have, want) > sameColor {
+			continue
+		}
+		if some {
+			return nil, true
+		}
+		found, some = t, true
 	}
-	return found
+	return found, some
 }

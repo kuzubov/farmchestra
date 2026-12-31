@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kuzubov/farmchestra/internal/colorlab"
 	"github.com/kuzubov/farmchestra/internal/operator"
 	"github.com/kuzubov/farmchestra/internal/presets"
 	"github.com/kuzubov/farmchestra/internal/printer"
@@ -28,8 +28,6 @@ func (s *Server) handleFilaments(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	writeJSON(w, http.StatusOK, out)
 }
-
-var hexColor = regexp.MustCompile(`^[0-9A-Fa-f]{6}$`)
 
 // handleSetSlot tells the printer what filament an AMS slot holds, as a person
 // does on the printer's screen. Spools with a tag are named by the tag and
@@ -57,8 +55,7 @@ func (s *Server) handleSetSlot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	req.Color = strings.TrimPrefix(strings.TrimSpace(req.Color), "#")
-	if !hexColor.MatchString(req.Color) {
+	if req.Color = colorlab.Code(req.Color); req.Color == "" {
 		writeError(w, http.StatusBadRequest, "color must be RRGGBB")
 		return
 	}
@@ -111,7 +108,7 @@ func (s *Server) handleSetSlot(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	setting := printer.SlotSetting{Unit: req.Unit, Slot: req.Slot, ProfileID: f.ID, Type: f.Type,
-		Color: strings.ToUpper(req.Color), NozzleMin: f.NozzleMin, NozzleMax: f.NozzleMax, NozzleDiameter: diameter}
+		Color: req.Color, NozzleMin: f.NozzleMin, NozzleMax: f.NozzleMax, NozzleDiameter: diameter}
 	if operator.Busy(st) && s.operator != nil {
 		label := strings.TrimSpace(req.Label)
 		if label == "" {
@@ -124,7 +121,7 @@ func (s *Server) handleSetSlot(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	err := setter.SetSlot(ctx, setting)
+	err := s.hub.WriteSlot(ctx, id, setter, setting)
 	s.log.Info("slot set", "printer", id, "unit", req.Unit, "slot", req.Slot, "filament", f.Name, "color", setting.Color, "err", err)
 	var rej *printer.RejectedError
 	switch {

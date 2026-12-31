@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -59,6 +60,10 @@ type Hub struct {
 	unverified map[string]map[slotKey]*unverifiedSlot
 	// named is when somebody last said what is in a slot, per printer.
 	named map[string]map[slotKey]time.Time
+	// clear are the see-through marks kept for printers that do not (seethrough.go).
+	clear map[string]map[string]*clearMark
+	// checked are the errors a person looked at, per printer and code (checked.go).
+	checked map[string]map[string]time.Time
 }
 
 // Rule is the farm's decision about one error code.
@@ -157,6 +162,9 @@ func (h *Hub) level(code string) hms.Level {
 	return hms.DefaultLevel(code)
 }
 
+// slotSuffix is the slot a Creality driver names after the text of an error.
+var slotSuffix = regexp.MustCompile(` \(slot \w+\)$`)
+
 // enrich adds descriptions and levels to the error codes. Caller holds h.mu.
 func (h *Hub) enrich(s *printer.Status) {
 	errs := make([]printer.HMSError, len(s.Errors))
@@ -165,19 +173,31 @@ func (h *Hub) enrich(s *printer.Status) {
 		if _, ruled := h.rules[e.Code]; !ruled && e.Own != "" {
 			e.Level = e.Own
 		}
+		var lvl hms.Level
+		lvl, e.Checked = h.checkedLevel(s.ID, e.Code, hms.Level(e.Level))
+		e.Level = string(lvl)
 		e.URL = hms.WikiURL(e.Code)
 		e.Note = h.rules[e.Code].Note
 		if h.cat != nil && e.Own == "" { // Own: the driver gave text and level
 			e.Text = h.cat.HMSText(e.Code)
+		}
+		if h.cat != nil {
+			// The printer's own words are kept when Creality has no text.
+			if t, url := h.cat.CrealityText(e.Code); t != "" {
+				e.Text, e.URL = t+slotSuffix.FindString(e.Text), url
+			}
 		}
 		errs[i] = e
 	}
 	s.Errors = errs
 	s.PrintErrorText, s.PrintErrorLevel = "", ""
 	if s.PrintError != "" {
-		s.PrintErrorLevel = string(h.level(s.PrintError))
+		lvl, _ := h.checkedLevel(s.ID, s.PrintError, h.level(s.PrintError))
+		s.PrintErrorLevel = string(lvl)
 		if h.cat != nil {
-			s.PrintErrorText = h.cat.ErrorText(s.PrintError)
+			if s.PrintErrorText = h.cat.ErrorText(s.PrintError); s.PrintErrorText == "" {
+				s.PrintErrorText, _ = h.cat.CrealityText(s.PrintError)
+			}
 		}
 	}
 }
@@ -228,6 +248,8 @@ func (h *Hub) hmsEvents(s printer.Status) []printer.Event {
 		}
 		if h.cat != nil {
 			if t := h.cat.HMSText(code); t != "" {
+				msg = "cleared: " + t
+			} else if t, _ := h.cat.CrealityText(code); t != "" {
 				msg = "cleared: " + t
 			}
 		}
@@ -552,6 +574,7 @@ func (h *Hub) UpdateStatus(s printer.Status) {
 	} else {
 		s.ProgressExact, s.ProgressRate = est.Update(time.Now(), printing, s.Progress, s.RemainingMin)
 	}
+	h.dropChecked(h.status[s.ID], s)
 	h.enrich(&s)
 	s.Storage = h.storage[s.ID]
 	s.StorageTask = h.tasks[s.ID]
@@ -561,6 +584,7 @@ func (h *Hub) UpdateStatus(s printer.Status) {
 	s.JobPlate = h.jobPlate[s.ID]
 	s.Plate = h.plate[s.ID]
 	prev, had := h.status[s.ID]
+	h.markSeeThrough(&s)
 	events := append(h.dropRepeatedConnectivity(s.ID, diff(prev, s, had)), h.hmsEvents(s)...)
 	events = append(events, h.spoolEvents(prev, &s, had)...)
 	h.attachSpools(&s)

@@ -4,7 +4,7 @@ title: Network use and privacy - Farmchestra
 <div class="promise">
   <p><strong>This program will not transfer any information to other networked systems unless specifically
   requested by the user or the person installing or operating it.</strong></p>
-  <p>Farmchestra never connects to the internet. There is no account, no telemetry, no crash reporting, no update
+  <p>Farmchestra never connects to the internet by itself. There is no account, no telemetry, no crash reporting, no update
   check and no licence check. It works the same with the internet cable unplugged.</p>
 </div>
 
@@ -22,6 +22,17 @@ title: Network use and privacy - Farmchestra
   <tr><td>Browsers in your network</td><td>HTTP, ports 8080 and 80 (serving)</td><td>The farm pages and their API</td></tr>
 </table>
 
+<h2>Two downloads, only when you ask for them</h2>
+<p>The texts of the printers' error codes belong to their makers, so they are not part of Farmchestra. In <b>Settings &gt;
+Error code catalog</b> you can press a button for each (HTTPS):</p>
+<ul>
+  <li>"Download the Bambu error codes" asks <code>e.bambulab.com</code> for one file.</li>
+  <li>"Download the Creality error codes" asks GitHub (<code>api.github.com</code>, <code>raw.githubusercontent.com</code>) for
+  the list and then the file of Creality's open-source program Creality Print that holds the texts.</li>
+</ul>
+<p>Nothing about your farm is sent; like any web server, theirs see your internet address. It never happens by itself, the
+farm works without these files, and you can also save them on another computer and import them.</p>
+
 <h2>Programs on the same computer</h2>
 <p>Farmchestra starts these programs only for the work named, and only if you installed them:</p>
 <ul>
@@ -33,8 +44,7 @@ title: Network use and privacy - Farmchestra
 </ul>
 
 <h2>Links you click</h2>
-<p>A few pages show links to the internet: Bambu's error wiki next to an error code, the address of Bambu's error
-catalog, shop links you typed yourself for purchases, and the project's source code in Settings &gt; About. They
+<p>A few pages show links to the internet: the maker's wiki next to an error code, shop links you typed yourself for purchases, and the project's source code in Settings &gt; About. They
 open in your browser only when you click them; the Farmchestra server itself never opens them.</p>
 
 <h2>What is stored, and where</h2>

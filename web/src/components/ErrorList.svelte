@@ -3,8 +3,8 @@
   // that sets a farm-wide rule, and ignored codes can be revealed.
   import { serverText } from '../lib/region.svelte';
   import { plural, say } from '../lib/lang';
-  import { allErrors, visibleErrors } from '../lib/format';
-  import { deleteHMSRule, setHMSRule } from '../lib/api';
+  import { allErrors, isActive, visibleErrors } from '../lib/format';
+  import { deleteHMSRule, errorChecked, setHMSRule } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
   import { live } from '../lib/live.svelte';
   import type { HMSError, Level, Status } from '../lib/types';
@@ -23,6 +23,15 @@
     { id: 'info', title: say('Reminder') },
     { id: 'ignore', title: say('Ignore') },
   ];
+
+  async function checked(e: HMSError) {
+    try {
+      await errorChecked(p.id, e.code);
+      toast('ok', say('Noted: the farm sends prints to this printer again'));
+    } catch (err) {
+      toast('error', (err as Error).message, 6000);
+    }
+  }
 
   async function change(e: HMSError, value: string) {
     try {
@@ -49,12 +58,19 @@
         <span class="text" title={compact ? [e.code, e.text, e.note].filter(Boolean).join(' - ') : undefined}>
           {serverText(e.text) || e.note || (compact ? `HMS ${e.code}` : say('No text for this code (see Settings > Error code catalog)'))}
           {#if !compact && e.text && e.note}<span class="note">{e.note}</span>{/if}
+          {#if !compact && e.checked}<span class="note">Checked by a person. The printer still shows it; it does not stop the farm.</span>{/if}
         </span>
         {#if !compact}
           {#if e.url}
             <a class="code mono" href={e.url} target="_blank" rel="noopener noreferrer" title="Open the vendor wiki">{e.code}</a>
           {:else}
             <span class="code mono">{e.code}</span>
+          {/if}
+          {#if e.level === 'critical' && p.online && !isActive(p)}
+            <button
+              title="The farm sends nothing to a printer with this error. Look at the printer first: bed empty, nothing jammed, its screen free of questions."
+              onclick={() => checked(e)}>I checked it: the printer is fine</button
+            >
           {/if}
           {#if editable}
             <select

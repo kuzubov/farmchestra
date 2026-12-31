@@ -2,6 +2,7 @@
   // Cost price: what the prints of a period cost - filament by the purchase prices, electricity by
   // the print hours - by project, variant and print. Failed prints count into the project (waste).
   import { say } from '../../lib/lang';
+  import { colourName, fill } from '../../lib/swatch';
   import { onMount } from 'svelte';
   import { costReport, saveCostSettings } from '../../lib/api';
   import type { CostPrint, CostProject, CostReport, CostSettings, CostSum, CostVariant } from '../../lib/api';
@@ -162,7 +163,7 @@
         <tbody>
           {#each report.prices as fp (fp.material + fp.color)}
             <tr>
-              <td><span class="swatch" style:background={fp.color}></span> {fp.material} {fp.color_name}</td>
+              <td><span class="swatch" style:background={fill(fp.color)}></span> {fp.material} {colourName(fp.color_name, fp.color)}</td>
               <td class="num">{money(fp.per_kg)} / kg</td>
               <td class="num dim">{kg(fp.bought_g)} bought</td>
             </tr>
@@ -337,7 +338,7 @@
                         <div class="fils">
                           {#each pr.filaments as f, i (i)}
                             <span class="fil" title={`${f.material}: ${fmtNum(f.per_kg, 2)} ${cur}/kg${f.guessed ? say(' (assumed price)') : ''}`}>
-                              <span class="swatch" style:background={f.color}></span>
+                              <span class="swatch" style:background={fill(f.color)}></span>
                               {fmtGrams(f.grams)} = {fmtNum(f.cost, 2)}{#if f.guessed}*{/if}
                             </span>
                           {/each}

@@ -5,6 +5,7 @@
   import { onMount } from 'svelte';
   import { fromHsv, parseHex, toHex, toHsv, type ColourNames, type NamedColour } from '../lib/colours';
   import { rgb } from '../lib/contrast';
+  import { colourText, fill, saysSo, seeThrough, solid, withMark } from '../lib/swatch';
 
   let {
     color,
@@ -25,23 +26,27 @@
   onMount(() => dialog.showModal());
 
   // svelte-ignore state_referenced_locally
-  let hex = $state(color);
+  let hex = $state(solid(color)); // without the see-through mark: that is clear
+  // svelte-ignore state_referenced_locally
+  let clear = $state(seeThrough(color));
   // svelte-ignore state_referenced_locally
   let hsv = $state(toHsv(color || '#FF0000'));
   // svelte-ignore state_referenced_locally
-  let hexText = $state(color);
+  let hexText = $state(solid(color));
   // svelte-ignore state_referenced_locally
   let text = $state(name ?? '');
   let byHand = false;
 
   const channels = $derived(rgb(hex || '#000000'));
   const found = $derived(names?.suggest(text) ?? []);
-  const near = $derived(hex ? names?.nearest(hex) : undefined);
+  const near = $derived(hex ? names?.nearest(withMark(hex, clear)) : undefined);
   const own = $derived([...new Map((names?.own ?? []).map((c) => [c.hex, c])).values()].slice(0, 16));
 
   // from: the hex field keeps what is being typed in it.
   function set(h: string, fromText = false) {
     if (!h) return;
+    if (seeThrough(h)) clear = true;
+    h = solid(h);
     hex = h;
     const [hue, s, v] = toHsv(h);
     hsv = [s && v ? hue : hsv[0], s, v]; // grey has no hue: the slider stays
@@ -59,10 +64,13 @@
     set(toHex(c[0], c[1], c[2]));
   }
   function typed() {
+    if (saysSo(text)) clear = true;
     const m = names?.find(text);
     if (m?.exact && !byHand) set(m.hex);
   }
   function choose(c: NamedColour) {
+    // "Transparent red" typed and the red of the list taken: still transparent.
+    clear = seeThrough(c.hex) || saysSo(text);
     text = c.name;
     byHand = false;
     set(c.hex);
@@ -84,7 +92,7 @@
   }
 
   function ok() {
-    if (hex) ondone(hex, text.trim());
+    if (hex) ondone(withMark(hex, clear), text.trim());
   }
   function keydown(e: KeyboardEvent) {
     if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
@@ -101,9 +109,9 @@
         <button
           type="button"
           class="chip"
-          class:on={c.hex === hex}
-          style:background={c.hex}
-          title={`${c.name} ${c.hex}`}
+          class:on={c.hex === withMark(hex, clear)}
+          style:background={fill(c.hex)}
+          title={`${c.name} ${colourText(c.hex)}`}
           aria-label={c.name}
           onclick={() => choose(c)}
         ></button>
@@ -133,10 +141,10 @@
         >
         <div class="found">
           {#each found as c (c.name)}
-            <button type="button" class="row" class:on={c.hex === hex} onclick={() => choose(c)}>
-              <span class="dot" style:background={c.hex}></span>
+            <button type="button" class="row" class:on={c.hex === withMark(hex, clear)} onclick={() => choose(c)}>
+              <span class="dot" style:background={fill(c.hex)}></span>
               <span class="n">{c.name}</span>
-              <span class="mono dim">{c.hex}</span>
+              <span class="mono dim">{colourText(c.hex)}</span>
             </button>
           {:else}
             <p class="dim small">
@@ -173,7 +181,7 @@
           oninput={(e) => setHsv(Number(e.currentTarget.value), hsv[1], hsv[2])}
         />
         <div class="values">
-          <span class="now" style:background={hex || 'transparent'}></span>
+          <span class="now" style:background={fill(withMark(hex, clear))}></span>
           <label class="cap"
             >HEX
             <input
@@ -205,6 +213,7 @@
             >
           {/each}
         </div>
+        <label class="see"><input type="checkbox" bind:checked={clear} /> Transparent (see-through) filament</label>
         <div class="near small dim">
           {#if near}
             Looks like {near.name}
@@ -371,6 +380,11 @@
   }
   .ch::-webkit-inner-spin-button {
     display: none;
+  }
+  .see {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .near {
     min-height: 18px;

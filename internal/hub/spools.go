@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/kuzubov/farmchestra/internal/colorlab"
 	"github.com/kuzubov/farmchestra/internal/printer"
 )
 
@@ -57,7 +58,7 @@ func (m *unverifiedSlot) givenBack(d desc, now time.Time) bool {
 	if m.readAt.After(last) {
 		last = m.readAt
 	}
-	return m.desc.typ == "" && m.old.typ != "" && d.typ == m.old.typ && d.color == m.old.color && now.Sub(last) < lateTime
+	return m.desc.typ == "" && m.old.typ != "" && d.typ == m.old.typ && colorlab.Solid(d.color) == colorlab.Solid(m.old.color) && now.Sub(last) < lateTime
 }
 
 // spoolEvents compares the slots of prev and cur, records spools taken out and
@@ -255,7 +256,7 @@ func trayText(t printer.Tray) string {
 	case t.Unidentified || t.Type == "":
 		return "unknown filament"
 	case t.Brand != "":
-		return fmt.Sprintf("%s #%s", t.Brand, t.Color)
+		return fmt.Sprintf("%s %s", t.Brand, colorlab.Text(t.Color))
 	}
-	return fmt.Sprintf("%s #%s", t.Type, t.Color)
+	return fmt.Sprintf("%s %s", t.Type, colorlab.Text(t.Color))
 }

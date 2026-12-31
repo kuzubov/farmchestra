@@ -9,6 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/kuzubov/farmchestra/internal/colorlab"
 	"github.com/kuzubov/farmchestra/internal/printer"
 )
 
@@ -206,7 +207,8 @@ func modifyMaterial(s printer.SlotSetting, cn codeName) ([]byte, error) {
 	if len(code) != 5 || strings.Trim(code, "0123456789") != "" {
 		return nil, &printer.RejectedError{Reason: fmt.Sprintf("%q is not a Creality material code", s.ProfileID)}
 	}
-	color := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s.Color), "#"))
+	// A CFS keeps no see-through mark: the farm does (hub.WriteSlot).
+	color := strings.ToLower(strings.TrimPrefix(colorlab.Solid(s.Color), "#"))
 	if len(color) != 6 {
 		return nil, &printer.RejectedError{Reason: "the colour must be RRGGBB"}
 	}
