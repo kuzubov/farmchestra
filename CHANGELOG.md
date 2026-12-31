@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-31
+
 - The farm is ready within seconds after a start: what was read from the sliced files is kept. Before, the Queue page stayed blank for up to a minute
   while they were all read again; it now also says that it is loading.
 - Printing within what is left on a spool (spools with a chip): when the next plate would run a spool empty, the Queue page says so and offers the
@@ -264,6 +266,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.5.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.1
 [1.5.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.0
 [1.4.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.4.0
 [1.3.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.3.0
