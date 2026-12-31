@@ -556,5 +556,13 @@
  "the paths of two things on the plate cross",
  "something is printed outside the bed",
  "a plate is empty or has no object fully inside it",
- "OrcaSlicer gave no reason"
+ "OrcaSlicer gave no reason",
+ "The print did not finish.",
+ "The products of a series are counted.",
+ "The farm does not know what was on the plate: the print was not sent by the farm.",
+ "The project of the print is deleted.",
+ "The slicer project of the print is deleted.",
+ "The farm could not read what is on the plate: {0}",
+ "that is everything on the plate: mark the whole print bad",
+ "these are marked bad already"
 ]

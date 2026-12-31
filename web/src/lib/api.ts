@@ -1,6 +1,6 @@
 import { serverText } from './region.svelte';
 import { say } from './lang';
-import type { Action, Candidate, CodeAttempt, FarmEvent, FileEntry, HMSRule, Job, Level, Media, Nozzle, OperatorOverview, PlateState, PlateType, PlateTypeLife, PlateUnit, PlateUnitView, SpoolAnswer, SpoolAsk, Status, StorageUsage, SystemFilament, Tray } from './types';
+import type { Action, BadParts, Candidate, CodeAttempt, FarmEvent, FileEntry, HMSRule, Job, Level, Media, Nozzle, OperatorOverview, PlateState, PlateType, PlateTypeLife, PlateUnit, PlateUnitView, SpoolAnswer, SpoolAsk, Status, StorageUsage, SystemFilament, Tray } from './types';
 import { fmtKg } from './units';
 
 export interface CommandResult {
@@ -32,8 +32,8 @@ export function errorChecked(id: string, code: string): Promise<{ ok: boolean }>
 
 /** Confirms the bed is clear. rejected: the finished print came out bad (reason says why). A printer that can
     looks at its bed first (about half a minute); force: a person looked, it is not asked. */
-export function bedClear(id: string, reason = '', rejected = false, good?: number, kinds?: number[], force = false): Promise<{ ok: boolean }> {
-  return call('POST', `/api/printers/${encodeURIComponent(id)}/bed-clear`, { reason, rejected, good, kinds, force });
+export function bedClear(id: string, reason = '', rejected = false, good?: number, kinds?: number[], force = false, parts?: string[]): Promise<{ ok: boolean }> {
+  return call('POST', `/api/printers/${encodeURIComponent(id)}/bed-clear`, { reason, rejected, good, kinds, force, parts });
 }
 
 /** Sets how many pieces of a serial print are good; the queue prints what is missing. */
@@ -1037,6 +1037,8 @@ export interface TaskPlate {
   manual_done?: number; // part of done set by hand, not counted from prints
   printing: number;
   left: number; // still to be started
+  of?: number; // prints only some things (parts) of this plate again
+  parts?: { key: string; label: string }[];
   pieces: number;
   name?: string; // the plate's name in the slicer project
   time_s?: number;
@@ -1344,6 +1346,7 @@ export interface PlatePrint {
   reprint?: boolean;
   photo_id?: number;
   sliced_id?: number;
+  bad_parts?: BadParts[]; // things of it found bad; the rest is good
   pieces?: number; // serial print: pieces on the plate
   good?: number; // and how many of them are good
   kinds?: { name?: string; pieces: number; good: number }[]; // several kinds on the plate
@@ -1354,8 +1357,34 @@ export function platePrints(task: number, plate: number): Promise<PlatePrint[]> 
 }
 
 /** Marks a finished print found bad afterwards; reprint takes it back from its task plate. */
-export function markJobBad(job: number, reason: string, reprint: boolean): Promise<{ ok: boolean }> {
-  return call('POST', `/api/jobs/${job}/bad`, { reason, reprint });
+export function markJobBad(job: number, reason: string, reprint: boolean, parts?: string[]): Promise<{ ok: boolean }> {
+  return call('POST', `/api/jobs/${job}/bad`, { reason, reprint, parts });
+}
+
+/** What was on the plate of a print, to say which of it is bad. */
+export interface JobParts {
+  can: boolean;
+  why?: string; // why they cannot be marked one by one
+  reprint: boolean; // the task is still there to print them again
+  plate: number;
+  plate_name?: string;
+  bad?: BadParts[]; // marked before
+  bed_w: number;
+  bed_h: number;
+  parts: { key: string; label: string; name?: string; share: number; rows?: number[] }[]; // rows: runs of 1 mm cells (row, first, last column)
+}
+export function jobParts(job: number): Promise<JobParts> {
+  return call('GET', `/api/jobs/${job}/parts`);
+}
+
+/** Takes back a bad mark of some things of a print. */
+export function unmarkBadParts(id: number): Promise<{ ok: boolean }> {
+  return call('DELETE', `/api/bad-parts/${id}`);
+}
+
+/** The names of the things on every plate of a task. */
+export function taskLabels(task: number): Promise<Record<string, string[]>> {
+  return call('GET', `/api/queue/tasks/${task}/labels`);
 }
 
 /** One spool the operator is called to put into a slot. */

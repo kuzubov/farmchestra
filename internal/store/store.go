@@ -640,6 +640,20 @@ var migrations = []string{
 		note       TEXT NOT NULL DEFAULT ''
 	);`,
 	`ALTER TABLE print_jobs ADD COLUMN start_estimated INTEGER NOT NULL DEFAULT 0;`,
+	// Things of a print found bad, and the task plates that print only them.
+	`CREATE TABLE bad_parts (
+		id     INTEGER PRIMARY KEY AUTOINCREMENT,
+		job_id INTEGER NOT NULL REFERENCES print_jobs(id) ON DELETE CASCADE,
+		at     TEXT NOT NULL,
+		reason TEXT NOT NULL DEFAULT '',
+		parts  TEXT NOT NULL,
+		share  REAL NOT NULL DEFAULT 0,
+		plate  INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX idx_bad_parts_job ON bad_parts(job_id);
+	ALTER TABLE task_plates ADD COLUMN of_plate INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE task_plates ADD COLUMN parts TEXT NOT NULL DEFAULT '';
+	ALTER TABLE task_plates ADD COLUMN share REAL NOT NULL DEFAULT 1;`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

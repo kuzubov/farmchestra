@@ -4,7 +4,7 @@
   import { say } from '../lib/lang';
   import { untrack } from 'svelte';
   import { live } from '../lib/live.svelte';
-  import { mediaURL, printerJobsPage, setStopReason, unlinkedMedia, unmarkJobBad } from '../lib/api';
+  import { mediaURL, printerJobsPage, setStopReason, unlinkedMedia, unmarkBadParts, unmarkJobBad } from '../lib/api';
   import { toast } from '../lib/toasts.svelte';
   import StopReason from './StopReason.svelte';
   import BadPrint from './BadPrint.svelte';
@@ -23,6 +23,16 @@
     try {
       await unmarkJobBad(j.id);
       toast('ok', say('The print counts as good again'), 4000);
+      void load();
+    } catch (err) {
+      toast('error', (err as Error).message, 8000);
+    }
+  }
+
+  async function unmarkParts(id: number) {
+    try {
+      await unmarkBadParts(id);
+      toast('ok', say('Counts as good again'), 4000);
       void load();
     } catch (err) {
       toast('error', (err as Error).message, 8000);
@@ -186,6 +196,12 @@
               <button class="link" title="It was marked bad by mistake" onclick={() => unmark(j)}>undo</button>
             </div>
           {:else if j.result === 'finished'}
+            {#each j.bad_parts ?? [] as b (b.id)}
+              <div class="stop small">
+                <span class="dim">Good, but for <b>{b.parts.map((x) => x.label).join(', ')}</b>:</span> <b>{say(b.reason)}</b>
+                <button class="link" title="It was marked bad by mistake" onclick={() => unmarkParts(b.id)}>undo</button>
+              </div>
+            {/each}
             <div class="small">
               <button class="link dim" title="This print turned out bad after it left the bed" onclick={() => (badJob = j)}
                 >came out bad?</button

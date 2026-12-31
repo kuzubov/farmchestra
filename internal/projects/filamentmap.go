@@ -96,6 +96,10 @@ type Changes struct {
 	// Counts are the products of every kind for a project of several kinds
 	// (Meta.Mix), instead of Copies; a kind may be left out (0).
 	Counts []int
+	// Parts prints only these things (PlatePart.Key) of the plate PartPlate,
+	// where they stand; no other plate is sliced (see keepParts).
+	Parts     []string
+	PartPlate int
 }
 
 // Empty tells whether there is nothing to change.

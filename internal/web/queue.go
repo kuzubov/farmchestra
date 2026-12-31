@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -27,6 +28,9 @@ func (s *Server) queueRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/queue/tasks/{id}/kinds/{kind}", s.handleTaskKind)
 	mux.HandleFunc("GET /api/queue/tasks/{id}/plate_edits", s.handleTaskPlateEdits)
 	mux.HandleFunc("GET /api/queue/tasks/{id}/plates/{plate}/prints", s.handlePlatePrints)
+	mux.HandleFunc("GET /api/queue/tasks/{id}/labels", s.handleTaskLabels)
+	mux.HandleFunc("GET /api/jobs/{id}/parts", s.handleJobParts)
+	mux.HandleFunc("DELETE /api/bad-parts/{id}", s.handleUnmarkParts)
 	mux.HandleFunc("GET /api/queue/per-plate", s.handlePerPlate)
 	mux.HandleFunc("PUT /api/queue/order", s.handleQueueOrder)
 	mux.HandleFunc("POST /api/queue/tasks/{id}/issues-seen", s.handleTaskIssuesSeen)
@@ -269,6 +273,60 @@ func (s *Server) handlePlatePrints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// handleTaskLabels lists the names of the things on every plate of a task:
+// {plate: [name, ...]}, to find the plate of one.
+func (s *Server) handleTaskLabels(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok || !s.queueReady(w) {
+		return
+	}
+	l, err := s.queue.TaskLabels(r.Context(), id)
+	if err != nil {
+		queueError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, l)
+}
+
+// handleJobParts lists the things on the plate of a print, with their shapes.
+func (s *Server) handleJobParts(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok || !s.queueReady(w) {
+		return
+	}
+	p, err := s.queue.JobParts(r.Context(), id)
+	if err != nil {
+		partsError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+// handleUnmarkParts takes back a bad mark of some things of a print.
+func (s *Server) handleUnmarkParts(w http.ResponseWriter, r *http.Request) {
+	id, ok := taskID(w, r)
+	if !ok || !s.queueReady(w) {
+		return
+	}
+	if err := s.queue.UnmarkParts(r.Context(), id); err != nil {
+		partsError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// partsError answers a failed action on the things of a print.
+func partsError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		writeError(w, http.StatusNotFound, "print not found")
+	case errors.Is(err, store.ErrPartsBad), errors.Is(err, store.ErrJobRejected), errors.Is(err, store.ErrNotRejected):
+		writeError(w, http.StatusConflict, err.Error())
+	default:
+		queueError(w, err)
+	}
 }
 
 // handlePerPlate gives the pieces per plate the newest serial task of a

@@ -49,8 +49,10 @@ type Job struct {
 	PrinterReason string `json:"printer_reason,omitempty"`
 	// RejectedAt is set when a person found a finished print bad (RejectReason
 	// says why); the result stays what the printer reported.
-	RejectedAt   time.Time `json:"rejected_at,omitzero"`
-	RejectReason string    `json:"reject_reason,omitempty"`
+	RejectedAt time.Time `json:"rejected_at,omitzero"`
+	// BadParts are the things of the print found bad; the rest is good (ListJobsPage).
+	BadParts     []BadParts `json:"bad_parts,omitempty"`
+	RejectReason string     `json:"reject_reason,omitempty"`
 	// Source tells who started the print: SourceFarm or SourceDirect.
 	Source string `json:"source"`
 	// StartUnseen: the print was already running when the server first saw the
@@ -306,7 +308,15 @@ func (s *Store) ListJobsPage(ctx context.Context, printerID string, limit, offse
 			j.Media = append(j.Media, m)
 		}
 	}
-	return jobs, nil
+	ids := make([]int64, len(jobs))
+	for i, j := range jobs {
+		ids[i] = j.ID
+	}
+	bad, err := s.JobBadParts(ctx, ids)
+	for _, j := range jobs {
+		j.BadParts = bad[j.ID]
+	}
+	return jobs, err
 }
 
 // AddMedia records a collected file.

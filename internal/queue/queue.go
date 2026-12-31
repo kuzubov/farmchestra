@@ -920,6 +920,9 @@ func (q *Queue) taskState(ctx context.Context, t store.Task, printing map[int]in
 			s.models[i].layOut(q.projects.Layout(p, s.models[i].file.ProjectFile, s.models[i].model), t.AutoCopies)
 		}
 	}
+	for i := range s.models {
+		s.models[i].partPlates(t)
+	}
 	targets, err := q.projects.Targets(ctx, p, nil)
 	if err != nil {
 		return nil, err
@@ -1083,7 +1086,8 @@ func (q *Queue) checkPlates(s *taskState) {
 				if mf.mix != nil {
 					opt.Copies, opt.Counts = 0, mixCounts(mf.mix, s.kinds, copies)
 				}
-				r, err := q.sender.Check(mf.file.ProjectFile, c.PrinterID, pl.Index, opt)
+				partOptions(&opt, tp)
+				r, err := q.sender.Check(mf.file.ProjectFile, c.PrinterID, tp.Real(), opt)
 				if err != nil {
 					continue
 				}
@@ -1209,12 +1213,14 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 		opt.Counts = mixCounts(mf.mix, s.kinds, opt.Copies)
 		opt.Copies, opt.Pieces = 0, sum(opt.Counts)
 	}
+	tp := taskPlate(*t, plate)
+	partOptions(&opt, tp)
 	// Under the rules "same" and "one" the colours of this print are fixed for
 	// the task now, before the long send: a plate started on another printer
 	// meanwhile must take them too. They are let go again when the send fails.
 	var fixedNow []int
 	if t.Colors == store.ColorsSame || t.Colors == store.ColorsOne {
-		if opt.Fixed, fixedNow, err = q.fixColors(ctx, t, f.ProjectFile, printerID, plate, opt); err != nil {
+		if opt.Fixed, fixedNow, err = q.fixColors(ctx, t, f.ProjectFile, printerID, tp.Real(), opt); err != nil {
 			return nil, launch.Result{}, err
 		}
 	}
@@ -1246,7 +1252,7 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 
 	q.log.Info("queue prepare", "task", taskID, "plate", plate, "printer", printerID, "file", f.Path)
 	var id string
-	pr, r, err := q.sender.Prepare(ctx, s.project, f.ProjectFile, printerID, plate, opt, func() {
+	pr, r, err := q.sender.Prepare(ctx, s.project, f.ProjectFile, printerID, tp.Real(), opt, func() {
 		undo()
 		q.mu.Lock()
 		delete(q.waiting, id)

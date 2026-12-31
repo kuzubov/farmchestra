@@ -100,6 +100,20 @@ type TaskPlate struct {
 	// printer model of the slicer project (serial tasks; a model not named
 	// counts the objects on the plate).
 	PerPlate map[string]int `json:"per_plate,omitempty"`
+	// Of is set on a plate that prints only some things (Parts) of another
+	// plate of the task again: that plate's number in the slicer project.
+	// Share is their part of its material.
+	Of    int       `json:"of,omitempty"`
+	Parts []PartRef `json:"parts,omitempty"`
+	Share float64   `json:"-"`
+}
+
+// Real is the number of the plate in the slicer project.
+func (p TaskPlate) Real() int {
+	if p.Of > 0 {
+		return p.Of
+	}
+	return p.Plate
 }
 
 func perPlateText(m map[string]int) string {
@@ -134,7 +148,8 @@ type TaskPlateEdit struct {
 
 // plateCols reads a task plate with the part of its done count set by hand.
 const plateCols = `tp.task_id, tp.plate, tp.copies, tp.done,
-	(SELECT COALESCE(SUM(e.done_to - e.done_from), 0) FROM task_plate_edits e WHERE e.task_id = tp.task_id AND e.plate = tp.plate), tp.per_plate`
+	(SELECT COALESCE(SUM(e.done_to - e.done_from), 0) FROM task_plate_edits e WHERE e.task_id = tp.task_id AND e.plate = tp.plate), tp.per_plate,
+	tp.of_plate, tp.parts, tp.share`
 
 // Errors for unknown tasks and plates.
 var (
@@ -287,11 +302,11 @@ func (s *Store) ListTasks(ctx context.Context, doneLimit int) ([]Task, error) {
 	for prow.Next() {
 		var id int64
 		var p TaskPlate
-		var per string
-		if err := prow.Scan(&id, &p.Plate, &p.Copies, &p.Done, &p.ManualDone, &per); err != nil {
+		var per, parts string
+		if err := prow.Scan(&id, &p.Plate, &p.Copies, &p.Done, &p.ManualDone, &per, &p.Of, &parts, &p.Share); err != nil {
 			return nil, err
 		}
-		p.PerPlate = parsePerPlate(per)
+		p.PerPlate, p.Parts = parsePerPlate(per), parseParts(parts)
 		if i, ok := index[id]; ok {
 			out[i].Plates = append(out[i].Plates, p)
 		}
@@ -326,11 +341,11 @@ func (s *Store) GetTask(ctx context.Context, id int64) (*Task, error) {
 	for rows.Next() {
 		var p TaskPlate
 		var task int64
-		var per string
-		if err := rows.Scan(&task, &p.Plate, &p.Copies, &p.Done, &p.ManualDone, &per); err != nil {
+		var per, parts string
+		if err := rows.Scan(&task, &p.Plate, &p.Copies, &p.Done, &p.ManualDone, &per, &p.Of, &parts, &p.Share); err != nil {
 			return nil, err
 		}
-		p.PerPlate = parsePerPlate(per)
+		p.PerPlate, p.Parts = parsePerPlate(per), parseParts(parts)
 		t.Plates = append(t.Plates, p)
 	}
 	if err := rows.Err(); err != nil {
@@ -574,6 +589,14 @@ func (s *Store) MarkJobBad(ctx context.Context, id int64, reason string, at time
 		return err
 	}
 	if reprint {
+		// The whole plate is printed again: its bad things need no print of their own.
+		parts, err := badParts(ctx, tx, `job_id = ?`, id)
+		if err != nil {
+			return err
+		}
+		if _, err := dropBadParts(ctx, tx, parts); err != nil {
+			return err
+		}
 		if err := addJob(ctx, tx, id, task, plate, -counted); err != nil {
 			return err
 		}
@@ -645,6 +668,8 @@ type PlatePrint struct {
 	Good   int `json:"good,omitempty"`
 	// Kinds are the pieces of every kind of a mixed task.
 	Kinds []JobKind `json:"kinds,omitempty"`
+	// BadParts are the things of the print found bad; the rest is good.
+	BadParts []BadParts `json:"bad_parts,omitempty"`
 }
 
 // PlatePrints lists the finished prints of a task plate, newest first.
@@ -676,8 +701,17 @@ func (s *Store) PlatePrints(ctx context.Context, taskID int64, plate int) ([]Pla
 	}
 	rows.Close()
 	names, err := s.taskKinds(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(out))
 	for i := range out {
+		ids[i] = out[i].JobID
 		nameKinds(out[i].Kinds, names[taskID])
+	}
+	bad, err := s.JobBadParts(ctx, ids)
+	for i := range out {
+		out[i].BadParts = bad[out[i].JobID]
 	}
 	return out, err
 }

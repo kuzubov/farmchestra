@@ -293,6 +293,7 @@ export interface Job {
   printer_reason?: string;
   rejected_at?: string; // a person found the finished print bad
   reject_reason?: string;
+  bad_parts?: BadParts[]; // things of it found bad; the rest is good
   // farm: sent by the farm; direct: started at the printer or from a slicer.
   source: 'farm' | 'direct' | '';
   start_unseen?: boolean; // already running when the server first saw the printer
@@ -442,4 +443,15 @@ export interface SpoolAnswer {
   type?: string;
   brand?: string;
   color?: string;
+}
+
+/** Things on the plate of a print found bad at one time. */
+export interface BadParts {
+  id: number;
+  job_id: number;
+  at: string;
+  reason: string;
+  parts: { key: string; label: string }[];
+  share: number;
+  plate?: number; // the plate of the task that prints them again
 }

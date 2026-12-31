@@ -535,6 +535,8 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 			c.Waste = c.Total * float64(c.BadUnits) / float64(all)
 		} else if c.Good == 0 {
 			c.Waste = c.Total
+		} else if j.BadShare > 0 {
+			c.Waste = c.Total * min(j.BadShare, 1)
 		}
 
 		p := projects[j.ProjectID]
@@ -560,7 +562,9 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 			plates[v] = map[int]*CostPlate{}
 		}
 		pl := plates[v][j.Plate]
-		if pl == nil {
+		if j.Only {
+			pl = &CostPlate{} // no whole plate: it says nothing of what one costs
+		} else if pl == nil {
 			pl = &CostPlate{Plate: j.Plate, Name: j.PlateName}
 			plates[v][j.Plate] = pl
 		}

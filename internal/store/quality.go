@@ -35,6 +35,10 @@ type QualityJob struct {
 	// See CostJob.
 	Pieces, Good int
 	Kinds        []JobKind
+	// BadShare is the part of a good print's material that was in things
+	// found bad (0 = none), BadPartsReason what was wrong with the first.
+	BadShare       float64
+	BadPartsReason string
 }
 
 // QualityJobs lists the prints that ended in [from, to), oldest first.
@@ -53,7 +57,9 @@ func (s *Store) QualityJobs(ctx context.Context, from, to time.Time) ([]QualityJ
 		COALESCE((SELECT CASE WHEN MIN(f.used_g) < 0 THEN -1 ELSE SUM(f.used_g) END FROM job_filaments f WHERE f.job_id = j.id), -1),
 		COALESCE((SELECT MIN(f.used_source = 'printer') FROM job_filaments f WHERE f.job_id = j.id), 0),
 		COALESCE((SELECT MIN(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0),
-		j.pieces, j.good, j.kinds, j.task_id
+		j.pieces, j.good, j.kinds, j.task_id,
+		COALESCE((SELECT SUM(b.share) FROM bad_parts b WHERE b.job_id = j.id), 0),
+		COALESCE((SELECT b.reason FROM bad_parts b WHERE b.job_id = j.id ORDER BY b.id LIMIT 1), '')
 		FROM print_jobs j
 		LEFT JOIN projects p ON p.id = j.project_id
 		LEFT JOIN deleted_projects d ON d.project_id = j.project_id
@@ -70,7 +76,7 @@ func (s *Store) QualityJobs(ctx context.Context, from, to time.Time) ([]QualityJ
 		if err := rows.Scan(&j.ID, &j.PrinterID, &j.Name, &a, &b, &j.Result, &j.Rejected, &j.RejectReason, &j.StopReason,
 			&j.PrinterReason, &j.Source, &j.Model, &j.ProjectID, &j.ProjectName, &j.PlateName, &j.EstTimeS, &j.PrinterTimeS,
 			&j.EndProgress, &j.Seen, &j.Material, &j.EstG, &j.UsedG, &j.PrinterG, &j.PhotoID,
-			&j.Pieces, &j.Good, &kindText, &task); err != nil {
+			&j.Pieces, &j.Good, &kindText, &task, &j.BadShare, &j.BadPartsReason); err != nil {
 			return nil, err
 		}
 		j.Kinds = kinds.read(kindText, task)

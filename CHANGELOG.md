@@ -4,6 +4,12 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- One bad thing on a plate of many no longer costs the whole plate. "Print is bad" asks whether everything is bad or only some of it; the bad ones
+  are chosen by name or by a click on a picture of the plate, and the queue prints only them again, or the whole plate. It works for the parts of one
+  object too, when they do not touch. The rest of the plate stays counted as good, and the reports count only the bad share.
+- "Found a bad one" finds the plate by the name of a thing on it, and can mark and print again only that thing, also long after the print.
+- Letters named by their character code in the project (`glyph_0058`) are shown as the letter.
+
 ## [1.5.2] - 2026-12-31
 
 - Wipe tower check: a tower inside the opening of a part (a frame, a ring) is no longer reported as standing on the part. The farm looks at the real

@@ -331,6 +331,8 @@ func (m *Manager) Failures(ctx context.Context, from, to time.Time) (*FailureRep
 			}
 		} else if kind != "" {
 			lost = 1
+		} else if j.BadShare > 0 { // some things on the plate; the print counts as good
+			kind, lost = "part", math.Min(j.BadShare, 1)
 		}
 		grams := math.Max(j.UsedG, 0)
 		hours := j.End.Sub(j.Start).Hours()
@@ -392,7 +394,9 @@ func (m *Manager) Failures(ctx context.Context, from, to time.Time) (*FailureRep
 		if kind == "rejected" {
 			reason = j.RejectReason
 		} else if kind == "part" {
-			reason = PartBad
+			if reason = PartBad; j.Pieces == 0 {
+				reason = j.BadPartsReason
+			}
 		}
 		if reason == "" {
 			reason = j.PrinterReason

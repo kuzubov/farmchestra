@@ -91,13 +91,18 @@ func ForApp(app string) string {
 // sliced3MF is set: Bambu printers print sliced 3MF files) or base.gcode /
 // base_plateN.gcode (OrcaSlicer for other printers).
 func Slice(ctx context.Context, paths Paths, kind, in, outDir, base string, sliced3MF bool) (Result, error) {
+	return SlicePlate(ctx, paths, kind, in, outDir, base, sliced3MF, 0)
+}
+
+// SlicePlate is Slice for one plate (from 1) of the project; 0 = every plate.
+func SlicePlate(ctx context.Context, paths Paths, kind, in, outDir, base string, sliced3MF bool, plate int) (Result, error) {
 	if kind != "bambu" {
 		kind = "orca"
 	}
 	if kind == "bambu" {
 		sliced3MF = true
 	}
-	args := []string{"--slice", "0"}
+	args := []string{"--slice", strconv.Itoa(plate)}
 	if sliced3MF {
 		args = append(args, "--export-3mf", base+".gcode.3mf")
 	}

@@ -157,6 +157,9 @@ func (s *Sender) check(f store.ProjectFile, printerID string, plate int, opt Opt
 		if mix := projects.MetaOf(f).Mix; mix != nil && len(opt.Counts) > 0 {
 			outs = countsOf(outs, mix, opt.Counts)
 		}
+		if len(opt.Parts) > 0 {
+			outs = partOf(outs, opt.Share)
+		}
 		r = s.checkOutputs(outs, plate, st, opt)
 	}
 	if state != nil && state.Switch != nil {
@@ -416,6 +419,41 @@ func (s *Sender) checkOutputs(outs []projects.Output, plate int, st printer.Stat
 	return r
 }
 
+// partFixedS is about how long a print takes besides its things, in seconds:
+// heating, tests, purging.
+const partFixedS = 600
+
+// PartTime is the time of a print with only a share (0..1) of the material of
+// a plate that takes full seconds; the slicing for the print has the real one.
+func PartTime(full int, share float64) int {
+	fixed := min(full, partFixedS)
+	return fixed + int(float64(full-fixed)*share)
+}
+
+// partOf is what the sliced outputs come to with only a share of the
+// material of every plate.
+func partOf(outs []projects.Output, share float64) []projects.Output {
+	less := func(fs []projects.Filament) []projects.Filament {
+		fs = append([]projects.Filament(nil), fs...)
+		for i := range fs {
+			fs[i].UsedG *= share
+			fs[i].UsedM *= share
+		}
+		return fs
+	}
+	out := append([]projects.Output(nil), outs...)
+	for i := range out {
+		m := &out[i].Meta
+		m.TimeS, m.WeightG, m.Filaments = PartTime(m.TimeS, share), m.WeightG*share, less(m.Filaments)
+		m.Plates = append([]projects.Plate(nil), m.Plates...)
+		for j := range m.Plates {
+			p := &m.Plates[j]
+			p.TimeS, p.WeightG, p.Filaments = PartTime(p.TimeS, share), p.WeightG*share, less(p.Filaments)
+		}
+	}
+	return out
+}
+
 // copiesOf is what the sliced outputs of one copy come to with n copies on
 // the plate: n times the filament and time (a little too much: the start of a
 // print is counted n times). The file sliced for the print has the real data.
@@ -554,6 +592,13 @@ type Options struct {
 	// Counts are the products of every kind to lay out, for a project of
 	// several kinds (projects.Mix); Copies is not used then.
 	Counts []int `json:"counts,omitempty"`
+	// Parts prints only these things of the plate (projects.PlatePart.Key):
+	// Share is their part of its material, Only their names for people and
+	// TaskPlate the plate of the task that asks for them.
+	Parts     []string `json:"parts,omitempty"`
+	Share     float64  `json:"share,omitempty"`
+	Only      string   `json:"only,omitempty"`
+	TaskPlate int      `json:"task_plate,omitempty"`
 }
 
 // Send checks the slicer project, slices it again, checks the fresh print file,
@@ -652,7 +697,8 @@ func (s *Sender) Prepare(ctx context.Context, p *store.Project, f store.ProjectF
 	before, _ := s.hub.Get(printerID)
 	nozzles := NozzlesFor(before, r)
 	work, outs, err := s.projects.SliceNow(ctx, p, f, projects.Changes{Nozzles: nozzles, BedType: r.SliceFor, Switch: sw,
-		Merge: r.Merge, Place: sw == nil, Colours: spoolColours(r), Copies: opt.Copies, Counts: opt.Counts})
+		Merge: r.Merge, Place: sw == nil, Colours: spoolColours(r), Copies: opt.Copies, Counts: opt.Counts,
+		Parts: opt.Parts, PartPlate: r.Plate})
 	sliced := *slicing
 	sliced.FinishedAt = time.Now()
 	if err != nil {
@@ -764,6 +810,10 @@ func (s *Sender) Commit(ctx context.Context, id string) (Result, error) {
 		return r, err
 	}
 	remote := RemoteName(p, out.Name, r.Plate)
+	if opt.TaskPlate > 0 { // not the whole plate: a name of its own
+		name, ext, _ := strings.Cut(remote, ".")
+		remote = fmt.Sprintf("%s_part%d.%s", name, max(1, opt.TaskPlate/1000), ext)
+	}
 	s.jobs.Sending(printerID, remote)
 	task := &printer.StorageTask{Kind: "upload", Title: "send " + remote, Total: 1, TotalBytes: info.Size(),
 		Current: remote, StartedAt: time.Now()}
@@ -797,10 +847,16 @@ func (s *Sender) Commit(ctx context.Context, id string) (Result, error) {
 	if link.Plan.PlateName = projects.PlateName(projects.MetaOf(f), r.Plate); link.Plan.PlateName == "" {
 		link.Plan.PlateName = projects.PlateName(out.Meta, r.Plate)
 	}
+	if len(opt.Parts) > 0 {
+		link.Plan.PlateName = strings.TrimSpace(link.Plan.PlateName + " (only " + opt.Only + ")")
+	}
 	if opt.TaskID > 0 {
 		link.Run, link.TaskID, link.Plate, link.Pieces, link.Kinds = 0, opt.TaskID, r.Plate, opt.Pieces, opt.Counts
 		if mix := projects.MetaOf(f).Mix; mix != nil && len(opt.Counts) > 0 {
 			link.KindG = mix.PieceGrams()
+		}
+		if opt.TaskPlate > 0 {
+			link.Plate = opt.TaskPlate
 		}
 	}
 	s.jobs.Expect(printerID, link)

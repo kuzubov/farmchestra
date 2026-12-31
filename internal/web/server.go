@@ -864,6 +864,9 @@ func (s *Server) handleBedClear(w http.ResponseWriter, r *http.Request) {
 		Kinds []int `json:"kinds"`
 		// Force: a person looked, the printer is not asked what it sees.
 		Force bool `json:"force"`
+		// Parts: only these things of the finished print are bad (keys of
+		// GET /api/jobs/{id}/parts); the task prints them again.
+		Parts []string `json:"parts"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req) // the body is optional
 	if s.plates != nil && req.Force {
@@ -879,6 +882,19 @@ func (s *Server) handleBedClear(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "code": code})
 			return
 		}
+	}
+	if len(req.Parts) > 0 {
+		st, _ := s.hub.Get(r.PathValue("id"))
+		if st.BedJob == nil || s.queue == nil {
+			writeError(w, http.StatusConflict, jobs.ErrNotFinished.Error())
+			return
+		}
+		// Marked before (the bed was asked about again): only the bed is left.
+		if _, err := s.queue.MarkParts(r.Context(), st.BedJob.JobID, req.Parts, req.Reason, true); err != nil && !errors.Is(err, store.ErrPartsBad) {
+			partsError(w, err)
+			return
+		}
+		req.Rejected, req.Reason = false, ""
 	}
 	if err := s.bed.BedClear(r.Context(), r.PathValue("id"), req.Reason, req.Rejected, req.Good, req.Kinds); err != nil {
 		code := http.StatusNotFound
@@ -955,9 +971,22 @@ func (s *Server) handleJobBad(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Reason  string `json:"reason"`
 			Reprint bool   `json:"reprint"`
+			// Parts: only these things of the print are bad.
+			Parts []string `json:"parts"`
 		}
 		if json.NewDecoder(r.Body).Decode(&req) != nil {
 			writeError(w, http.StatusBadRequest, "need {reason, reprint}")
+			return
+		}
+		if len(req.Parts) > 0 {
+			if !s.queueReady(w) {
+				return
+			}
+			if _, err := s.queue.MarkParts(r.Context(), id, req.Parts, req.Reason, req.Reprint); err != nil {
+				partsError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 			return
 		}
 		err = s.bed.MarkBad(r.Context(), id, req.Reason, req.Reprint)

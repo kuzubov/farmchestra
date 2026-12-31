@@ -751,6 +751,15 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 		}
 		in = laid
 	}
+	only := 0 // the one plate to slice
+	if len(ch.Parts) > 0 {
+		some := work + "_parts.3mf"
+		defer os.Remove(some)
+		if err := keepParts(in, some, ch.PartPlate, ch.Parts); err != nil {
+			return work, nil, slicer.Result{}, nil, err
+		}
+		in, only = some, ch.PartPlate
+	}
 	base := Slug(outputBase(f.Path))
 	if base == "" {
 		base = "print"
@@ -764,7 +773,7 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 	if to != "" {
 		target = to
 	}
-	res, err := slicer.Slice(ctx, m.slicing.paths, use, in, work, base, wantsSliced3MF(target))
+	res, err := slicer.SlicePlate(ctx, m.slicing.paths, use, in, work, base, wantsSliced3MF(target), only)
 	if err != nil {
 		var fail *slicer.Failure
 		if use == "bambu" && kind != "send" && errors.As(err, &fail) && fail.Code == codeSlicing && len(fail.Reasons) == 0 {
@@ -794,10 +803,12 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 		return work, nil, res, nil, err
 	}
 	outs, _, err = readOutputs(work, f)
-	if err == nil && colours == nil && use == "bambu" && len(meta.Filaments) > 1 {
+	if err == nil && colours == nil && use == "bambu" && len(meta.Filaments) > 1 && only == 0 {
 		colours, outs, err = m.checkColours(ctx, p, f, in, work, base, wantsSliced3MF(target), outs)
 	}
-	if err == nil && ch.Switch != nil {
+	if err == nil && only > 0 {
+		err = checkParts(outs, only)
+	} else if err == nil && ch.Switch != nil {
 		err = checkSwitched(outs, f)
 	}
 	if err == nil && (ch.Copies > 1 || len(ch.Counts) > 0) {

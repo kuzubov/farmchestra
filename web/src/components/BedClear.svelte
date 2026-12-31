@@ -2,11 +2,11 @@
   // The print on the bed of a printer and the user's "Bed is clear" confirmation.
   import { say } from '../lib/lang';
   import { bedClear } from '../lib/api';
-  import { defects } from '../lib/defects';
   import { farmState } from '../lib/format';
   import { toast } from '../lib/toasts.svelte';
   import type { Status } from '../lib/types';
   import StopReason from './StopReason.svelte';
+  import BadPrint from './BadPrint.svelte';
 
   let { p }: { p: Status } = $props();
   let busy = $state(false);
@@ -29,11 +29,11 @@
     canceled: say('stopped by a person'),
   };
 
-  // A finished print a person found bad: what is wrong (lib/defects), then it is printed again.
+  // A finished print a person found bad, all of it or some things on the plate: a window asks (BadPrint),
+  // then it is printed again.
   let rejecting = $state(false);
-  let defect = $state('');
-  let ownDefect = $state('');
-  const rejectWhy = $derived(defect === '__other' ? ownDefect.trim() : defect);
+  let rejectWhy = $state('');
+  let badParts = $state<string[] | undefined>();
   // Start over only when another print is on the bed (not on every status update).
   let rejectFor: number | undefined;
   $effect.pre(() => {
@@ -41,8 +41,8 @@
     if (id !== rejectFor) {
       rejectFor = id;
       rejecting = false;
-      defect = '';
-      ownDefect = '';
+      rejectWhy = '';
+      badParts = undefined;
     }
   });
 
@@ -85,14 +85,21 @@
     }
   });
 
-  async function clear(e: Event, rejected = false, force = false) {
-    e.preventDefault();
-    e.stopPropagation();
+  function mark(reason: string, parts?: string[]) {
+    rejectWhy = reason;
+    badParts = parts;
+    void clear(undefined, true);
+  }
+
+  async function clear(e: Event | undefined, rejected = false, force = false) {
+    e?.preventDefault();
+    e?.stopPropagation();
     busy = true;
+    const only = rejected ? badParts : undefined; // the state is reset when the bed is clear
     try {
-      await bedClear(p.id, rejected ? rejectWhy : stopped ? reason : '', rejected, pieces && !kinds.length && !rejected ? (good ?? 0) : undefined, kinds.length && !rejected ? kindsGood.map((n) => n ?? 0) : undefined, force);
+      await bedClear(p.id, rejected ? rejectWhy : stopped ? reason : '', rejected, pieces && !kinds.length && !rejected ? (good ?? 0) : undefined, kinds.length && !rejected ? kindsGood.map((n) => n ?? 0) : undefined, force, only);
       refused = null;
-      toast('ok', rejected ? say`#${p.label}: marked bad, the plate is back in the queue` : say`#${p.label}: ready for the next print`);
+      toast('ok', rejected ? (only ? say`#${p.label}: the bad ones are in the queue again, without the rest of the plate` : say`#${p.label}: marked bad, the plate is back in the queue`) : say`#${p.label}: ready for the next print`);
     } catch (err) {
       const code = (err as { code?: string }).code;
       if (code === 'bed_not_clear' || code === 'bed_unknown') {
@@ -131,31 +138,6 @@
       </span>
     {/if}
     {#if stopped}{#key p.bed_job.job_id}<StopReason bind:value={reason} />{/key}{/if}
-    {#if rejecting}
-      <span class="reject">
-        <select bind:value={defect} onclick={(e) => e.stopPropagation()}>
-          <option value="" disabled>What is wrong?</option>
-          {#each defects as d}<option value={d}>{say(d)}</option>{/each}
-          <option value="__other">Other...</option>
-        </select>
-        {#if defect === '__other'}
-          <input
-            type="text"
-            maxlength="500"
-            placeholder="What is wrong?"
-            bind:value={ownDefect}
-            onclick={(e) => e.stopPropagation()}
-          />
-        {/if}
-        <button
-          class="danger solid"
-          disabled={busy || !rejectWhy}
-          title="The print is kept as bad; a queue plate is printed again"
-          onclick={(e) => clear(e, true)}>{busy ? '...' : say('Bad, bed is clear')}</button
-        >
-        <button onclick={(e) => (e.stopPropagation(), (rejecting = false))}>Cancel</button>
-      </span>
-    {:else}
       {#if kinds.length}
         {#each kinds as k, i (i)}
           {#if k.pieces}
@@ -206,17 +188,16 @@
           onclick={(e) => (e.stopPropagation(), (rejecting = true))}>{pieces ? say('All bad') : say('Print is bad')}</button
         >
       {/if}
-    {/if}
   </div>
+  {#if rejecting}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div onclick={(e) => e.stopPropagation()}>
+      <BadPrint title={`#${p.label} ${p.bed_job.name}`} job={p.bed_job.job_id} onmark={mark} onclose={() => (rejecting = false)} />
+    </div>
+  {/if}
 {/if}
 
 <style>
-  .reject {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-  }
   .good {
     display: inline-flex;
     align-items: center;

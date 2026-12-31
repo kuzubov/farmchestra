@@ -411,7 +411,7 @@
         toast('error', say`No slot is free for ${plan.unplaced.join(', ')}`, 8000);
         return;
       }
-      await callOperator({ printer_id: p.id, task_id: t.id, task_name: t.name, plate: pc.plate, items: plan.items });
+      await callOperator({ printer_id: p.id, task_id: t.id, task_name: t.name, plate: t.plates.find((x) => x.plate === pc.plate)?.of ?? pc.plate, items: plan.items });
       const what = plan.items.map((i) => `${i.material} ${colourName(i.color_name, i.color)} -> ${i.slot_name}`).join(', ');
       toast('ok', say`Operator called to #${p.label}: ${what}${plan.unplaced.length ? `; no slot for ${plan.unplaced.join(', ')}` : ''}`, 8000);
     } catch (err) {
@@ -458,9 +458,26 @@
     return h >= 23 || h < 7;
   };
 
+  // partNames: what a plate that prints only some things of another one again prints.
+  function partNames(p: QueueTask['plates'][number]): string {
+    const l = (p.parts ?? []).map((x) => x.label);
+    return l.length > 5 ? say`${l.slice(0, 4).join(', ')} and ${l.length - 4} more` : l.join(', ');
+  }
+
+  // plateNo is the number of a plate for people: those that print only some things again have big ones of their own.
+  function plateNo(t: QueueTask, plate: number): string {
+    const part = t.plates.find((p) => p.plate === plate && p.of);
+    return part ? say`${part.of} (only ${partNames(part)})` : String(plate);
+  }
+
+  // The plates in the order of the project; one that prints some things again comes after its whole plate.
+  const byPlate = (t: QueueTask) => [...t.plates].sort((a, b) => (a.of ?? a.plate) - (b.of ?? b.plate) || a.plate - b.plate);
+
   // plateText names a plate of a task: its number and, when the slicer project
   // gives one, its name.
   function plateText(t: QueueTask, plate: number, name?: string): string {
+    const part = t.plates.find((p) => p.plate === plate && p.of);
+    if (part) return say`plate ${part.of}: only ${partNames(part)}`;
     const n = name || t.plates.find((p) => p.plate === plate)?.name;
     return n ? say`plate ${plate} (${n})` : say`plate ${plate}`;
   }
@@ -1169,9 +1186,9 @@
         <tr><th>Plate</th><th title={t.pieces ? say('Finished products one print gives') : undefined}>{t.pieces ? say('Products per plate') : say('Pieces')}</th><th>Time</th><th>Filament</th><th>{t.pieces ? say('Products needed') : say('Needed')}</th><th>{t.pieces ? say('Good') : say('Done')}</th><th>Left</th><th>Description</th><th>Printing</th></tr>
       </thead>
       <tbody>
-        {#each t.plates as p (p.plate)}
+        {#each byPlate(t) as p (p.plate)}
           <tr class:complete={p.done >= p.copies}>
-            <td>{p.plate}</td>
+            <td>{p.of ?? p.plate}</td>
             {#if t.pieces}
               <td>
                 {#if t.auto_copies}
@@ -1213,7 +1230,7 @@
             </td>
             <td>{p.left || ''}{#if p.extra}<span class="dim small" title="More than needed: the last plates are printed full">&nbsp;+{p.extra} extra</span>{/if}</td>
             <td class="desc">
-              {#if !p.models.length}<span class="bad">no printer can print this plate</span>{:else}{p.name ?? ''}{/if}
+              {#if !p.models.length}<span class="bad">no printer can print this plate</span>{:else if p.of}<b>only {partNames(p)}</b> <span class="dim small">printed again, came out bad</span>{:else}{p.name ?? ''}{/if}
             </td>
             <td class="prog">
               {#each bars.filter((b) => b.plate === p.plate) as b (b.printer_id)}
@@ -1256,7 +1273,7 @@
                 >{/if}
               {#if pl.note}<span class="warn">- {serverText(pl.note)}</span>{/if}
               {#if !pl.exact}<span class="dim">- a good split, maybe not the best</span>{/if}
-              {#if pl.unknown?.length}<span class="warn">- not sliced yet, left out: {pl.unknown.map((n) => say`plate ${n}`).join(', ')}</span>{/if}
+              {#if pl.unknown?.length}<span class="warn">- not sliced yet, left out: {pl.unknown.map((n) => say`plate ${plateNo(t, n)}`).join(', ')}</span>{/if}
             </div>
             {#each pl.printers as pp (pp.printer_id)}
               <div class="plan-row">
@@ -1264,7 +1281,7 @@
                 <span class="dim">{new Date(pp.free_at).getTime() <= Date.now() + 60000 ? say('free now') : say`free ${endText(pp.free_at)}`}:</span>
                 {#if pp.plates.length}
                   {#each pp.plates.slice(0, planShown) as x, i (i)}<span title={`${endText(x.start_at)} - ${endText(x.end_at)}`}
-                      >{i ? (t.pieces ? ' + ' : ' > ') : ''}{waits(pp, i) ? say`from ${endText(x.start_at)}: ` : ''}{t.pieces ? (t.plates.length > 1 ? say`plate ${x.plate}: ${x.pieces}` : x.pieces) : x.plate}</span
+                      >{i ? (t.pieces ? ' + ' : ' > ') : ''}{waits(pp, i) ? say`from ${endText(x.start_at)}: ` : ''}{t.pieces ? (t.plates.length > 1 ? say`plate ${x.plate}: ${x.pieces}` : x.pieces) : plateNo(t, x.plate)}</span
                     >{/each}
                   {#if pp.plates.length > planShown}<span class="dim">and {pp.plates.length - planShown} more plates{t.pieces ? say`, ${pp.plates.reduce((n, x) => n + (x.pieces ?? 0), 0)} in all` : ''}</span>{/if}
                   {#if t.pieces}{pp.plates.length === 1 && pp.plates[0].pieces === 1 ? say('product') : say('products')}{/if}
@@ -1473,7 +1490,7 @@
   <BadPrint
     title={`${bt.name}`}
     task={bt.id}
-    plates={bt.plates.map((p) => ({ plate: p.plate, name: p.name, copies: p.copies, done: p.done }))}
+    plates={byPlate(bt).map((p) => ({ plate: p.plate, name: p.of ? plateText(bt, p.plate) : p.name, copies: p.copies, done: p.done }))}
     plate={badFor.plate}
     onclose={(changed) => {
       badFor = null;
@@ -1500,7 +1517,7 @@
           <button title="A copy turned out bad after it left the bed" onclick={() => (badFor = { t })}>Found a bad one</button>
           {#if !t.kinds}<button
             title={t.pieces ? say('Print until one more product is made') : say('Print one more set')}
-            onclick={() => act(() => Promise.all(t.plates.map((p) => setTaskPlate(t.id, p.plate, p.copies + 1, p.done))))}
+            onclick={() => act(() => Promise.all(t.plates.filter((p) => !p.of).map((p) => setTaskPlate(t.id, p.plate, p.copies + 1, p.done))))}
             
             >{t.pieces ? say('One more product') : say('One more set')}</button
           >{/if}

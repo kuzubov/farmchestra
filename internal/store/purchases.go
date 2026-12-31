@@ -442,6 +442,8 @@ type CostJob struct {
 	PhotoID     int64  // the end-of-print photo, 0 = none
 	Plate       int    // plate of the project file printed, 0 = unknown
 	PlateName   string
+	Only        bool    // printed only some things of the plate again
+	BadShare    float64 // part of the material in things found bad, 0 = none
 	// A print of a series: the products on its plate and the good ones, and of
 	// a mixed one those of every kind.
 	Pieces, Good int
@@ -488,7 +490,8 @@ func (s *Store) CostJobs(ctx context.Context, from, to time.Time) ([]CostJob, er
 		COALESCE(p.name, d.name, ''), j.project_id > 0 AND p.id IS NULL,
 		COALESCE(c.name, d.category, ''), COALESCE(p.kind, d.kind, '') = 'one_off',
 		COALESCE((SELECT MIN(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0), j.plate, j.plate_name,
-		j.pieces, j.good, j.end_progress, j.kinds, j.task_id
+		j.pieces, j.good, j.end_progress, j.kinds, j.task_id, j.task_plate > 1000,
+		COALESCE((SELECT SUM(b.share) FROM bad_parts b WHERE b.job_id = j.id), 0)
 		FROM print_jobs j
 		LEFT JOIN projects p ON p.id = j.project_id
 		LEFT JOIN deleted_projects d ON d.project_id = j.project_id
@@ -505,7 +508,7 @@ func (s *Store) CostJobs(ctx context.Context, from, to time.Time) ([]CostJob, er
 		var task int64
 		if err := rows.Scan(&j.ID, &j.PrinterID, &j.Name, &a, &b, &j.Result, &j.Rejected, &j.ProjectID, &j.ProjectPath,
 			&j.ProjectName, &j.ProjectGone, &j.Category, &j.OneOff, &j.PhotoID, &j.Plate, &j.PlateName,
-			&j.Pieces, &j.Good, &j.Progress, &kindText, &task); err != nil {
+			&j.Pieces, &j.Good, &j.Progress, &kindText, &task, &j.Only, &j.BadShare); err != nil {
 			return nil, err
 		}
 		j.Kinds = kinds.read(kindText, task)
