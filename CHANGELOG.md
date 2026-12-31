@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-31
+
 - Wipe tower check: a tower inside the opening of a part (a frame, a ring) is no longer reported as standing on the part. The farm looks at the real
   ground of the part with its openings, not at the line around it.
 
@@ -269,6 +271,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.5.2]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.2
 [1.5.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.1
 [1.5.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.0
 [1.4.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.4.0
