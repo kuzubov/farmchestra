@@ -860,6 +860,9 @@
   </div>
 {/if}
 
+{#if !q && !loadError}
+  <p class="dim">Loading the queue... Right after a start of the farm this can take a minute.</p>
+{/if}
 {#if q && open.length === 0}
   <p class="dim">The queue is empty. Add a task here or with "Queue..." at a variant on a product page.</p>
 {/if}

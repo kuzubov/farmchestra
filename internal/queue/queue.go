@@ -727,6 +727,9 @@ func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
 	out := &Overview{Tasks: []TaskView{}, Night: nw, Hours: hours}
 	for _, t := range tasks {
 		s, err := q.taskState(ctx, t, printing[t.ID])
+		if ctx.Err() != nil {
+			return nil, ctx.Err() // the page is gone; a part of the queue is no answer
+		}
 		if err != nil {
 			q.log.Warn("queue task", "task", t.ID, "err", err)
 			continue

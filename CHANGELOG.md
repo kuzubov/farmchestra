@@ -4,6 +4,9 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- The farm is ready within seconds after a start: what was read from the sliced files is kept. Before, the Queue page stayed blank for up to a minute
+  while they were all read again; it now also says that it is loading.
+
 ## [1.5.0] - 2026-12-31
 
 - What the slicer says about a project is shown, on the project page and in the queue: its own reason instead of "Failed slicing the model", and its

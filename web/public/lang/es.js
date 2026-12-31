@@ -1770,6 +1770,7 @@ window.farmText = {
   "short {0}": "faltan {0}",
   "{0} any colour <0/>": "{0} cualquier color <0/>",
   "of {0} (all colours)": "de {0} (todos los colores)",
+  "Loading the queue... Right after a start of the farm this can take a minute.": "Cargando la cola... Justo despu\u00e9s de iniciar la granja puede tardar un minuto.",
   "The queue is empty. Add a task here or with \"Queue...\" at a variant on a product page.": "La cola est\u00e1 vac\u00eda. A\u00f1ade una tarea aqu\u00ed o con \"Cola...\" en una variante de la p\u00e1gina de un producto.",
   "Filament rule": "Regla de filamento",
   "night": "noche",

@@ -1770,6 +1770,7 @@ window.farmText = {
   "short {0}": "mancano {0}",
   "{0} any colour <0/>": "{0} qualsiasi colore <0/>",
   "of {0} (all colours)": "di {0} (tutti i colori)",
+  "Loading the queue... Right after a start of the farm this can take a minute.": "Caricamento della coda... Subito dopo l'avvio della farm pu\u00f2 richiedere un minuto.",
   "The queue is empty. Add a task here or with \"Queue...\" at a variant on a product page.": "La coda \u00e8 vuota. Aggiungi un'attivit\u00e0 qui o con \"Coda...\" su una variante nella pagina di un prodotto.",
   "Filament rule": "Regola del filamento",
   "night": "notte",

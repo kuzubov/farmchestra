@@ -842,6 +842,54 @@ func (m *Manager) SliceNow(ctx context.Context, p *store.Project, f store.Projec
 	return work, outs, nil
 }
 
+// metasFile keeps what was read from the print files of a slicing folder:
+// reading them all again took the farm most of a minute at every start.
+const metasFile = "metas.json"
+
+type keptMeta struct {
+	Size    int64     `json:"size"`
+	ModTime time.Time `json:"mod_time"`
+	Meta    Meta      `json:"meta"`
+}
+
+// readMetas fills in path and Meta of the print files in dir, from metasFile
+// for those that have not changed since.
+func readMetas(dir string, outs []Output) {
+	file := filepath.Join(dir, metasFile)
+	kept := map[string]keptMeta{}
+	if b, err := os.ReadFile(file); err == nil && json.Unmarshal(b, &kept) != nil {
+		kept = map[string]keptMeta{}
+	}
+	now := map[string]keptMeta{}
+	changed := false
+	for i := range outs {
+		o := &outs[i]
+		o.Path = filepath.Join(dir, o.Name)
+		info, err := os.Stat(o.Path)
+		if err != nil {
+			o.Meta, _ = Read(o.Path) // says what is wrong
+			continue
+		}
+		k, ok := kept[o.Name]
+		if !ok || k.Meta.V != MetaVersion || k.Size != info.Size() || !k.ModTime.Equal(info.ModTime()) {
+			k = keptMeta{Size: info.Size(), ModTime: info.ModTime().UTC()}
+			k.Meta, _ = Read(o.Path)
+			changed = true
+		}
+		o.Meta = k.Meta
+		if k.Meta.Error == "" {
+			now[o.Name] = k
+		}
+	}
+	if !changed || len(now) == 0 {
+		return
+	}
+	if b, err := json.Marshal(now); err == nil {
+		// A half-written file is not readable JSON and is made again.
+		_ = os.WriteFile(file, b, 0o644)
+	}
+}
+
 // readOutputs reads the print files listed in a slicing folder, and sums them
 // up as one Meta with every plate (the objects of each plate come from the
 // slicer project, as G-code does not list them).
@@ -860,10 +908,7 @@ func readOutputs(dir string, f store.ProjectFile) ([]Output, *Meta, error) {
 	for _, pl := range project.Plates {
 		objects[pl.Index] = pl.Objects
 	}
-	for i := range outs {
-		outs[i].Path = filepath.Join(dir, outs[i].Name)
-		outs[i].Meta, _ = Read(outs[i].Path)
-	}
+	readMetas(dir, outs)
 	sort.Slice(outs, func(i, j int) bool { return outs[i].Plate < outs[j].Plate })
 
 	var sum Meta

@@ -1770,6 +1770,7 @@ window.farmText = {
   "short {0}": "es fehlen {0}",
   "{0} any colour <0/>": "{0} beliebige Farbe <0/>",
   "of {0} (all colours)": "von {0} (alle Farben)",
+  "Loading the queue... Right after a start of the farm this can take a minute.": "Die Warteschlange wird geladen... Direkt nach dem Start der Farm kann das eine Minute dauern.",
   "The queue is empty. Add a task here or with \"Queue...\" at a variant on a product page.": "Die Warteschlange ist leer. F\u00fcgen Sie hier einen Auftrag hinzu oder mit \u201eWarteschlange...\u201c bei einer Variante auf einer Produktseite.",
   "Filament rule": "Filamentregel",
   "night": "Nacht",
