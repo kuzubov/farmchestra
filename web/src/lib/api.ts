@@ -1989,6 +1989,7 @@ export interface CostSum {
   failed: number;
   units: number; // good ones: the products of a series one by one, any other print is one
   bad_units: number;
+  parts?: number; // good prints of only some things of a plate, in no units
   grams: number;
   hours: number;
   kwh: number;
@@ -2031,6 +2032,7 @@ export interface CostPlate {
   prints: number;
   good: number;
   units: number;
+  parts?: number;
   grams: number;
   hours: number;
   material: number;

@@ -32,6 +32,14 @@ func TestSummarizeSets(t *testing.T) {
 	if u.Plates != 2 || u.Prints != 5 || u.Good != 3 || u.Failed != 2 || u.Sets != 1 || u.Grams != 65 || u.Hours != 5 {
 		t.Errorf("upper %+v", u)
 	}
+	// A few things of plate 2 printed again: its material counts, no new plate 2.
+	part := job(7, up, 2, "finished", false)
+	part.Only = true
+	grams[7] = 8
+	again := append(jobs[:len(jobs):len(jobs)], job(8, up, 1, "finished", false), part)
+	if p := summarize(partsOf(again, nil, nil), grams, map[string]int{up: 2, low: 3})[1]; p.Sets != 1 || p.Grams != 73 || p.Prints != 7 {
+		t.Errorf("upper with a part print %+v", p)
+	}
 	// Lower has 3 plates, only plate 1 printed: no whole set yet.
 	if l := got[0]; l.Plates != 3 || l.Sets != 0 || l.Good != 1 {
 		t.Errorf("lower %+v", l)

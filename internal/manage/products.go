@@ -42,7 +42,12 @@ type jobPart struct {
 	variant string  // name of the variant
 }
 
+// units of a print of only some things of a plate are none: it completes a
+// plate that is already counted, and its cost belongs to that one.
 func (j jobPart) units() (ok, bad int) {
+	if j.Only {
+		return 0, 0
+	}
 	return units(j.Result, j.Rejected, j.Pieces, j.Good, j.Progress)
 }
 

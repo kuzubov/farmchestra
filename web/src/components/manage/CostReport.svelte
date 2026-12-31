@@ -81,6 +81,8 @@
   }
   const kg = fmtWeight;
   const hours = fmtHours;
+  // Good prints but those that made only some things of a plate again.
+  const fullGood = (s: { good: number; parts?: number }) => s.good - (s.parts ?? 0);
   function outcome(s: CostSum): string {
     return s.bad_units ? say`${s.units} good, ${s.bad_units} not` : say`${s.units} good`;
   }
@@ -118,7 +120,7 @@
 </script>
 
 {#snippet made(s: CostSum)}
-  {#if s.units !== s.good || s.bad_units !== s.failed}<div class="dim small">{outcome(s)}</div>{/if}
+  {#if s.units !== fullGood(s) || s.bad_units !== s.failed}<div class="dim small">{outcome(s)}</div>{/if}
 {/snippet}
 
 <div class="bar">
@@ -205,7 +207,7 @@
     </div>
     <div class="tile">
       <div class="v">{t.units ? money(t.per_good) : '-'}</div>
-      <div class="k">{t.units === t.good ? say('per good print') : say('per good print or product')}</div>
+      <div class="k">{t.units === fullGood(t) ? say('per good print') : say('per good print or product')}</div>
       <div class="s dim">
         failed prints included{#if t.units && report.idle_cost > 0}; {money(report.per_good_with_idle)} with idle{/if}
       </div>
@@ -316,7 +318,7 @@
                       <td></td>
                       <td>
                         {pl.plate ? say`Plate ${pl.plate}` : say('Plate not known')}{#if pl.name}<span class="dim"> {pl.name}</span>{/if}
-                        <span class="dim small"> &middot; {pl.units === pl.good ? say`${pl.good} good of ${pl.prints}` : say`${pl.units} good products from ${plural(pl.prints, '{0} print', '{0} prints')}`}</span>
+                        <span class="dim small"> &middot; {pl.units === fullGood(pl) ? say`${pl.units} good of ${pl.prints - (pl.parts ?? 0)}` : say`${pl.units} good products from ${plural(pl.prints, '{0} print', '{0} prints')}`}</span>
                       </td>
                       <td></td>
                       {#if pl.units}
@@ -338,7 +340,7 @@
                         {#if pr.photo_id}<a href={photo(pr.photo_id)} target="_blank" rel="noopener"><img src={photo(pr.photo_id)} alt="" loading="lazy" /></a>{/if}
                       </td>
                       <td>
-                        <div>{when(pr.end)} &middot; printer {pr.label} &middot; <span class:bad-txt={pr.good === 0}>{pr.good && (pr.units !== pr.good || pr.bad_units) ? outcome(pr) : result(pr)}</span>{#if !pr.good && (pr.units || pr.bad_units > 1)}: {outcome(pr)}{/if}{#if pr.shared}<span class="dim small"> &middot; {say('its part of a shared plate')}</span>{/if}</div>
+                        <div>{when(pr.end)} &middot; printer {pr.label} &middot; <span class:bad-txt={pr.good === 0}>{pr.good && (pr.units !== fullGood(pr) || pr.bad_units) ? outcome(pr) : result(pr)}</span>{#if !pr.good && (pr.units || pr.bad_units > 1)}: {outcome(pr)}{/if}{#if pr.shared}<span class="dim small"> &middot; {say('its part of a shared plate')}</span>{/if}</div>
                         <div class="fils">
                           {#each pr.filaments as f, i (i)}
                             <span class="fil" title={`${f.material}: ${fmtNum(f.per_kg, 2)} ${cur}/kg${f.guessed ? say(' (assumed price)') : ''}`}>

@@ -129,8 +129,11 @@ type CostSum struct {
 	Failed int `json:"failed"` // failed, canceled, found bad, unknown end
 	// Units and BadUnits: the finished products of a series one by one, any
 	// other print is one.
-	Units    int     `json:"units"`
-	BadUnits int     `json:"bad_units"`
+	Units    int `json:"units"`
+	BadUnits int `json:"bad_units"`
+	// Parts of the good prints made only some things of a plate again: no
+	// units, their cost belongs to the plate they complete.
+	Parts    int     `json:"parts,omitempty"`
 	Grams    float64 `json:"grams"`
 	Hours    float64 `json:"hours"`
 	KWh      float64 `json:"kwh"`
@@ -150,6 +153,7 @@ func (s *CostSum) add(o CostSum) {
 	s.Failed += o.Failed
 	s.Units += o.Units
 	s.BadUnits += o.BadUnits
+	s.Parts += o.Parts
 	s.Grams += o.Grams
 	s.Hours += o.Hours
 	s.KWh += o.KWh
@@ -207,6 +211,7 @@ type CostPlate struct {
 	Prints   int     `json:"prints"`
 	Good     int     `json:"good"`
 	Units    int     `json:"units"`
+	Parts    int     `json:"parts,omitempty"` // see CostSum
 	Grams    float64 `json:"grams"`
 	Hours    float64 `json:"hours"`
 	Material float64 `json:"material"`
@@ -499,6 +504,9 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 		c.Units, c.BadUnits = j.units()
 		if wentWell(j.Result, j.Rejected, j.Pieces, j.Good) {
 			c.Good = 1
+			if j.Only {
+				c.Parts = 1
+			}
 		} else {
 			c.Failed = 1
 		}
@@ -562,15 +570,17 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 			plates[v] = map[int]*CostPlate{}
 		}
 		pl := plates[v][j.Plate]
-		if j.Only {
-			pl = &CostPlate{} // no whole plate: it says nothing of what one costs
-		} else if pl == nil {
-			pl = &CostPlate{Plate: j.Plate, Name: j.PlateName}
+		if pl == nil {
+			pl = &CostPlate{Plate: j.Plate}
 			plates[v][j.Plate] = pl
+		}
+		if pl.Name == "" && !j.Only { // that of a part print names the parts
+			pl.Name = j.PlateName
 		}
 		pl.Prints++
 		pl.Good += c.Good
 		pl.Units += c.Units
+		pl.Parts += c.Parts
 		pl.Grams += c.Grams
 		pl.Hours += c.Hours
 		pl.Material += c.Material

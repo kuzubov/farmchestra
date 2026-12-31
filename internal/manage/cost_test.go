@@ -94,3 +94,46 @@ func TestCopyCost(t *testing.T) {
 		t.Fatalf("whole copies %+v", v.Copy)
 	}
 }
+
+// A print of only some things of a plate is no plate of its own: its cost goes
+// to the plate it completes.
+func TestCostPartPrint(t *testing.T) {
+	st, m := open(t)
+	ctx := context.Background()
+	pc := printer.Config{ID: "p1", Label: "2", Brand: "bambu", Model: "Bambu Lab H2S", Host: "10.0.0.2"}
+	if err := st.ResolvePrinter(ctx, &pc); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local)
+	for i, x := range []struct {
+		task  int
+		name  string
+		grams float64
+	}{{13, "cutter_13", 80}, {1013, "cutter_13 (only X)", 40}} {
+		j := &store.Job{PrinterID: pc.ID, Name: "x", TaskPlate: x.task, StartedAt: start.Add(time.Duration(i) * 3 * time.Hour)}
+		if err := st.StartJob(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetJobPlan(ctx, j.ID, store.JobPlan{Plate: 13, PlateName: x.name,
+			Filaments: []store.JobFilament{{Filament: 1, Type: "PLA", Color: "#FFFFFF", EstG: x.grams}}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.EndJob(ctx, j.ID, "finished", "", j.StartedAt.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetJobOutcome(ctx, j.ID, 0, -1, 100, []store.JobFilament{{Filament: 1, UsedG: x.grams, UsedSource: "slicer"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := m.Cost(ctx, start.Add(-time.Hour), start.Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := r.Total; s.Prints != 2 || s.Good != 2 || s.Units != 1 || s.Parts != 1 || !near(s.Grams, 120) || !near(s.PerGood, s.Total) {
+		t.Fatalf("total %+v", s)
+	}
+	pl := r.Projects[0].Variants[0].Plates
+	if len(pl) != 1 || pl[0].Plate != 13 || pl[0].Name != "cutter_13" || pl[0].Units != 1 || !near(pl[0].Grams, 120) {
+		t.Fatalf("plates %+v", pl)
+	}
+}
