@@ -10,7 +10,8 @@ import (
 )
 
 // SummaryCount is what a set of prints made: prints, good and failed ones,
-// filament and printer hours, and whole sets (every plate printed well).
+// filament and printer hours, and whole sets (every plate printed well; the
+// good products of a series count one by one).
 type SummaryCount struct {
 	Prints int     `json:"prints"`
 	Good   int     `json:"good"`
@@ -89,10 +90,27 @@ func (m *Manager) Summary(ctx context.Context, projectID int64) (*ProductSummary
 	for _, u := range uses {
 		grams[u.JobID] += u.Grams
 	}
-	byProject := map[int64][]store.CostJob{}
-	for _, j := range jobs {
+	products, err := m.store.ProjectInfos(ctx)
+	if err != nil {
+		return nil, err
+	}
+	files := map[int64]map[string]int{}
+	byProject := map[int64][]jobPart{}
+	for _, j := range partsOf(jobs, products, func(id int64) map[string]int {
+		if files[id] == nil {
+			files[id] = m.slicerPlates(ctx, id)
+		}
+		return files[id]
+	}) {
 		if j.ProjectID > 0 {
 			byProject[j.ProjectID] = append(byProject[j.ProjectID], j)
+		}
+	}
+	// The plate the farm made for a mixed series tells what it printed itself.
+	for _, j := range jobs {
+		if j.ProjectID == projectID && len(j.Kinds) > 0 {
+			j.Kinds = nil
+			byProject[projectID] = append(byProject[projectID], partsOf([]store.CostJob{j}, nil, nil)...)
 		}
 	}
 
@@ -130,9 +148,9 @@ func (m *Manager) Summary(ctx context.Context, projectID int64) (*ProductSummary
 }
 
 // summarize groups the prints of one project by variant. A set is one good
-// print of every plate of the variant: the fewest good prints of a plate.
+// print of every plate of the variant: the fewest good ones of a plate.
 // plates gives the plates of each slicer project by path (nil = not known).
-func summarize(jobs []store.CostJob, grams map[int64]float64, plates map[string]int) []SummaryVariant {
+func summarize(jobs []jobPart, grams map[int64]float64, plates map[string]int) []SummaryVariant {
 	type acc struct {
 		v      *SummaryVariant
 		good   map[int]int
@@ -141,7 +159,7 @@ func summarize(jobs []store.CostJob, grams map[int64]float64, plates map[string]
 	vars := map[string]*acc{}
 	var names []string
 	for _, j := range jobs {
-		name := variantOf(j.ProjectPath, j.Name)
+		name := j.variant
 		a := vars[name]
 		if a == nil {
 			a = &acc{v: &SummaryVariant{Name: name}, good: map[int]int{}}
@@ -150,15 +168,17 @@ func summarize(jobs []store.CostJob, grams map[int64]float64, plates map[string]
 		}
 		v := a.v
 		v.Prints++
-		if j.Result == "finished" && !j.Rejected {
+		if wentWell(j.Result, j.Rejected, j.Pieces, j.Good) {
 			v.Good++
-			a.good[j.Plate]++
 		} else {
 			v.Failed++
 		}
-		v.Grams += grams[j.ID]
+		if n, _ := j.units(); n > 0 {
+			a.good[j.Plate] += n
+		}
+		v.Grams += grams[j.ID] * j.share
 		if !j.Start.IsZero() && j.End.After(j.Start) {
-			v.Hours += j.End.Sub(j.Start).Hours()
+			v.Hours += j.End.Sub(j.Start).Hours() * j.share
 		}
 		if j.End.After(v.Last) {
 			v.Last = j.End

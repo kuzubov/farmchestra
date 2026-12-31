@@ -17,11 +17,12 @@
     listSeries,
     projectThumbURL,
     seriesForecast,
+    seriesScrap,
     setTaskKind,
     setTaskPlate,
     updateSeries,
   } from '../lib/api';
-  import type { ColorRule, FarmHours, PerPlate, ProjectSummary, QueueTask, Series, SeriesForecast, Variant } from '../lib/api';
+  import type { ColorRule, FarmHours, ForecastRow, Scrap, PerPlate, ProjectSummary, QueueTask, Series, SeriesForecast, Variant } from '../lib/api';
   import { dayTime, displayName, fmtMinutes } from '../lib/format';
   import { live } from '../lib/live.svelte';
   import { projectHref, queueTaskHref } from '../lib/router.svelte';
@@ -86,6 +87,7 @@
     auto: boolean; // the farm lays out copies of the project
     copies: number; // at most this many on a plate (0 = not chosen: the full plate)
     spare: number; // percent expected bad
+    scrap: Scrap | null; // what came out bad in its last series
     fc: SeriesForecast | null;
     fcError: string;
   }
@@ -96,7 +98,7 @@
   let nextKey = 1;
 
   function emptyRow(): Row {
-    return { key: nextKey++, project: 0, variant: '', pieces: 10, colors: 'file', variants: [], per: {}, auto: true, copies: 0, spare: 0, fc: null, fcError: '' };
+    return { key: nextKey++, project: 0, variant: '', pieces: 10, colors: 'file', variants: [], per: {}, auto: true, copies: 0, spare: 0, scrap: null, fc: null, fcError: '' };
   }
 
   async function openForm(from: Partial<Row>[] = [{}], head: Partial<typeof draft> = {}) {
@@ -136,6 +138,11 @@
       v = r.variant;
     const last = r.from ?? (await lastPerPlate(pid, v).catch((): PerPlate => ({})));
     if (r.project !== pid || r.variant !== v) return;
+    r.scrap = null;
+    seriesScrap(pid, v).then(
+      (s) => r.project === pid && r.variant === v && (r.scrap = s),
+      () => {},
+    );
     const out: PerPlate = {};
     for (const m of variantOf(r)?.models ?? [])
       if (!m.from) // a switched project keeps the layout of its own model
@@ -194,6 +201,8 @@
           draft.due,
           draft.quiet,
           ...draft.rows.map((r) => !mixed && r.auto && onePlate(r) && [r.key, r.project, r.variant, r.pieces, r.spare, r.per]),
+          // The rows before keep the printers busy.
+          mixed ? 0 : draft.rows.slice(0, -1).map((r) => [r.project, r.variant, r.pieces, r.spare, r.per, r.auto, r.copies]),
         ])
       : '',
   );
@@ -208,15 +217,22 @@
     if (!adding || mixed) return;
     let again = false;
     const only = draft.any ? [] : $state.snapshot(draft.printers);
-    for (const r of draft.rows) {
+    const asked = (r: Row): ForecastRow => ({
+      project_id: r.project,
+      variant: r.variant,
+      pieces: r.pieces,
+      per_plate: $state.snapshot(r.per),
+      spare: r.spare,
+    });
+    for (const [i, r] of draft.rows.entries()) {
       if (!r.auto || !onePlate(r) || !variantOf(r) || !valid(r.pieces) || !spareOk(r) || !perOk(r)) continue;
       try {
         const fc = await seriesForecast({
-          project_id: r.project,
-          variant: r.variant,
-          pieces: r.pieces,
-          per_plate: $state.snapshot(r.per),
-          spare: r.spare,
+          ...asked(r),
+          before: draft.rows
+            .slice(0, i)
+            .filter((b) => variantOf(b) && valid(b.pieces) && spareOk(b) && perOk(b))
+            .map((b) => ({ ...asked(b), copies: b.auto ? (chosen(b)?.copies ?? 0) : 0 })),
           only_printers: only,
           due_at: iso(draft.due) || undefined,
           quiet: draft.quiet,
@@ -233,6 +249,8 @@
     }
     if (again) setTimeout(() => run === forecastRun && void loadForecasts(run), 2000);
   }
+  const readyAt = (at: string) =>
+    hours?.work || draft.quiet || draft.due ? dayTime(at) : say`in ${time((new Date(at).getTime() - Date.now()) / 1000)}`;
   const layoutOk = (r: Row) => !r.auto || (onePlate(r) && r.fc?.state === 'done' && !!chosen(r));
 
   const rowOk = (r: Row) => !!variantOf(r) && valid(r.pieces) && spareOk(r) && (mixed ? onePlate(r) : printOk(r));
@@ -437,6 +455,18 @@
             <span class="dim small">{Math.ceil((r.pieces * 100) / (100 - r.spare))} are printed at first to get {r.pieces} good</span>
           {/if}</label
         >
+        {#if r.scrap?.prints}
+          <div class="line small">
+            <span class="dim"
+              >{r.scrap.bad} of {r.scrap.pieces} came out bad in the last {plural(r.scrap.prints, '{0} print', '{0} prints')} of its series{r.scrap.spare === undefined
+                ? say(', too few to suggest a spare')
+                : ''}</span
+            >
+            {#if r.scrap.spare !== undefined && r.scrap.spare !== r.spare}
+              <button type="button" onclick={() => (r.spare = r.scrap!.spare!)}>Set {r.scrap.spare} %</button>
+            {/if}
+          </div>
+        {/if}
         {#if r.auto && onePlate(r) && !mixed}
           {#if r.fcError}
             <span class="bad small">{r.fcError}</span>
@@ -456,7 +486,9 @@
                         {o === r.fc.options.at(-1) ? say`full plate (${o.copies})` : o.copies}</label
                       ></td
                     >
-                    <td title={fmtDateTime(o.done_at, { year: true })}>{hours?.work || draft.quiet || draft.due ? dayTime(o.done_at) : say`in ${time(o.time_s)}`}</td>
+                    <td title={fmtDateTime(o.done_at, { year: true })}
+                      >{readyAt(o.done_at)}{#if o.first_at}<div class="dim small">if first in the queue: {readyAt(o.first_at)}</div>{/if}</td
+                    >
                     {#if draft.due}<td class:warnt={o.by_due !== undefined && o.by_due < r.pieces}>{o.by_due === undefined ? '' : say`${o.by_due} of ${r.pieces}`}</td>{/if}
                     <td>{o.prints}</td>
                     <td>{time(o.longest_s)}</td>
@@ -466,7 +498,9 @@
               </tbody>
             </table>
             <span class="dim small"
-              >If started now{hours?.work ? say(', next plates only in the working hours') : say(', with no pause between plates')}, not counting what waits in the queue before it{r.fc.offline.length
+              >{r.fc.busy.length
+                ? say`Counted after what the queue${i ? say(' and the products above') : ''} will print before it: ${r.fc.busy.map((b) => say`#${b.label} until ${dayTime(b.until)}`).join(', ')}`
+                : say('Nothing waits in the queue before it')}{hours?.work ? say(', next plates only in the working hours') : say(', with no pause between plates')}{r.fc.offline.length
                 ? say`; not counted because not connected: ${r.fc.offline.map((l) => `#${l}`).join(', ')}`
                 : ''}. Most on one plate: {r.fc.models.map((m) => `${m.model} ${m.max ?? 1}`).join(', ')}.</span
             >

@@ -124,17 +124,21 @@ type FilamentPrice struct {
 
 // CostSum sums up the cost of prints.
 type CostSum struct {
-	Prints   int     `json:"prints"`
-	Good     int     `json:"good"`   // finished and not found bad
-	Failed   int     `json:"failed"` // failed, canceled, found bad, unknown end
+	Prints int `json:"prints"`
+	Good   int `json:"good"`   // finished and not found bad
+	Failed int `json:"failed"` // failed, canceled, found bad, unknown end
+	// Units and BadUnits: the finished products of a series one by one, any
+	// other print is one.
+	Units    int     `json:"units"`
+	BadUnits int     `json:"bad_units"`
 	Grams    float64 `json:"grams"`
 	Hours    float64 `json:"hours"`
 	KWh      float64 `json:"kwh"`
 	Material float64 `json:"material"`
 	Power    float64 `json:"power"`
 	Total    float64 `json:"total"`
-	Waste    float64 `json:"waste"`    // the cost of the prints that were not good
-	PerGood  float64 `json:"per_good"` // total / good prints (the waste included), 0 = no good print
+	Waste    float64 `json:"waste"`    // the cost of what was not good
+	PerGood  float64 `json:"per_good"` // total / units (the waste included), 0 = no good one
 	// Guessed: grams priced by the material average or the default price
 	// (nothing of that material and colour was bought with a price).
 	GuessedG float64 `json:"guessed_g"`
@@ -144,6 +148,8 @@ func (s *CostSum) add(o CostSum) {
 	s.Prints += o.Prints
 	s.Good += o.Good
 	s.Failed += o.Failed
+	s.Units += o.Units
+	s.BadUnits += o.BadUnits
 	s.Grams += o.Grams
 	s.Hours += o.Hours
 	s.KWh += o.KWh
@@ -155,8 +161,8 @@ func (s *CostSum) add(o CostSum) {
 }
 
 func (s *CostSum) finish() {
-	if s.Good > 0 {
-		s.PerGood = s.Total / float64(s.Good)
+	if s.Units > 0 {
+		s.PerGood = s.Total / float64(s.Units)
 	}
 	r2 := func(v *float64) { *v = math.Round(*v*100) / 100 }
 	for _, v := range []*float64{&s.Grams, &s.Hours, &s.KWh, &s.Material, &s.Power, &s.Total, &s.Waste, &s.PerGood, &s.GuessedG} {
@@ -186,18 +192,21 @@ type CostPrint struct {
 	Rejected  bool           `json:"rejected"`
 	PhotoID   int64          `json:"photo_id,omitempty"`
 	Filaments []CostFilament `json:"filaments"`
+	// Shared: other products were on the plate too; the figures are its part.
+	Shared bool `json:"shared,omitempty"`
 	// Metered: the electricity is a meter reading of this print, not hours x power.
 	Metered bool `json:"metered,omitempty"`
 	CostSum
 }
 
-// CostPlate is what one good print of a plate of a variant cost: all its
-// prints (the failed ones too) shared over its good prints.
+// CostPlate is what one good print of a plate of a variant cost (of a series:
+// one product of it): all its prints, the failed ones too, shared over Units.
 type CostPlate struct {
 	Plate    int     `json:"plate"` // 0 = not known
 	Name     string  `json:"name"`
 	Prints   int     `json:"prints"`
 	Good     int     `json:"good"`
+	Units    int     `json:"units"`
 	Grams    float64 `json:"grams"`
 	Hours    float64 `json:"hours"`
 	Material float64 `json:"material"`
@@ -214,7 +223,7 @@ type CostCopy struct {
 	Total    float64 `json:"total"`
 	Plates   int     `json:"plates"` // plates of the variant (its slicer project, else the plates printed)
 	Priced   int     `json:"priced"` // plates with a good print in the period
-	Copies   int     `json:"copies"` // whole copies made in the period (fewest good prints of a plate)
+	Copies   int     `json:"copies"` // whole copies made in the period (fewest units of a plate)
 }
 
 // CostVariant is the prints of one variant (folder) of a project.
@@ -243,8 +252,8 @@ func (v *CostVariant) copyCost(byPlate map[int]*CostPlate, plates int) {
 	r2 := func(x float64) float64 { return math.Round(x*100) / 100 }
 	for i := range v.Plates {
 		pl := &v.Plates[i]
-		if pl.Good > 0 {
-			n := float64(pl.Good)
+		if pl.Units > 0 {
+			n := float64(pl.Units)
 			pl.Grams, pl.Hours, pl.Material, pl.Power, pl.Total = pl.Grams/n, pl.Hours/n, pl.Material/n, pl.Power/n, pl.Total/n
 			c.Grams += pl.Grams
 			c.Hours += pl.Hours
@@ -253,8 +262,8 @@ func (v *CostVariant) copyCost(byPlate map[int]*CostPlate, plates int) {
 			c.Total += pl.Total
 			c.Priced++
 		}
-		if copies < 0 || pl.Good < copies {
-			copies = pl.Good
+		if copies < 0 || pl.Units < copies {
+			copies = pl.Units
 		}
 		pl.Grams, pl.Hours, pl.Material, pl.Power, pl.Total = r2(pl.Grams), r2(pl.Hours), r2(pl.Material), r2(pl.Power), r2(pl.Total)
 	}
@@ -313,7 +322,7 @@ type CostReport struct {
 	IdleCost  float64        `json:"idle_cost"`
 	IdleHours float64        `json:"idle_hours"`
 	// WithIdle: Total.Total and the idle electricity; PerGoodWithIdle shares it
-	// over the good prints.
+	// over the units.
 	WithIdle        float64 `json:"with_idle"`
 	PerGoodWithIdle float64 `json:"per_good_with_idle"`
 }
@@ -471,18 +480,30 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 	plates := map[*CostVariant]map[int]*CostPlate{}
 	platesOf := map[*CostVariant]int{} // plates of the variant's slicer project
 	files := map[int64]map[string]int{}
+	filesOf := func(id int64) map[string]int {
+		if files[id] == nil {
+			files[id] = m.slicerPlates(ctx, id)
+		}
+		return files[id]
+	}
+	products, err := m.store.ProjectInfos(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var order []int64
-	for _, j := range jobs {
+	for _, j := range partsOf(jobs, products, filesOf) {
 		info := pi[j.PrinterID]
 		c := CostPrint{JobID: j.ID, PrinterID: j.PrinterID, Label: info.label, Model: info.model, Name: j.Name, End: j.End,
-			Result: j.Result, Rejected: j.Rejected, PhotoID: j.PhotoID, Filaments: []CostFilament{}}
+			Result: j.Result, Rejected: j.Rejected, PhotoID: j.PhotoID, Filaments: []CostFilament{}, Shared: j.share < 1}
 		c.Prints = 1
-		if j.Result == "finished" && !j.Rejected {
+		c.Units, c.BadUnits = j.units()
+		if wentWell(j.Result, j.Rejected, j.Pieces, j.Good) {
 			c.Good = 1
 		} else {
 			c.Failed = 1
 		}
 		for _, u := range usesOf[j.ID] {
+			u.Grams *= j.share
 			mat, col := Material(u.Material), colorlab.Hex(u.Color)
 			pg, guessed := book.perGram(mat, col)
 			f := CostFilament{Material: mat, Color: col, Grams: math.Round(u.Grams*100) / 100, PerKg: math.Round(pg*1000*100) / 100,
@@ -495,10 +516,10 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 			}
 		}
 		if j.End.After(j.Start) && !j.Start.IsZero() {
-			c.Hours = j.End.Sub(j.Start).Hours()
+			c.Hours = j.End.Sub(j.Start).Hours() * j.share
 		}
 		if kwh, ok := metered[j.ID]; ok {
-			c.KWh, c.Metered = kwh, true
+			c.KWh, c.Metered = kwh*j.share, true
 		} else {
 			w := defaultWatts(info.model)
 			if pp := power[j.PrinterID]; pp != nil {
@@ -510,7 +531,9 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 		}
 		c.Power = c.KWh * set.KWhPrice
 		c.Total = c.Material + c.Power
-		if c.Good == 0 {
+		if all := c.Units + c.BadUnits; j.Pieces > 0 && all > 0 {
+			c.Waste = c.Total * float64(c.BadUnits) / float64(all)
+		} else if c.Good == 0 {
 			c.Waste = c.Total
 		}
 
@@ -527,7 +550,7 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 			variants[j.ProjectID] = map[string]*CostVariant{}
 			order = append(order, j.ProjectID)
 		}
-		vname := variantOf(j.ProjectPath, j.Name)
+		vname := j.variant
 		v := variants[j.ProjectID][vname]
 		if v == nil {
 			v = &CostVariant{Name: vname}
@@ -543,22 +566,28 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 		}
 		pl.Prints++
 		pl.Good += c.Good
+		pl.Units += c.Units
 		pl.Grams += c.Grams
 		pl.Hours += c.Hours
 		pl.Material += c.Material
 		pl.Power += c.Power
 		pl.Total += c.Total
 		if j.ProjectID > 0 && j.ProjectPath != "" {
-			if files[j.ProjectID] == nil {
-				files[j.ProjectID] = m.slicerPlates(ctx, j.ProjectID)
-			}
-			if n := files[j.ProjectID][j.ProjectPath]; n > 0 {
+			if n := filesOf(j.ProjectID)[j.ProjectPath]; n > 0 {
 				platesOf[v] = n
 			}
 		}
 		v.Sum.add(c.CostSum)
 		p.Sum.add(c.CostSum)
-		r.Total.add(c.CostSum)
+		whole := c.CostSum // a shared plate is one print of the farm
+		whole.Prints, whole.Good, whole.Failed = 0, 0, 0
+		if j.first {
+			whole.Prints = 1
+			if whole.Failed = 1; j.good {
+				whole.Good, whole.Failed = 1, 0
+			}
+		}
+		r.Total.add(whole)
 		if c.Good == 1 && c.PhotoID > 0 {
 			p.PhotoID, v.PhotoID = c.PhotoID, c.PhotoID // jobs are oldest first: the newest wins
 		}
@@ -601,8 +630,8 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 		r.IdleHours += ip.Hours
 	}
 	r.WithIdle = r.Total.Total + r.IdleCost
-	if r.Total.Good > 0 {
-		r.PerGoodWithIdle = r.WithIdle / float64(r.Total.Good)
+	if r.Total.Units > 0 {
+		r.PerGoodWithIdle = r.WithIdle / float64(r.Total.Units)
 	}
 	for _, v := range []*float64{&r.IdleKWh, &r.IdleCost, &r.IdleHours, &r.WithIdle, &r.PerGoodWithIdle} {
 		*v = math.Round(*v*100) / 100

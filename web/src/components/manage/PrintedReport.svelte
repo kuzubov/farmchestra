@@ -1,7 +1,7 @@
 <script lang="ts">
   // What was printed in a period: good prints, hours and filament by category, product and variant,
   // the most printed variants, and the end-of-print photos. Built on the cost report's data.
-  import { say } from '../../lib/lang';
+  import { plural, say } from '../../lib/lang';
   import { onMount } from 'svelte';
   import { costReport } from '../../lib/api';
   import type { CostProject, CostReport, CostSum, CostVariant } from '../../lib/api';
@@ -59,7 +59,7 @@
 
   type Group = { name: string; sum: CostSum; projects: CostProject[] };
   function emptySum(): CostSum {
-    return { prints: 0, good: 0, failed: 0, grams: 0, hours: 0, kwh: 0, material: 0, power: 0, total: 0, waste: 0, per_good: 0, guessed_g: 0 };
+    return { prints: 0, good: 0, failed: 0, units: 0, bad_units: 0, grams: 0, hours: 0, kwh: 0, material: 0, power: 0, total: 0, waste: 0, per_good: 0, guessed_g: 0 };
   }
   // Categories by good prints; one-off orders and prints not sent by the farm at the end.
   const groups = $derived.by(() => {
@@ -73,10 +73,10 @@
         by.set(name, g);
       }
       g.projects.push(p);
-      for (const k of ['prints', 'good', 'failed', 'grams', 'hours'] as const) g.sum[k] += p.sum[k];
+      for (const k of ['prints', 'good', 'failed', 'units', 'bad_units', 'grams', 'hours'] as const) g.sum[k] += p.sum[k];
     }
     const last = (n: string) => (n === 'Not sent by the farm' ? 2 : n === 'One-off orders' ? 1 : 0);
-    return [...by.values()].sort((a, b) => last(a.name) - last(b.name) || b.sum.good - a.sum.good);
+    return [...by.values()].sort((a, b) => last(a.name) - last(b.name) || b.sum.units - a.sum.units);
   });
 
   type Top = { project: CostProject; variant: CostVariant };
@@ -85,12 +85,12 @@
     const all: Top[] = [];
     for (const p of report.projects) {
       if (p.id === 0) continue;
-      for (const v of p.variants) if (v.sum.good > 0) all.push({ project: p, variant: v });
+      for (const v of p.variants) if (v.sum.units > 0) all.push({ project: p, variant: v });
     }
-    return all.sort((a, b) => b.variant.sum.good - a.variant.sum.good || b.variant.sum.hours - a.variant.sum.hours).slice(0, 10);
+    return all.sort((a, b) => b.variant.sum.units - a.variant.sum.units || b.variant.sum.hours - a.variant.sum.hours).slice(0, 10);
   });
-  const topMax = $derived(Math.max(1, ...top.map((t) => t.variant.sum.good)));
-  const products = $derived(report ? report.projects.filter((p) => p.id !== 0 && p.sum.good > 0).length : 0);
+  const topMax = $derived(Math.max(1, ...top.map((t) => t.variant.sum.units)));
+  const products = $derived(report ? report.projects.filter((p) => p.id !== 0 && p.sum.units > 0).length : 0);
   const photo = (id: number) => `/media/${id}`;
 </script>
 
@@ -116,9 +116,11 @@
   {@const t = report.total}
   <div class="tiles">
     <div class="tile">
-      <div class="v">{t.good}</div>
-      <div class="k">good prints</div>
-      <div class="s dim">{t.failed ? say`${t.failed} not good` : say('none failed')}</div>
+      <div class="v">{t.units}</div>
+      <div class="k">{t.units === t.good ? say('good prints') : say('good prints and products of series')}</div>
+      <div class="s dim">
+        {t.bad_units ? say`${t.bad_units} not good` : say('none failed')}{#if t.units !== t.good}; {plural(t.prints, '{0} print', '{0} prints')}{/if}
+      </div>
     </div>
     <div class="tile">
       <div class="v">{products}</div>
@@ -150,8 +152,8 @@
               {projectName(x.project)} <span class="dim">/ {x.variant.name}</span>
             </div>
             <div class="track">
-              <div class="fill" style:width={`${(x.variant.sum.good / topMax) * 100}%`}></div>
-              <span class="tval">{x.variant.sum.good}</span>
+              <div class="fill" style:width={`${(x.variant.sum.units / topMax) * 100}%`}></div>
+              <span class="tval">{x.variant.sum.units}</span>
             </div>
             <div class="tmore dim small">{hover === i ? `${hours(x.variant.sum.hours)}, ${kg(x.variant.sum.grams)}` : ''}</div>
           </div>
@@ -167,7 +169,7 @@
     <section class="panel">
       <h3>
         {g.name}
-        <span class="dim count">{g.sum.good} good{g.sum.failed ? say`, ${g.sum.failed} not` : ''} &middot; {hours(g.sum.hours)} &middot; {kg(g.sum.grams)}</span>
+        <span class="dim count">{g.sum.units} good{g.sum.bad_units ? say`, ${g.sum.bad_units} not` : ''} &middot; {hours(g.sum.hours)} &middot; {kg(g.sum.grams)}</span>
       </h3>
       <div class="cards">
         {#each g.projects as p (p.id)}
@@ -184,7 +186,7 @@
                 </div>
                 <div class="cvar">{v.name}</div>
                 <div class="cstats">
-                  <strong>{v.sum.good}</strong> good{#if v.sum.failed}<span class="bad"> &middot; {v.sum.failed} not</span>{/if}
+                  <strong>{v.sum.units}</strong> good{#if v.sum.bad_units}<span class="bad"> &middot; {v.sum.bad_units} not</span>{/if}
                 </div>
                 <div class="dim small">{hours(v.sum.hours)} &middot; {kg(v.sum.grams)}</div>
               </div>
@@ -195,7 +197,7 @@
     </section>
   {/each}
   <p class="note dim no-print">
-    A print is one plate. Photos are taken by the printer camera at the end of each print (since 9 Dec 2026); the card
+    A print counts as one plate, a print of a series as the finished products it gave. Photos are taken by the printer camera at the end of each print (since 9 Dec 2026); the card
     shows the newest good one.
   </p>
 {:else}

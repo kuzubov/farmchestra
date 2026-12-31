@@ -79,6 +79,10 @@ type ForecastInput struct {
 	// DueAt and Quiet: see store.Task.
 	DueAt time.Time `json:"due_at,omitzero"`
 	Quiet bool      `json:"quiet,omitempty"`
+	// Before are the rows of the same series that come before this one, each
+	// with the Copies chosen for it (0 = its plate as it is).
+	Before []ForecastInput `json:"before,omitempty"`
+	Copies int             `json:"copies,omitempty"`
 }
 
 // Forecast is what the farm can lay out and how long it takes.
@@ -93,6 +97,15 @@ type Forecast struct {
 	// they are not connected (chosen printers always count).
 	Printers []string `json:"printers"`
 	Offline  []string `json:"offline"`
+	// Busy are the printers with other work planned before this row: plates of
+	// the tasks in the queue and of the rows before.
+	Busy []ForecastBusy `json:"busy"`
+}
+
+// ForecastBusy is until when a printer has other work.
+type ForecastBusy struct {
+	Label string    `json:"label"`
+	Until time.Time `json:"until"`
 }
 
 // ForecastModel is how many copies fit on the plate of a printer model.
@@ -108,8 +121,11 @@ type ForecastOption struct {
 	Copies int       `json:"copies"`
 	DoneAt time.Time `json:"done_at"`
 	TimeS  int       `json:"time_s"` // from now to DoneAt
-	Prints int       `json:"prints"` // plates to start
-	Pieces int       `json:"pieces"` // they give, all good
+	// FirstAt is when it would be done if the series were the first in the
+	// queue (zero = no earlier).
+	FirstAt time.Time `json:"first_at,omitzero"`
+	Prints  int       `json:"prints"` // plates to start
+	Pieces  int       `json:"pieces"` // they give, all good
 	// LongestS is the longest single print.
 	LongestS int `json:"longest_s"`
 	// ByDue is how many pieces are ready by the due time (with one ahead).
@@ -123,8 +139,11 @@ type ForecastPart struct {
 	Prints []int  `json:"prints"`
 }
 
-// Forecast compares the layouts of a row on the printers it may go to, as if
-// it started now, after what they print at the moment.
+// forecastEarlier is the least gain worth telling of a row put first.
+const forecastEarlier = 5 * time.Minute
+
+// Forecast compares the layouts of a row on the printers it may go to, after
+// what they print now and what the tasks in the queue will put on them.
 func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, error) {
 	t, p, err := q.newTask(ctx, TaskInput{ProjectID: in.ProjectID, Variant: in.Variant, Pieces: in.Pieces, PerPlate: in.PerPlate,
 		Spare: in.Spare})
@@ -132,7 +151,7 @@ func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, erro
 		return nil, err
 	}
 	t.OnlyPrinters = in.OnlyPrinters
-	out := &Forecast{State: "done", Models: []ForecastModel{}, Options: []ForecastOption{}, Printers: []string{}, Offline: []string{}}
+	out := &Forecast{State: "done", Models: []ForecastModel{}, Options: []ForecastOption{}, Printers: []string{}, Offline: []string{}, Busy: []ForecastBusy{}}
 	s, err := q.taskState(ctx, *t, nil)
 	if err != nil {
 		return nil, err
@@ -205,6 +224,30 @@ func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, erro
 	if !due.After(now) {
 		due = time.Time{}
 	}
+	_, queued, err := q.overview(ctx)
+	if err != nil {
+		return nil, err
+	}
+	first := map[string]time.Time{} // as if nothing waited in the queue
+	for i, b := range in.Before {
+		if i == maxRows {
+			break
+		}
+		bt, _, err := q.newTask(ctx, TaskInput{ProjectID: b.ProjectID, Variant: b.Variant, Pieces: b.Pieces, PerPlate: b.PerPlate,
+			Spare: b.Spare, AutoCopies: b.Copies})
+		if err != nil {
+			continue // the row is not filled in yet
+		}
+		bt.OnlyPrinters = in.OnlyPrinters
+		bs, err := q.taskState(ctx, *bt, nil)
+		if err != nil {
+			return nil, err
+		}
+		bc := q.candidates(bs, printers, nil)
+		for _, after := range []map[string]time.Time{queued, first} {
+			planSerial(planInput(bs, bc, printers, paces, nil, after, now), bs.left, now, cal, due).keepBusy(after)
+		}
+	}
 	own := s.models
 	for _, n := range layoutChoices(most) {
 		s.models = slices.Clone(own)
@@ -215,12 +258,15 @@ func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, erro
 				}
 			}
 		}
-		ps := planInput(s, cands, printers, paces, nil, nil, now)
-		plan := planSerial(ps, s.left, now, cal, due)
+		plan := planSerial(planInput(s, cands, printers, paces, nil, queued, now), s.left, now, cal, due)
 		if plan == nil || len(plan.Unknown) > 0 || plan.Note != "" {
 			continue
 		}
 		o := ForecastOption{Copies: n, DoneAt: plan.DoneAt, TimeS: int(plan.DoneAt.Sub(now).Seconds()), Printers: []ForecastPart{}}
+		if alone := planSerial(planInput(s, cands, printers, paces, nil, first, now), s.left, now, cal, due); alone != nil &&
+			alone.Note == "" && alone.DoneAt.Add(forecastEarlier).Before(plan.DoneAt) {
+			o.FirstAt = alone.DoneAt
+		}
 		if !due.IsZero() {
 			n := s.readyBy(plan, nil, due)
 			o.ByDue = &n
@@ -245,10 +291,15 @@ func (q *Queue) Forecast(ctx context.Context, in ForecastInput) (*Forecast, erro
 		out.State, out.Error = "cannot", tooLongQuiet
 	}
 	for _, c := range cands {
-		if !c.CannotPrint {
-			out.Printers = append(out.Printers, c.Label)
+		if c.CannotPrint {
+			continue
+		}
+		out.Printers = append(out.Printers, c.Label)
+		if t, ok := queued[c.PrinterID]; ok && t.After(now) {
+			out.Busy = append(out.Busy, ForecastBusy{Label: c.Label, Until: t})
 		}
 	}
+	sort.Slice(out.Busy, func(i, j int) bool { return lessLabel(out.Busy[i].Label, out.Busy[j].Label) })
 	sort.Slice(out.Printers, func(i, j int) bool { return lessLabel(out.Printers[i], out.Printers[j]) })
 	return out, nil
 }

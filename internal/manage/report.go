@@ -13,12 +13,15 @@ import (
 
 // Work sums up prints: how many, how they ended, the hours they ran.
 type Work struct {
-	Prints   int     `json:"prints"`   // that ended in the period
-	Finished int     `json:"finished"` // good (finished and not rejected)
-	Rejected int     `json:"rejected"` // finished, found bad by a person
-	Failed   int     `json:"failed"`
-	Canceled int     `json:"canceled"`
-	Hours    float64 `json:"hours"` // print time inside the period
+	Prints   int `json:"prints"`   // that ended in the period
+	Finished int `json:"finished"` // good (finished and not rejected)
+	Rejected int `json:"rejected"` // finished, found bad by a person
+	Failed   int `json:"failed"`
+	Canceled int `json:"canceled"`
+	// Products and BadProducts: what the prints of series among them gave.
+	Products    int     `json:"products"`
+	BadProducts int     `json:"bad_products"`
+	Hours       float64 `json:"hours"` // print time inside the period
 	// Utilization is the part of the period's time (so far) the printers
 	// printed, in percent: 1 hour a day is 4.17 %.
 	Utilization float64 `json:"utilization"`
@@ -190,6 +193,11 @@ func (m *Manager) work(ctx context.Context, from, end time.Time, printers int, u
 		ended[j.ID] = j.PrinterID
 		for _, x := range []*Work{w, &total} {
 			x.Prints++
+			if j.Pieces > 0 {
+				ok, bad := units(j.Result, j.Rejected, j.Pieces, j.Good, j.Progress)
+				x.Products += ok
+				x.BadProducts += bad
+			}
 			switch {
 			case j.Result == "finished" && j.Rejected:
 				x.Rejected++

@@ -81,6 +81,38 @@ func TestSmallerLastPlate(t *testing.T) {
 	}
 }
 
+// A person may ask for fewer copies than planned, and for more only on purpose.
+func TestAskedCopies(t *testing.T) {
+	laid, fixed := modelFile{copies: 6}, modelFile{copies: 1}
+	mixed := modelFile{copies: 6, mix: &projects.Mix{}}
+	for _, c := range []struct {
+		want, asked int
+		more        bool
+		mf          modelFile
+		get         int
+	}{
+		{4, 0, false, laid, 4}, {4, 2, false, laid, 2}, {4, 6, false, laid, 4},
+		{4, 6, true, laid, 6}, {4, 9, true, laid, 6}, {4, 2, true, laid, 2},
+		{4, 6, true, mixed, 4}, {1, 3, true, fixed, 1},
+	} {
+		if got := askedCopies(c.want, c.asked, c.more, c.mf); got != c.get {
+			t.Errorf("%+v: %d", c, got)
+		}
+	}
+}
+
+func TestKeepBusy(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	ps := []planPrinter{{id: "a", factor: 1, times: map[int]float64{1: 1000}, per: map[int]int{1: 1}},
+		{id: "b", factor: 1, free: 1e6, times: map[int]float64{1: 1000}, per: map[int]int{1: 1}}}
+	after := map[string]time.Time{}
+	(*Plan)(nil).keepBusy(after)
+	serialPlan(ps, map[int]int{1: 2}, now).keepBusy(after)
+	if want := now.Add(2 * (sendS + 1000) * time.Second); len(after) != 1 || !after["a"].Equal(want) {
+		t.Errorf("busy %v, want a until %v", after, want)
+	}
+}
+
 func TestPiecesLeft(t *testing.T) {
 	for _, c := range []struct{ copies, done, printing, spare, want int }{
 		{10, 0, 0, 0, 10}, {10, 4, 3, 0, 3}, {10, 4, 8, 0, 0},

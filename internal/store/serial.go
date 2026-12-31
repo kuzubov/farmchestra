@@ -101,6 +101,48 @@ func (s *Store) SetJobGood(ctx context.Context, id int64, good int, kinds []int)
 	return s.settleTask(ctx, task)
 }
 
+// SerialPrint is an ended print of a series.
+type SerialPrint struct {
+	Pieces, Good int // good: 0 when the print was found bad
+	ProjectID    int64
+	Path         string // the project file printed
+	Kinds        []JobKind
+}
+
+// SerialPrints lists the ended prints of series that printed something, the
+// newest first.
+func (s *Store) SerialPrints(ctx context.Context) ([]SerialPrint, error) {
+	kinds, err := s.kindReader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT pieces, CASE WHEN rejected_at != '' THEN 0 ELSE good END, project_id, project_path, kinds, task_id,
+		rejected_at != '' FROM print_jobs WHERE pieces > 0 AND ended_at != '' AND result IN ('finished', 'failed', 'canceled')
+		AND (result = 'finished' OR end_progress != 0) ORDER BY ended_at DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SerialPrint
+	for rows.Next() {
+		var p SerialPrint
+		var text string
+		var task int64
+		var rejected bool
+		if err := rows.Scan(&p.Pieces, &p.Good, &p.ProjectID, &p.Path, &text, &task, &rejected); err != nil {
+			return nil, err
+		}
+		p.Kinds = kinds.read(text, task)
+		if rejected {
+			for i := range p.Kinds {
+				p.Kinds[i].Good = 0
+			}
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // SetTaskPerPlate sets how many pieces one print of a plate gives, by the
 // printer model of the slicer project. Prints already sent keep their number.
 func (s *Store) SetTaskPerPlate(ctx context.Context, task int64, plate int, per map[string]int) error {

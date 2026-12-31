@@ -61,7 +61,8 @@
     if (w.rejected) parts.push(say`${w.rejected} rejected`);
     if (w.failed) parts.push(say`${w.failed} failed`);
     if (w.canceled) parts.push(say`${w.canceled} stopped`);
-    return parts.join(', ') || '-';
+    const made = w.products || w.bad_products ? say`; series: ${w.products} good products` + (w.bad_products ? say`, ${w.bad_products} bad` : '') : '';
+    return (parts.join(', ') || '-') + made;
   }
 </script>
 

@@ -330,6 +330,7 @@ func (s *Server) handleQueueStart(w http.ResponseWriter, r *http.Request) {
 		TaskID    int64  `json:"task_id"`
 		Plate     int    `json:"plate"`
 		Copies    int    `json:"copies"` // at most this many copies laid out by the farm (0 = full or what is missing)
+		More      bool   `json:"more"`   // copies may be over what is missing
 		Timelapse bool   `json:"timelapse"`
 		// Slots chosen for the filaments of the file (colour rule "manual").
 		Slots map[int]printer.TrayRef `json:"slots"`
@@ -341,7 +342,7 @@ func (s *Server) handleQueueStart(w http.ResponseWriter, r *http.Request) {
 	// The slicing and upload go on even if the browser goes away.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Minute)
 	defer cancel()
-	res, err := s.queue.Start(ctx, req.PrinterID, req.TaskID, req.Plate, req.Copies, req.Timelapse, req.Slots)
+	res, err := s.queue.Start(ctx, req.PrinterID, req.TaskID, req.Plate, req.Copies, req.More, req.Timelapse, req.Slots)
 	writeStartResult(w, res, err)
 }
 
@@ -378,6 +379,7 @@ func (s *Server) handleQueuePrepare(w http.ResponseWriter, r *http.Request) {
 		TaskID    int64                   `json:"task_id"`
 		Plate     int                     `json:"plate"`
 		Copies    int                     `json:"copies"`
+		More      bool                    `json:"more"`
 		Timelapse bool                    `json:"timelapse"`
 		Slots     map[int]printer.TrayRef `json:"slots"`
 	}
@@ -388,7 +390,7 @@ func (s *Server) handleQueuePrepare(w http.ResponseWriter, r *http.Request) {
 	// The slicing goes on even if the browser goes away.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Minute)
 	defer cancel()
-	pr, res, err := s.queue.Prepare(ctx, req.PrinterID, req.TaskID, req.Plate, req.Copies, req.Timelapse, req.Slots)
+	pr, res, err := s.queue.Prepare(ctx, req.PrinterID, req.TaskID, req.Plate, req.Copies, req.More, req.Timelapse, req.Slots)
 	if err != nil {
 		writeStartResult(w, res, err)
 		return

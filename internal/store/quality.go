@@ -32,10 +32,17 @@ type QualityJob struct {
 	// PrinterG: every filament's use was measured by the printer.
 	PrinterG bool
 	PhotoID  int64 // the end-of-print photo, 0 = none
+	// See CostJob.
+	Pieces, Good int
+	Kinds        []JobKind
 }
 
 // QualityJobs lists the prints that ended in [from, to), oldest first.
 func (s *Store) QualityJobs(ctx context.Context, from, to time.Time) ([]QualityJob, error) {
+	kinds, err := s.kindReader(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.printer_id, j.name, j.started_at, j.ended_at, j.result,
 		j.rejected_at != '', j.reject_reason, j.stop_reason, j.printer_reason, j.source, j.model, j.project_id,
 		COALESCE(p.name, d.name, ''), j.plate_name, j.est_time_s, j.printer_time_s, j.end_progress,
@@ -45,7 +52,8 @@ func (s *Store) QualityJobs(ctx context.Context, from, to time.Time) ([]QualityJ
 		COALESCE((SELECT SUM(f.est_g) FROM job_filaments f WHERE f.job_id = j.id), 0),
 		COALESCE((SELECT CASE WHEN MIN(f.used_g) < 0 THEN -1 ELSE SUM(f.used_g) END FROM job_filaments f WHERE f.job_id = j.id), -1),
 		COALESCE((SELECT MIN(f.used_source = 'printer') FROM job_filaments f WHERE f.job_id = j.id), 0),
-		COALESCE((SELECT MIN(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0)
+		COALESCE((SELECT MIN(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0),
+		j.pieces, j.good, j.kinds, j.task_id
 		FROM print_jobs j
 		LEFT JOIN projects p ON p.id = j.project_id
 		LEFT JOIN deleted_projects d ON d.project_id = j.project_id
@@ -57,12 +65,15 @@ func (s *Store) QualityJobs(ctx context.Context, from, to time.Time) ([]QualityJ
 	out := []QualityJob{}
 	for rows.Next() {
 		var j QualityJob
-		var a, b string
+		var a, b, kindText string
+		var task int64
 		if err := rows.Scan(&j.ID, &j.PrinterID, &j.Name, &a, &b, &j.Result, &j.Rejected, &j.RejectReason, &j.StopReason,
 			&j.PrinterReason, &j.Source, &j.Model, &j.ProjectID, &j.ProjectName, &j.PlateName, &j.EstTimeS, &j.PrinterTimeS,
-			&j.EndProgress, &j.Seen, &j.Material, &j.EstG, &j.UsedG, &j.PrinterG, &j.PhotoID); err != nil {
+			&j.EndProgress, &j.Seen, &j.Material, &j.EstG, &j.UsedG, &j.PrinterG, &j.PhotoID,
+			&j.Pieces, &j.Good, &kindText, &task); err != nil {
 			return nil, err
 		}
+		j.Kinds = kinds.read(kindText, task)
 		j.Start, j.End = parseTS(a), parseTS(b)
 		out = append(out, j)
 	}

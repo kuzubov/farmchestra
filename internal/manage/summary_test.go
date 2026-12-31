@@ -24,7 +24,7 @@ func TestSummarizeSets(t *testing.T) {
 		job(6, low, 1, "finished", false),
 	}
 	grams := map[int64]float64{1: 10, 2: 20, 3: 10, 4: 5, 5: 20, 6: 30}
-	got := summarize(jobs, grams, map[string]int{up: 2, low: 3})
+	got := summarize(partsOf(jobs, nil, nil), grams, map[string]int{up: 2, low: 3})
 	if len(got) != 2 || got[0].Name != "lower" || got[1].Name != "upper" {
 		t.Fatalf("variants %+v", got)
 	}
@@ -37,7 +37,7 @@ func TestSummarizeSets(t *testing.T) {
 		t.Errorf("lower %+v", l)
 	}
 	// A deleted order: plates not known, the plates printed count.
-	if o := summarize(jobs[5:], grams, nil); len(o) != 1 || o[0].Plates != 1 || o[0].Sets != 1 {
+	if o := summarize(partsOf(jobs[5:], nil, nil), grams, nil); len(o) != 1 || o[0].Plates != 1 || o[0].Sets != 1 {
 		t.Errorf("order without files %+v", o)
 	}
 }

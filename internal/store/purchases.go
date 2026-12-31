@@ -389,12 +389,15 @@ type ReportJob struct {
 	// EndKnown: the end was seen, or worked out from the slicer's time; not
 	// when it was only found later (then it is when it was found).
 	EndKnown bool
+	// A print of a series: the products on its plate and the good ones.
+	Pieces, Good int
+	Progress     int // where it ended, -1 = unknown
 }
 
 // ReportJobs lists the prints that ran at some time in [from, to).
 func (s *Store) ReportJobs(ctx context.Context, from, to time.Time) ([]ReportJob, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, printer_id, started_at, ended_at, result, rejected_at != '', task_id, source,
-		end_unseen = 0 OR end_estimated = 1
+		end_unseen = 0 OR end_estimated = 1, pieces, good, end_progress
 		FROM print_jobs WHERE started_at < ? AND (ended_at = '' OR ended_at >= ?) ORDER BY started_at, id`, ts(to), ts(from))
 	if err != nil {
 		return nil, err
@@ -404,7 +407,8 @@ func (s *Store) ReportJobs(ctx context.Context, from, to time.Time) ([]ReportJob
 	for rows.Next() {
 		var j ReportJob
 		var a, b string
-		if err := rows.Scan(&j.ID, &j.PrinterID, &a, &b, &j.Result, &j.Rejected, &j.TaskID, &j.Source, &j.EndKnown); err != nil {
+		if err := rows.Scan(&j.ID, &j.PrinterID, &a, &b, &j.Result, &j.Rejected, &j.TaskID, &j.Source, &j.EndKnown,
+			&j.Pieces, &j.Good, &j.Progress); err != nil {
 			return nil, err
 		}
 		j.Start, j.End = parseTS(a), parseTS(b)
@@ -438,15 +442,53 @@ type CostJob struct {
 	PhotoID     int64  // the end-of-print photo, 0 = none
 	Plate       int    // plate of the project file printed, 0 = unknown
 	PlateName   string
+	// A print of a series: the products on its plate and the good ones, and of
+	// a mixed one those of every kind.
+	Pieces, Good int
+	Kinds        []JobKind
+	Progress     int // where it ended, -1 = unknown
+}
+
+// ProjectInfo is a product as the reports show it, also a deleted one.
+type ProjectInfo struct {
+	Name, Category string
+	Gone, OneOff   bool
+}
+
+// ProjectInfos are the products there are and were.
+func (s *Store) ProjectInfos(ctx context.Context) (map[int64]ProjectInfo, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.name, COALESCE(c.name, ''), 0, p.kind = 'one_off'
+		FROM projects p LEFT JOIN categories c ON c.id = p.category_id
+		UNION ALL SELECT project_id, name, category, 1, kind = 'one_off' FROM deleted_projects
+		WHERE project_id NOT IN (SELECT id FROM projects)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]ProjectInfo{}
+	for rows.Next() {
+		var id int64
+		var p ProjectInfo
+		if err := rows.Scan(&id, &p.Name, &p.Category, &p.Gone, &p.OneOff); err != nil {
+			return nil, err
+		}
+		out[id] = p
+	}
+	return out, rows.Err()
 }
 
 // CostJobs lists the prints that ended in [from, to), oldest first.
 func (s *Store) CostJobs(ctx context.Context, from, to time.Time) ([]CostJob, error) {
+	kinds, err := s.kindReader(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.printer_id, j.name, j.started_at, j.ended_at, j.result,
 		j.rejected_at != '', j.project_id, j.project_path,
 		COALESCE(p.name, d.name, ''), j.project_id > 0 AND p.id IS NULL,
 		COALESCE(c.name, d.category, ''), COALESCE(p.kind, d.kind, '') = 'one_off',
-		COALESCE((SELECT MIN(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0), j.plate, j.plate_name
+		COALESCE((SELECT MIN(m.id) FROM media m WHERE m.job_id = j.id AND m.kind = 'photo'), 0), j.plate, j.plate_name,
+		j.pieces, j.good, j.end_progress, j.kinds, j.task_id
 		FROM print_jobs j
 		LEFT JOIN projects p ON p.id = j.project_id
 		LEFT JOIN deleted_projects d ON d.project_id = j.project_id
@@ -459,11 +501,14 @@ func (s *Store) CostJobs(ctx context.Context, from, to time.Time) ([]CostJob, er
 	out := []CostJob{}
 	for rows.Next() {
 		var j CostJob
-		var a, b string
+		var a, b, kindText string
+		var task int64
 		if err := rows.Scan(&j.ID, &j.PrinterID, &j.Name, &a, &b, &j.Result, &j.Rejected, &j.ProjectID, &j.ProjectPath,
-			&j.ProjectName, &j.ProjectGone, &j.Category, &j.OneOff, &j.PhotoID, &j.Plate, &j.PlateName); err != nil {
+			&j.ProjectName, &j.ProjectGone, &j.Category, &j.OneOff, &j.PhotoID, &j.Plate, &j.PlateName,
+			&j.Pieces, &j.Good, &j.Progress, &kindText, &task); err != nil {
 			return nil, err
 		}
+		j.Kinds = kinds.read(kindText, task)
 		j.Start, j.End = parseTS(a), parseTS(b)
 		out = append(out, j)
 	}

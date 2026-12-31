@@ -217,32 +217,39 @@ func (m *Manager) jobNames(ctx context.Context, ws []Wait) (map[int64]string, er
 
 // FailSum counts prints and what the bad ones wasted.
 type FailSum struct {
-	Name     string  `json:"name"`
-	Prints   int     `json:"prints"` // that started printing
-	Good     int     `json:"good"`
-	Failed   int     `json:"failed"`
-	Canceled int     `json:"canceled"`
-	Rejected int     `json:"rejected"` // finished, found bad
-	Bad      int     `json:"bad"`
-	Rate     float64 `json:"rate"` // bad / prints, 0..1
+	Name     string `json:"name"`
+	Prints   int    `json:"prints"` // that started printing
+	Good     int    `json:"good"`
+	Failed   int    `json:"failed"`
+	Canceled int    `json:"canceled"`
+	Rejected int    `json:"rejected"` // finished, found bad
+	Bad      int    `json:"bad"`
+	// Units and BadUnits: the products of a series one by one, any other
+	// print is one.
+	Units    int     `json:"units"`
+	BadUnits int     `json:"bad_units"`
+	Rate     float64 `json:"rate"` // bad units / all units, 0..1
 	WasteG   float64 `json:"waste_g"`
 	WasteH   float64 `json:"waste_h"`
 }
 
 // Failure is one bad print.
 type Failure struct {
-	JobID    int64     `json:"job_id"`
-	Label    string    `json:"label"`
-	Name     string    `json:"name"`
-	Project  string    `json:"project"`
-	Plate    string    `json:"plate"`
-	End      time.Time `json:"end"`
-	Kind     string    `json:"kind"` // failed, canceled, rejected
-	Reason   string    `json:"reason"`
-	Progress int       `json:"progress"` // -1 = unknown
-	Grams    float64   `json:"grams"`
-	Hours    float64   `json:"hours"`
-	PhotoID  int64     `json:"photo_id,omitempty"`
+	JobID   int64     `json:"job_id"`
+	Label   string    `json:"label"`
+	Name    string    `json:"name"`
+	Project string    `json:"project"`
+	Plate   string    `json:"plate"`
+	End     time.Time `json:"end"`
+	Kind    string    `json:"kind"` // failed, canceled, rejected, part (some products of a series)
+	// Of a print of a series: the products on the plate and the bad ones.
+	Pieces    int     `json:"pieces,omitempty"`
+	BadPieces int     `json:"bad_pieces,omitempty"`
+	Reason    string  `json:"reason"`
+	Progress  int     `json:"progress"` // -1 = unknown
+	Grams     float64 `json:"grams"`
+	Hours     float64 `json:"hours"`
+	PhotoID   int64   `json:"photo_id,omitempty"`
 }
 
 // FailureReport is which prints went wrong, where and why.
@@ -264,6 +271,9 @@ type FailureReport struct {
 // NoReason names the bad prints nobody said anything about.
 const NoReason = "no reason given"
 
+// PartBad is the reason of a series plate with some bad products on it.
+const PartBad = "some products of a series came out bad"
+
 // Failures sums up the prints that ended in [from, to): failed or canceled
 // prints and finished ones found bad. A print stopped before it printed
 // anything (a refused plate, a farm error at start) is counted apart.
@@ -273,6 +283,10 @@ func (m *Manager) Failures(ctx context.Context, from, to time.Time) (*FailureRep
 		return nil, err
 	}
 	jobs, err := m.store.QualityJobs(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	products, err := m.store.ProjectInfos(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -305,12 +319,29 @@ func (m *Manager) Failures(ctx context.Context, from, to time.Time) (*FailureRep
 		case j.Rejected:
 			kind = "rejected"
 		}
+		good, bad := units(j.Result, j.Rejected, j.Pieces, j.Good, j.EndProgress)
+		// lost is the part of the print that was for nothing.
+		lost := 0.0
+		if j.Pieces > 0 {
+			lost = float64(bad) / float64(j.Pieces)
+			if kind == "" && good == 0 {
+				kind = "rejected"
+			} else if kind == "" && bad > 0 {
+				kind = "part"
+			}
+		} else if kind != "" {
+			lost = 1
+		}
 		grams := math.Max(j.UsedG, 0)
 		hours := j.End.Sub(j.Start).Hours()
-		count := func(s *FailSum) {
+		countOf := func(s *FailSum, good, bad int, lost float64) {
 			s.Prints++
+			s.Units += good + bad
+			s.BadUnits += bad
+			s.WasteG += grams * lost
+			s.WasteH += hours * lost
 			switch kind {
-			case "":
+			case "", "part":
 				s.Good++
 				return
 			case "failed":
@@ -321,9 +352,8 @@ func (m *Manager) Failures(ctx context.Context, from, to time.Time) (*FailureRep
 				s.Rejected++
 			}
 			s.Bad++
-			s.WasteG += grams
-			s.WasteH += hours
 		}
+		count := func(s *FailSum) { countOf(s, good, bad, lost) }
 		count(&r.Total)
 		label := info[j.PrinterID][0]
 		if label == "" {
@@ -334,7 +364,22 @@ func (m *Manager) Failures(ctx context.Context, from, to time.Time) (*FailureRep
 		if j.ProjectID == 0 || project == "" {
 			project = "Not sent by the farm"
 		}
-		add(projects, project, count)
+		if len(j.Kinds) == 0 {
+			add(projects, project, count)
+		} else { // each product of a shared plate has its own
+			shares := kindShares(j.Kinds)
+			for i, k := range j.Kinds {
+				if k.Pieces == 0 {
+					continue
+				}
+				name := products[k.ProjectID].Name
+				if name == "" {
+					name = k.Name
+				}
+				ok, bad := units(j.Result, j.Rejected, k.Pieces, k.Good, j.EndProgress)
+				add(projects, name, func(s *FailSum) { countOf(s, ok, bad, shares[i]*float64(bad)/float64(k.Pieces)) })
+			}
+		}
 		material := Material(j.Material)
 		if material == "" {
 			material = "unknown"
@@ -346,6 +391,8 @@ func (m *Manager) Failures(ctx context.Context, from, to time.Time) (*FailureRep
 		reason := j.StopReason
 		if kind == "rejected" {
 			reason = j.RejectReason
+		} else if kind == "part" {
+			reason = PartBad
 		}
 		if reason == "" {
 			reason = j.PrinterReason
@@ -355,11 +402,16 @@ func (m *Manager) Failures(ctx context.Context, from, to time.Time) (*FailureRep
 		}
 		add(reasons, reason, func(s *FailSum) {
 			s.Bad++
-			s.WasteG += grams
-			s.WasteH += hours
+			s.WasteG += grams * lost
+			s.WasteH += hours * lost
 		})
+		pieces, badPieces := 0, 0
+		if j.Pieces > 0 {
+			pieces, badPieces = j.Pieces, bad
+		}
 		r.List = append(r.List, Failure{JobID: j.ID, Label: label, Name: j.Name, Project: project, Plate: j.PlateName,
-			End: j.End, Kind: kind, Reason: reason, Progress: j.EndProgress, Grams: math.Round(grams), Hours: round1(hours),
+			End: j.End, Kind: kind, Reason: reason, Progress: j.EndProgress, Grams: math.Round(grams * lost), Hours: round1(hours * lost),
+			Pieces: pieces, BadPieces: badPieces,
 			PhotoID: j.PhotoID})
 	}
 	finish := func(g group) []FailSum {
@@ -399,8 +451,8 @@ func (m *Manager) Failures(ctx context.Context, from, to time.Time) (*FailureRep
 }
 
 func finishFail(s *FailSum) {
-	if s.Prints > 0 {
-		s.Rate = math.Round(float64(s.Bad)/float64(s.Prints)*1000) / 1000
+	if s.Units > 0 {
+		s.Rate = math.Round(float64(s.BadUnits)/float64(s.Units)*1000) / 1000
 	}
 	s.WasteG, s.WasteH = math.Round(s.WasteG), round1(s.WasteH)
 }

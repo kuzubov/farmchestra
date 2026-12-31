@@ -86,6 +86,17 @@ func (m *Mix) Uses(counts []int) map[int]float64 {
 	return out
 }
 
+// PieceGrams is what one product of every kind weighs, all filaments.
+func (m *Mix) PieceGrams() []float64 {
+	out := make([]float64, len(m.Kinds))
+	for i, k := range m.Kinds {
+		for _, g := range k.Grams {
+			out[i] += g
+		}
+	}
+	return out
+}
+
 // Counts are the products of every kind in n sets.
 func (m *Mix) Counts(n int) []int {
 	out := make([]int, len(m.Kinds))

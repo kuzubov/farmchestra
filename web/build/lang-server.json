@@ -534,6 +534,7 @@
  "project {0} {1}",
  "upload to the printer: {0}",
  "came out bad, printer not known: {0}",
+ "some products of a series came out bad",
  "broken upload: {0}",
  "unknown printer {0}",
  "printer not found: {0}",

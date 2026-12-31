@@ -1,7 +1,7 @@
 <script lang="ts">
   // Cost price: what the prints of a period cost - filament by the purchase prices, electricity by
   // the print hours - by project, variant and print. Failed prints count into the project (waste).
-  import { say } from '../../lib/lang';
+  import { plural, say } from '../../lib/lang';
   import { colourName, fill } from '../../lib/swatch';
   import { onMount } from 'svelte';
   import { costReport, saveCostSettings } from '../../lib/api';
@@ -82,7 +82,7 @@
   const kg = fmtWeight;
   const hours = fmtHours;
   function outcome(s: CostSum): string {
-    return s.failed ? say`${s.good} good, ${s.failed} not` : say`${s.good} good`;
+    return s.bad_units ? say`${s.units} good, ${s.bad_units} not` : say`${s.units} good`;
   }
   function result(p: CostPrint): string {
     if (p.result === 'finished') return p.rejected ? say('found bad') : 'good';
@@ -116,6 +116,10 @@
     return lo === hi ? money(lo) : `${fmtNum(lo, 2)} - ${money(hi)}`;
   }
 </script>
+
+{#snippet made(s: CostSum)}
+  {#if s.units !== s.good || s.bad_units !== s.failed}<div class="dim small">{outcome(s)}</div>{/if}
+{/snippet}
 
 <div class="bar">
   <h2>Cost price</h2>
@@ -200,10 +204,10 @@
       <div class="s dim">{fmtNum(report.idle_kwh, 1)} kWh, {hours(report.idle_hours)} on and not printing</div>
     </div>
     <div class="tile">
-      <div class="v">{t.good ? money(t.per_good) : '-'}</div>
-      <div class="k">per good print</div>
+      <div class="v">{t.units ? money(t.per_good) : '-'}</div>
+      <div class="k">{t.units === t.good ? say('per good print') : say('per good print or product')}</div>
       <div class="s dim">
-        failed prints included{#if t.good && report.idle_cost > 0}; {money(report.per_good_with_idle)} with idle{/if}
+        failed prints included{#if t.units && report.idle_cost > 0}; {money(report.per_good_with_idle)} with idle{/if}
       </div>
     </div>
     <div class="tile" class:bad={t.waste > 0}>
@@ -243,7 +247,7 @@
               <th class="num">Filament cost</th>
               <th class="num">Electricity</th>
               <th class="num">Total</th>
-              <th class="num">Per good print</th>
+              <th class="num" title="Of a series: per good product">Per good one</th>
             {/if}
           </tr>
         </thead>
@@ -273,13 +277,13 @@
                 <td class="num strong" title="The cheapest and the dearest whole copy of its variants">{copyRange(p)}</td>
                 <td></td>
               {:else}
-                <td class="num">{p.sum.prints}{#if p.sum.failed}<span class="bad-txt"> ({p.sum.failed} not good)</span>{/if}</td>
+                <td class="num">{p.sum.prints}{#if p.sum.failed}<span class="bad-txt"> ({p.sum.failed} not good)</span>{/if}{@render made(p.sum)}</td>
                 <td class="num">{kg(p.sum.grams)}</td>
                 <td class="num">{hours(p.sum.hours)}</td>
                 <td class="num">{money(p.sum.material)}</td>
                 <td class="num">{money(p.sum.power)}</td>
                 <td class="num strong">{money(p.sum.total)}</td>
-                <td class="num">{p.sum.good ? money(p.sum.per_good) : '-'}</td>
+                <td class="num">{p.sum.units ? money(p.sum.per_good) : '-'}</td>
               {/if}
             </tr>
             {#if open[pk]}
@@ -297,25 +301,25 @@
                     <td class="num" class:part={!whole(v)} title={copyTitle(v)}>{money(v.copy.total)}{#if !whole(v)}*{/if}</td>
                     <td class="num" class:bad-txt={!whole(v)}>{v.copy.priced} / {v.copy.plates}</td>
                   {:else}
-                    <td class="num">{v.sum.prints}{#if v.sum.failed}<span class="bad-txt"> ({v.sum.failed} not good)</span>{/if}</td>
+                    <td class="num">{v.sum.prints}{#if v.sum.failed}<span class="bad-txt"> ({v.sum.failed} not good)</span>{/if}{@render made(v.sum)}</td>
                     <td class="num">{kg(v.sum.grams)}</td>
                     <td class="num">{hours(v.sum.hours)}</td>
                     <td class="num">{money(v.sum.material)}</td>
                     <td class="num">{money(v.sum.power)}</td>
                     <td class="num">{money(v.sum.total)}</td>
-                    <td class="num">{v.sum.good ? money(v.sum.per_good) : '-'}</td>
+                    <td class="num">{v.sum.units ? money(v.sum.per_good) : '-'}</td>
                   {/if}
                 </tr>
                 {#if open[vk] && perCopy}
                   {#each v.plates as pl (pl.plate)}
-                    <tr class="print" class:failed={pl.good === 0}>
+                    <tr class="print" class:failed={pl.units === 0}>
                       <td></td>
                       <td>
                         {pl.plate ? say`Plate ${pl.plate}` : say('Plate not known')}{#if pl.name}<span class="dim"> {pl.name}</span>{/if}
-                        <span class="dim small"> &middot; {pl.good} good of {pl.prints}</span>
+                        <span class="dim small"> &middot; {pl.units === pl.good ? say`${pl.good} good of ${pl.prints}` : say`${pl.units} good products from ${plural(pl.prints, '{0} print', '{0} prints')}`}</span>
                       </td>
                       <td></td>
-                      {#if pl.good}
+                      {#if pl.units}
                         <td class="num">{kg(pl.grams)}</td>
                         <td class="num">{hours(pl.hours)}</td>
                         <td class="num">{money(pl.material)}</td>
@@ -334,7 +338,7 @@
                         {#if pr.photo_id}<a href={photo(pr.photo_id)} target="_blank" rel="noopener"><img src={photo(pr.photo_id)} alt="" loading="lazy" /></a>{/if}
                       </td>
                       <td>
-                        <div>{when(pr.end)} &middot; printer {pr.label} &middot; <span class:bad-txt={pr.good === 0}>{result(pr)}</span></div>
+                        <div>{when(pr.end)} &middot; printer {pr.label} &middot; <span class:bad-txt={pr.good === 0}>{pr.good && (pr.units !== pr.good || pr.bad_units) ? outcome(pr) : result(pr)}</span>{#if !pr.good && (pr.units || pr.bad_units > 1)}: {outcome(pr)}{/if}{#if pr.shared}<span class="dim small"> &middot; {say('its part of a shared plate')}</span>{/if}</div>
                         <div class="fils">
                           {#each pr.filaments as f, i (i)}
                             <span class="fil" title={`${f.material}: ${fmtNum(f.per_kg, 2)} ${cur}/kg${f.guessed ? say(' (assumed price)') : ''}`}>
@@ -365,7 +369,8 @@
         Filament is what the slicer planned for each print (a failed print counts the part printed), not weighed.
         Electricity is the print hours times the printer's power (a metered print: the meter reading); the idle
         electricity (printers on, not printing, while the farm saw them) belongs to no print and is shown apart. Tap a
-        project for its variants and prints.
+        project for its variants and prints. A series counts its finished products one by one; a plate shared by several products is
+        divided between them by weight.
         {#if perCopy}
           One copy is one good print of every plate of the variant; the failed prints of a plate are shared over its
           good ones. A copy marked * misses plates that had no good print in this period: choose a longer period.

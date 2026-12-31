@@ -12,6 +12,7 @@ func (s *Server) seriesRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/series", s.handleSeries)
 	mux.HandleFunc("POST /api/series", s.handleSeriesCreate)
 	mux.HandleFunc("POST /api/series/forecast", s.handleSeriesForecast)
+	mux.HandleFunc("GET /api/series/scrap", s.handleSeriesScrap)
 	mux.HandleFunc("PUT /api/series/{id}", s.handleSeriesUpdate)
 	mux.HandleFunc("DELETE /api/series/{id}", s.handleSeriesDelete)
 }
@@ -48,7 +49,7 @@ func (s *Server) handleSeriesCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSeriesForecast tells for {project_id, variant, pieces, per_plate,
-// spare, only_printers} how many copies fit on the plates of the printers and
+// spare, only_printers, before} how many copies fit on the plates of the printers and
 // when the row would be done with 1, 2, ... copies on a plate.
 func (s *Server) handleSeriesForecast(w http.ResponseWriter, r *http.Request) {
 	if !s.queueReady(w) {
@@ -65,6 +66,25 @@ func (s *Server) handleSeriesForecast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, f)
+}
+
+// handleSeriesScrap tells how many products of a variant came out bad in its
+// last series (?project=&variant=).
+func (s *Server) handleSeriesScrap(w http.ResponseWriter, r *http.Request) {
+	if !s.queueReady(w) {
+		return
+	}
+	project, err := strconv.ParseInt(r.URL.Query().Get("project"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "need project")
+		return
+	}
+	sc, err := s.queue.Scrap(r.Context(), project, r.URL.Query().Get("variant"))
+	if err != nil {
+		queueError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sc)
 }
 
 func seriesID(w http.ResponseWriter, r *http.Request) (int64, bool) {

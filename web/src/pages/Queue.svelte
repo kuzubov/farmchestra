@@ -46,6 +46,8 @@
   import BadPrint from '../components/BadPrint.svelte';
   import { alikeSpools, standsOut } from '../lib/contrast';
   import { planLoad } from '../lib/loadplan';
+  import { copiesThatFit, isShort, reserveG, slotUses, tailG } from '../lib/leftover';
+  import type { SlotUse } from '../lib/leftover';
   import { slotWear } from '../lib/slotwear';
   import { stockLines } from '../lib/filament';
   import StartConfirm from '../components/StartConfirm.svelte';
@@ -562,7 +564,102 @@
 
   function currentPlate(t: QueueTask, c: TaskPrinter): PlateCheck | undefined {
     const want = plateSel[ck(t, c)] ?? defaults[ck(t, c)];
-    return c.plates.find((p) => p.plate === want) ?? c.plates.find((p) => p.check.ok) ?? c.plates[0];
+    const pc = c.plates.find((p) => p.plate === want) ?? c.plates.find((p) => p.check.ok) ?? c.plates[0];
+    return pc && sized(t, c, pc);
+  }
+
+  // ---- What the spools are enough for ----
+  // The number of copies a person chose for a plate the farm lays out; more: over what is missing.
+  let sizeSel = $state<Record<string, { copies: number; more: boolean }>>({});
+  const sizeKey = (t: QueueTask, c: TaskPrinter, plate: number) => `${ck(t, c)}:${plate}`;
+  function sized(t: QueueTask, c: TaskPrinter, pc: PlateCheck): PlateCheck {
+    const s = sizeSel[sizeKey(t, c, pc.plate)];
+    if (!s || !pc.copies || !pc.max_copies) return pc;
+    const n = Math.min(s.copies, s.more ? pc.max_copies : pc.copies);
+    return n === pc.copies ? pc : resized(pc, n);
+  }
+  function resized(pc: PlateCheck, n: number): PlateCheck {
+    const k = n / pc.copies!;
+    const was = pc.check.time_s ?? 0;
+    const time_s = pc.copy_times?.[n - 1] ?? Math.round(was * k);
+    // The end moves with the time at the pace of the printer (3 minutes are for slicing and sending).
+    const real = pc.end_at ? (new Date(pc.end_at).getTime() - Date.now()) / 1000 - 180 : 0;
+    return {
+      ...pc,
+      copies: n,
+      planned_copies: pc.copies,
+      pieces: pc.pieces && Math.round(pc.pieces * k),
+      end_at: pc.end_at && was ? new Date(new Date(pc.end_at).getTime() + (time_s - was) * (real > 0 ? real / was : 1) * 1000).toISOString() : pc.end_at,
+      check: {
+        ...pc.check,
+        time_s,
+        weight_g: pc.check.weight_g && pc.check.weight_g * k,
+        filaments: pc.check.filaments.map((f) => ({ ...f, used_g: f.used_g && f.used_g * k })),
+      },
+    };
+  }
+  function usesOf(t: QueueTask, c: TaskPrinter, pc: PlateCheck): SlotUse[] {
+    const trays = loadedTrays(c.printer_id);
+    return slotUses(pc.check, (n) => slotValue(t, c, pc, n), (key) => trays.find((x) => trayKey(x) === key));
+  }
+  // What could go on the plate instead: fewer products than planned when a spool would run out,
+  // more when they use up a spool that is nearly empty. copies 0 = not even one.
+  type Fit = { copies: number; pieces: number; more: boolean; uses: SlotUse[] };
+  function fitOf(t: QueueTask, c: TaskPrinter, pc: PlateCheck): Fit | null {
+    const uses = usesOf(t, c, pc);
+    if (!uses.length || !pc.copies || !pc.max_copies || !pc.pieces) return null;
+    const one = pc.pieces / pc.copies;
+    const fit = (n: number, more: boolean): Fit => ({ copies: n, pieces: Math.round(n * one), more, uses });
+    if (uses.some(isShort)) return fit(copiesThatFit(uses, pc.copies, pc.copies), false);
+    const planned = pc.planned_copies ?? pc.copies;
+    const n = copiesThatFit(uses, pc.copies, pc.max_copies);
+    if (n > Math.max(planned, pc.copies) && uses.some((u) => trayGrams(u.tray) - (u.used * n) / pc.copies! < tailG)) return fit(n, true);
+    return null;
+  }
+  const spoolText = (c: TaskPrinter, u: SlotUse) =>
+    live.printers[c.printer_id] ? slotName(live.printers[c.printer_id], u.tray) : `${u.tray.unit}/${u.tray.slot}`;
+
+  // A printer whose next plate would run a spool empty, with the plates of the queue that spool is
+  // enough for: the ones that leave the least on it first.
+  type Choice = { t: QueueTask; c: TaskPrinter; plate: number; copies: number; pieces: number; tail: number };
+  type Leftover = { c: TaskPrinter; t: QueueTask; use: SlotUse; choices: Choice[] };
+  const leftovers = $derived.by(() => {
+    const out: Leftover[] = [];
+    const active = open.filter((t) => t.status === 'active');
+    const seen = new Set<string>();
+    for (const t of active) {
+      for (const c of t.printers) {
+        if (seen.has(c.printer_id) || !c.free) continue;
+        const pc = currentPlate(t, c);
+        if (!pc || !canStart(t, c, pc)) continue;
+        seen.add(c.printer_id); // the first task that can start there comes next
+        const use = usesOf(t, c, pc).find(isShort);
+        if (!use) continue;
+        const choices: Choice[] = [];
+        for (const t2 of active) {
+          const c2 = t2.printers.find((x) => x.printer_id === c.printer_id);
+          for (const base of c2?.free ? c2.plates : []) {
+            if (!canStart(t2, c2!, base)) continue;
+            const fit = fitOf(t2, c2!, base);
+            const n = fit && !fit.more ? fit.copies : (base.copies ?? 1);
+            if (n < 1) continue;
+            const x = fit && !fit.more ? resized(base, n) : base;
+            const uses = usesOf(t2, c2!, x);
+            const mine = uses.find((u) => u.key === use.key);
+            if (!mine || uses.some(isShort)) continue;
+            choices.push({ t: t2, c: c2!, plate: base.plate, copies: fit && !fit.more ? n : 0, pieces: x.pieces ?? 0, tail: trayGrams(mine.tray) - mine.used });
+          }
+        }
+        out.push({ c, t, use, choices: choices.sort((a, b) => a.tail - b.tail).slice(0, 3) });
+      }
+    }
+    return out;
+  });
+  function choose(x: Choice) {
+    plateSel[ck(x.t, x.c)] = x.plate;
+    if (x.copies) sizeSel[sizeKey(x.t, x.c, x.plate)] = { copies: x.copies, more: false };
+    folds[x.t.id] = true;
+    void tick().then(() => document.getElementById(`cand-${x.t.id}-${x.c.printer_id}`)?.scrollIntoView({ block: 'center' }));
   }
 
   const trayKey = (r?: { unit: number; slot: number; ext_id?: number }) => (r ? `${r.unit}:${r.slot}:${r.ext_id ?? 0}` : '');
@@ -585,7 +682,7 @@
       const v = slotValue(t, c, pc, f.slot);
       if (!v || !f.used_g) continue;
       const tray = loadedTrays(c.printer_id).find((x) => trayKey({ unit: x.unit, slot: x.slot, ext_id: x.ext_id }) === v);
-      if (!tray || trayGrams(tray) < 0) continue;
+      if (!tray || tray.linked || trayGrams(tray) < 0) continue;
       const n = need.get(v) ?? { tray, used: 0, nums: [] };
       n.used += f.used_g;
       n.nums.push(f.slot);
@@ -608,9 +705,10 @@
   // a person chose, not the ones the farm proposed.
   function warningsOf(t: QueueTask, c: TaskPrinter, pc: PlateCheck): string[] {
     const w = pc.check.warnings.map((i) => i.text);
-    if (!picksSlots(t)) return w;
+    const picks = picksSlots(t);
+    if (!picks && !pc.planned_copies) return w;
     return [
-      ...pc.check.warnings.filter((i) => i.code !== 'filament_low' && i.code !== 'merge').map((i) => i.text),
+      ...pc.check.warnings.filter((i) => i.code !== 'filament_low' && !(picks && i.code === 'merge')).map((i) => i.text),
       ...lowFilament(t, c, pc),
     ];
   }
@@ -691,7 +789,7 @@
     starting = ck(t, c);
     phase = 'slicing';
     const slots = picksSlots(t) ? chosenSlots(t, c, pc) : {};
-    const res = await prepareQueued(c.printer_id, t.id, pc.plate, !!timelapse[ck(t, c)], slots, t.pieces ? pc.copies : 0);
+    const res = await prepareQueued(c.printer_id, t.id, pc.plate, !!timelapse[ck(t, c)], slots, t.pieces ? pc.copies : 0, (pc.copies ?? 0) > (pc.planned_copies ?? pc.copies ?? 0));
     if (!res.ok || !res.id || !res.result) {
       starting = null;
       if (soundOn()) failTone();
@@ -712,6 +810,7 @@
     const res = await startPrepared(id);
     starting = null;
     for (const k of Object.keys(plateSel)) if (k.startsWith(`${t.id}:`)) delete plateSel[k];
+    for (const k of Object.keys(sizeSel)) if (k.startsWith(`${t.id}:`)) delete sizeSel[k];
     for (const k of byHand) if (k.startsWith(`${t.id}:`)) byHand.delete(k); // the next plate: a new choice
     if (soundOn()) (res.ok ? sentTone : failTone)();
     if (res.ok) {
@@ -859,6 +958,22 @@
     {/each}
   </div>
 {/if}
+
+{#each leftovers as l (l.c.printer_id)}
+  <div class="stockbar left">
+    <span><span class="label-chip">{l.c.label}</span> {spoolText(l.c, l.use)}: <span class="dot" style:background={fill(l.use.tray.color ?? '')}></span> {l.use.tray.type}, about <b>{fmtGrams(trayGrams(l.use.tray))}</b> left ({fmtGrams(reserveG)} of it kept back); the next plate needs {fmtGrams(l.use.used)}.</span>
+    {#if l.choices.length}
+      <span class="dim">Enough for:</span>
+      {#each l.choices as x (`${x.t.id}:${x.plate}`)}
+        <button onclick={() => choose(x)} title={say`Leaves about ${fmtGrams(x.tail)} on the spool. Chooses it for this printer; you start it there.`}
+          >{x.t.name}{x.t.plates.length > 1 ? `, ${plateText(x.t, x.plate)}` : ''}{x.pieces ? `: ${productsText(x.pieces)}` : ''}</button
+        >
+      {/each}
+    {:else}
+      <span class="dim">No plate of the queue is small enough for it.</span>
+    {/if}
+  </div>
+{/each}
 
 {#if !q && !loadError}
   <p class="dim">Loading the queue... Right after a start of the farm this can take a minute.</p>
@@ -1169,7 +1284,7 @@
           {@const key = ck(t, c)}
           {@const pc = currentPlate(t, c)}
           {@const lp = live.printers[c.printer_id]}
-          <div class="cand" class:ready={c.ready} class:busy={!c.free}>
+          <div class="cand" id="cand-{t.id}-{c.printer_id}" class:ready={c.ready} class:busy={!c.free}>
             <div class="crow">
               <a href={printerHref(c.printer_id)}><span class="label-chip">{c.label}</span></a>
               <b>{c.name || c.model}</b>
@@ -1314,6 +1429,25 @@
               {#if !canStart(t, c, pc)}{#each pc.check.problems as is (is.text)}<div class="issue bad">{serverText(is.text)}</div>{/each}{/if}
               {#if picksSlots(t) && sharedSlots(t, c, pc)}<div class="issue note">{sharedSlots(t, c, pc)}</div>{/if}
               {#each warningsOf(t, c, pc) as text (text)}<div class="issue warn">{text}</div>{/each}
+              {#if canStart(t, c, pc)}
+                {@const fit = fitOf(t, c, pc)}
+                {#if fit || pc.planned_copies}
+                  <div class="issue note fit">
+                    {#if fit && !fit.more && !fit.copies}<span>The spool is not enough for one product.</span>{/if}
+                    {#if fit && !fit.more && fit.copies}
+                      <span>The spool is enough for {productsText(fit.pieces)}.</span>
+                      <button onclick={() => (sizeSel[sizeKey(t, c, pc.plate)] = { copies: fit.copies, more: false })}>Print {fit.pieces}</button>
+                    {:else if fit?.more}
+                      <span>To use the spool up: it is enough for {productsText(fit.pieces)}, more than are missing.</span>
+                      <button onclick={() => (sizeSel[sizeKey(t, c, pc.plate)] = { copies: fit.copies, more: true })}>Print {fit.pieces}</button>
+                    {/if}
+                    {#if pc.planned_copies}
+                      <span>Chosen by what is on the spool.</span>
+                      <button onclick={() => delete sizeSel[sizeKey(t, c, pc.plate)]}>Back to the plan ({Math.round((pc.pieces! / pc.copies!) * pc.planned_copies)})</button>
+                    {/if}
+                  </div>
+                {/if}
+              {/if}
             {/if}
           </div>
         {/each}

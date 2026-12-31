@@ -27,6 +27,11 @@ type JobKind struct {
 	Name   string `json:"name,omitempty"` // filled in for showing
 	Pieces int    `json:"pieces"`
 	Good   int    `json:"good"`
+	// The product and variant it is, and the grams of one piece: kept with the
+	// print, so that the reports still know them when the task is gone.
+	ProjectID int64   `json:"project_id,omitempty"`
+	Variant   string  `json:"variant,omitempty"`
+	PieceG    float64 `json:"piece_g,omitempty"`
 }
 
 // Errors of mixed tasks.
@@ -35,15 +40,25 @@ var (
 	ErrNoKind      = errors.New("the task has no such kind")
 )
 
-func newJobKinds(pieces []int) string {
-	if len(pieces) == 0 {
-		return ""
+// newJobKinds is the text kept with a new print of a mixed task ("" for any
+// other print).
+func (s *Store) newJobKinds(ctx context.Context, j *Job) (string, error) {
+	if len(j.TaskKinds) == 0 {
+		return "", nil
 	}
-	out := make([]JobKind, len(pieces))
-	for i, n := range pieces {
+	kinds, err := s.taskKinds(ctx, j.TaskID)
+	if err != nil {
+		return "", err
+	}
+	out := make([]JobKind, len(j.TaskKinds))
+	for i, n := range j.TaskKinds {
 		out[i].Pieces = n
+		if i < len(j.TaskKindG) {
+			out[i].PieceG = j.TaskKindG[i]
+		}
 	}
-	return jobKindsText(out)
+	nameKinds(out, kinds[j.TaskID])
+	return jobKindsText(out), nil
 }
 
 func jobKindsText(k []JobKind) string {
@@ -87,6 +102,9 @@ func nameKinds(jk []JobKind, kinds []TaskKind) {
 	for i := range jk {
 		if i < len(kinds) {
 			jk[i].Name = kinds[i].Name
+			if jk[i].ProjectID == 0 {
+				jk[i].ProjectID, jk[i].Variant = kinds[i].ProjectID, kinds[i].Variant
+			}
 		}
 	}
 }
@@ -106,6 +124,17 @@ func (s *Store) JobKinds(ctx context.Context, id int64) ([]JobKind, error) {
 	kinds, err := s.taskKinds(ctx, task)
 	nameKinds(jk, kinds[task])
 	return jk, err
+}
+
+// kindReader reads the kinds of many prints with the products they are.
+type kindReader map[int64][]TaskKind
+
+func (s *Store) kindReader(ctx context.Context) (kindReader, error) { return s.taskKinds(ctx, 0) }
+
+func (r kindReader) read(text string, task int64) []JobKind {
+	jk := parseJobKinds(text)
+	nameKinds(jk, r[task])
+	return jk
 }
 
 // addJob adds what a print gave to its task plate, or takes it back: n is the

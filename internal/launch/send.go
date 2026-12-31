@@ -799,6 +799,9 @@ func (s *Sender) Commit(ctx context.Context, id string) (Result, error) {
 	}
 	if opt.TaskID > 0 {
 		link.Run, link.TaskID, link.Plate, link.Pieces, link.Kinds = 0, opt.TaskID, r.Plate, opt.Pieces, opt.Counts
+		if mix := projects.MetaOf(f).Mix; mix != nil && len(opt.Counts) > 0 {
+			link.KindG = mix.PieceGrams()
+		}
 	}
 	s.jobs.Expect(printerID, link)
 	err = l.StartPrint(ctx, printer.StartRequest{Path: remotePath,

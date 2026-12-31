@@ -338,7 +338,7 @@ func (t *Tracker) started(ctx context.Context, id string, unseen bool) {
 		link = e.JobLink
 		j.Source = store.SourceFarm
 		j.ProjectID, j.ProjectFileID, j.ProjectRun, j.Timelapse = e.ProjectID, e.FileID, e.Run, e.Timelapse
-		j.TaskID, j.TaskPlate, j.TaskPieces, j.TaskKinds = e.TaskID, e.Plate, e.Pieces, e.Kinds
+		j.TaskID, j.TaskPlate, j.TaskPieces, j.TaskKinds, j.TaskKindG = e.TaskID, e.Plate, e.Pieces, e.Kinds, e.KindG
 		if j.File == "" || strings.HasPrefix(j.File, "/data/") { // H2D reports the plate inside the 3mf
 			j.File = e.Path
 		}

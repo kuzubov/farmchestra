@@ -580,6 +580,10 @@ type PlateCheck struct {
 	Copies int `json:"copies,omitempty"`
 	// Counts are the pieces of every kind (mixed task).
 	Counts []int `json:"counts,omitempty"`
+	// MaxCopies is what fits on the plate, more than the task may need (one
+	// kind of product only), CopyTimes the slicer's seconds for 1, 2, ... copies.
+	MaxCopies int   `json:"max_copies,omitempty"`
+	CopyTimes []int `json:"copy_times,omitempty"`
 }
 
 // Candidate is a printer a task may go to (allowed, with a slicer project for
@@ -700,13 +704,20 @@ func TaskName(t store.Task, p *store.Project) string {
 // to: free ones checked for every plate still to start, so a person can
 // choose where to print it.
 func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
+	out, _, err := q.overview(ctx)
+	return out, err
+}
+
+// overview is Overview, with the time until which the plans of all tasks keep
+// each printer busy (only printers that have a plan).
+func (q *Queue) overview(ctx context.Context) (*Overview, map[string]time.Time, error) {
 	tasks, err := q.store.ListTasks(ctx, 20)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	printing, err := q.printing(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	printers := q.hub.Snapshot()
 	sort.Slice(printers, func(i, j int) bool { return lessLabel(printers[i].Label, printers[j].Label) })
@@ -721,14 +732,14 @@ func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
 	hours := q.Hours(ctx)
 	running, err := q.store.RunningPrints(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	planned := map[string]time.Time{} // printer -> busy with the plans of the tasks before
 	out := &Overview{Tasks: []TaskView{}, Night: nw, Hours: hours}
 	for _, t := range tasks {
 		s, err := q.taskState(ctx, t, printing[t.ID])
 		if ctx.Err() != nil {
-			return nil, ctx.Err() // the page is gone; a part of the queue is no answer
+			return nil, nil, ctx.Err() // the page is gone; a part of the queue is no answer
 		}
 		if err != nil {
 			q.log.Warn("queue task", "task", t.ID, "err", err)
@@ -742,7 +753,7 @@ func (q *Queue) Overview(ctx context.Context) (*Overview, error) {
 		}
 		out.Tasks = append(out.Tasks, *s.view)
 	}
-	return out, nil
+	return out, planned, nil
 }
 
 // taskPrints finds, per task, its prints on the printers now (sent, printing,
@@ -1088,6 +1099,14 @@ func (q *Queue) checkPlates(s *taskState) {
 				}
 				if mf.mix != nil {
 					pc.Pieces, pc.Counts = sum(opt.Counts), opt.Counts
+				} else if mf.copies > 1 {
+					pc.MaxCopies = mf.copies
+					if s.view.Quiet { // a larger one may run into the quiet hours
+						pc.MaxCopies = copies
+					}
+					for n := 1; n <= pc.MaxCopies; n++ {
+						pc.CopyTimes = append(pc.CopyTimes, mf.layout.Time(n))
+					}
 				}
 				c.Plates = append(c.Plates, pc)
 				c.Ready = c.Ready || r.OK
@@ -1114,9 +1133,9 @@ func (q *Queue) checkPlates(s *taskState) {
 // Start sends a plate of a task to a printer and starts it, without a
 // confirmation. slots are the slots a person chose for the filaments (colour
 // rule "manual").
-func (q *Queue) Start(ctx context.Context, printerID string, taskID int64, plate, copies int, timelapse bool,
+func (q *Queue) Start(ctx context.Context, printerID string, taskID int64, plate, copies int, more, timelapse bool,
 	slots map[int]printer.TrayRef) (launch.Result, error) {
-	pr, r, err := q.Prepare(ctx, printerID, taskID, plate, copies, timelapse, slots)
+	pr, r, err := q.Prepare(ctx, printerID, taskID, plate, copies, more, timelapse, slots)
 	if err != nil {
 		return r, err
 	}
@@ -1126,8 +1145,9 @@ func (q *Queue) Start(ctx context.Context, printerID string, taskID int64, plate
 // Prepare slices a plate of a task for a printer and draws it: the print waits
 // for a person to confirm it (Confirm) or not (Cancel). Meanwhile the copy
 // stays reserved for that printer. copies limits what the farm lays out on
-// the plate (PlateCheck.Copies; 0 = a full plate or what is missing).
-func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, plate, copies int, timelapse bool,
+// the plate (PlateCheck.Copies; 0 = a full plate or what is missing); with
+// more it may be over what is missing, to use a spool up.
+func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, plate, copies int, more, timelapse bool,
 	slots map[int]printer.TrayRef) (*launch.Prepared, launch.Result, error) {
 	q.startMu.Lock()
 	reserved := false
@@ -1181,9 +1201,7 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 	}
 	opt := launch.Options{Timelapse: timelapse, Colors: t.Colors, Slots: slots, TaskID: taskID, Fixed: t.ColorSet,
 		Copies: mf.copiesFor(taskPlate(*t, plate), left)}
-	if copies > 0 {
-		opt.Copies = min(opt.Copies, copies)
-	}
+	opt.Copies = askedCopies(opt.Copies, copies, more, mf)
 	if t.Pieces > 0 {
 		opt.Pieces = piecesOfOne(mf, taskPlate(*t, plate)) * max(1, opt.Copies)
 	}
@@ -1256,6 +1274,19 @@ func (q *Queue) Prepare(ctx context.Context, printerID string, taskID int64, pla
 		}
 	}
 	return pr, r, nil
+}
+
+// askedCopies is how many copies a print gets: want (a full plate, or what is
+// missing), or what a person asked for (0 = nothing said). Only with more it
+// goes over want, up to a full plate of a product the farm lays out.
+func askedCopies(want, asked int, more bool, mf modelFile) int {
+	switch {
+	case asked <= 0:
+		return want
+	case more && mf.mix == nil && mf.copies > 1:
+		return min(asked, mf.copies)
+	}
+	return min(want, asked)
 }
 
 // waitingPrint is a prepared print of the queue waiting for confirmation.

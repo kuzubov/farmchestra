@@ -198,6 +198,10 @@ Farmchestra see the [README](../README.md) and the [site](https://kuzubov.github
   give enough. With a due time the most pieces by then come first, the rest after it. A printer that is free now may
   start at once whatever the hours. Everything else keeps its split and only has its starts moved to allowed
   times. The plan is a proposal: a person starts each plate, the size it proposes (`copies`) goes with the start.
+  The forecast of a new series plans it after everything the queue will print. The Queue page offers another size or
+  another plate when a spool with a known rest would run out (web/src/lib/leftover.ts, 10 g kept back); slots
+  linked for backup and spools without a chip are left out. The reports count a series in finished products
+  (internal/manage/products.go); a mixed print is divided between its products by weight.
   Plan: for every active task the queue proposes which of its plates left each printer should print
   so that the whole task ends earliest (printers differ in speed, plates in length). Time of a plate
   on a printer = the slicer's estimate for its model x the printer's pace (median real time / estimate

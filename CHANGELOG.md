@@ -6,6 +6,14 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 - The farm is ready within seconds after a start: what was read from the sliced files is kept. Before, the Queue page stayed blank for up to a minute
   while they were all read again; it now also says that it is loading.
+- Printing within what is left on a spool (spools with a chip): when the next plate would run a spool empty, the Queue page says so and offers the
+  plates of the queue, or the number of products, the spool is enough for. A spool that is nearly empty can be used up with more products than
+  are missing. The farm only offers; a person chooses.
+- The forecast of a new series counts what the queue will print before it, and the products above it in the same series; it also says when the series
+  would be ready as the first in the queue.
+- "Spare for bad ones" of a series: the farm shows how many products came out bad in the last prints of that product and suggests the percent.
+- The reports count a series in finished products: cost per good product, bad share, what was printed. A plate shared by several products is divided
+  between them by weight.
 
 ## [1.5.0] - 2026-12-31
 

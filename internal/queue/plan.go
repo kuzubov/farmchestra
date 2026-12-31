@@ -516,11 +516,7 @@ func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[stri
 		return
 	}
 	s.view.Plan = plan
-	for _, pp := range plan.Printers {
-		if len(pp.Plates) > 0 {
-			after[pp.PrinterID] = pp.Plates[len(pp.Plates)-1].EndAt
-		}
-	}
+	plan.keepBusy(after)
 	for i := range s.view.Printers {
 		c := &s.view.Printers[i]
 		if !c.Free {
@@ -532,6 +528,18 @@ func (q *Queue) planTask(s *taskState, printers []printer.Status, paces map[stri
 			if pp.PrinterID == c.PrinterID && len(pp.Plates) > 0 && !pp.Plates[0].StartAt.After(now.Add(time.Minute)) {
 				c.Next = pp.Plates[0].Plate
 			}
+		}
+	}
+}
+
+// keepBusy adds to after until when the plan keeps its printers busy.
+func (plan *Plan) keepBusy(after map[string]time.Time) {
+	if plan == nil {
+		return
+	}
+	for _, pp := range plan.Printers {
+		if len(pp.Plates) > 0 {
+			after[pp.PrinterID] = pp.Plates[len(pp.Plates)-1].EndAt
 		}
 	}
 }

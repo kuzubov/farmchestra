@@ -1134,6 +1134,9 @@ export interface PlateCheck {
   pieces?: number; // pieces the print gives (serial task)
   counts?: number[]; // of each kind (task with kinds)
   copies?: number; // laid out by the farm; given back at the start
+  max_copies?: number; // a full plate, more than the task may need
+  copy_times?: number[]; // the slicer's seconds for 1, 2, ... copies
+  planned_copies?: number; // the page only: a person chose another number than this
 }
 
 /** A printer a task may go to; a free one comes with the check of every plate still to start. */
@@ -1236,11 +1239,13 @@ export interface SeriesForecast {
   options: ForecastOption[]; // fewest copies first
   printers: string[]; // labels counted
   offline: string[]; // labels left out, not connected
+  busy: { label: string; until: string }[]; // printers with other work planned before it
 }
 export interface ForecastOption {
   copies: number; // at most, on one plate
   done_at: string;
   time_s: number;
+  first_at?: string; // when, if the series were the first in the queue (only when earlier)
   prints: number;
   pieces: number;
   longest_s: number;
@@ -1248,17 +1253,29 @@ export interface ForecastOption {
   printers: { label: string; prints: number[] }[]; // products of each print
 }
 
-export function seriesForecast(input: {
+export interface ForecastRow {
   project_id: number;
   variant: string;
   pieces: number;
   per_plate: PerPlate;
   spare: number;
-  only_printers: string[];
-  due_at?: string;
-  quiet?: boolean;
-}): Promise<SeriesForecast> {
+  copies?: number; // chosen for a row before
+}
+export function seriesForecast(
+  input: ForecastRow & { only_printers: string[]; due_at?: string; quiet?: boolean; before?: ForecastRow[] },
+): Promise<SeriesForecast> {
   return call('POST', '/api/series/forecast', input);
+}
+
+/** How many products of a variant came out bad in its last series; spare: the percent that covers it (left out: too few to tell). */
+export interface Scrap {
+  prints: number;
+  pieces: number;
+  bad: number;
+  spare?: number;
+}
+export function seriesScrap(project: number, variant: string): Promise<Scrap> {
+  return call('GET', `/api/series/scrap?project=${project}&variant=${encodeURIComponent(variant)}`);
 }
 
 /** A production run: serial tasks made together; the queue prints its rows. */
@@ -1413,11 +1430,12 @@ export async function prepareQueued(
   timelapse = false,
   slots: Record<number, SlotRef> = {},
   copies = 0,
+  more = false, // copies may be over what is missing
 ): Promise<PrepareResponse> {
   const r = await fetch('/api/queue/prepare', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ printer_id: printerID, task_id: taskID, plate, copies, timelapse, slots }),
+    body: JSON.stringify({ printer_id: printerID, task_id: taskID, plate, copies, more, timelapse, slots }),
   });
   const data = (await r.json().catch(() => ({}))) as PrepareResponse;
   if (!r.ok && !data.error) data.error = `${r.status} ${r.statusText}`;
@@ -1840,6 +1858,8 @@ export interface Work {
   rejected: number;
   failed: number;
   canceled: number;
+  products: number; // of the series among the prints
+  bad_products: number;
   hours: number;
   utilization: number; // percent of the period's time
   filament_g: number;
@@ -1938,6 +1958,8 @@ export interface CostSum {
   prints: number;
   good: number;
   failed: number;
+  units: number; // good ones: the products of a series one by one, any other print is one
+  bad_units: number;
   grams: number;
   hours: number;
   kwh: number;
@@ -1969,15 +1991,17 @@ export interface CostPrint extends CostSum {
   rejected: boolean;
   photo_id?: number;
   filaments: CostFilament[];
+  shared?: boolean; // other products were on the plate: the figures are its part
   metered?: boolean; // electricity from a meter reading of this print
 }
 
-/** What one good print of a plate cost (its failed prints shared in). */
+/** What one good print of a plate cost, of a series one product (the failed ones shared in). */
 export interface CostPlate {
   plate: number;
   name: string;
   prints: number;
   good: number;
+  units: number;
   grams: number;
   hours: number;
   material: number;
@@ -2274,7 +2298,9 @@ export interface FailSum {
   canceled: number;
   rejected: number;
   bad: number;
-  rate: number;
+  units: number; // the products of a series one by one, any other print is one
+  bad_units: number;
+  rate: number; // bad units of all
   waste_g: number;
   waste_h: number;
 }
@@ -2286,7 +2312,9 @@ export interface Failure {
   project: string;
   plate: string;
   end: string;
-  kind: 'failed' | 'canceled' | 'rejected';
+  kind: 'failed' | 'canceled' | 'rejected' | 'part'; // part: some products of a series
+  pieces?: number; // on the plate of a series
+  bad_pieces?: number;
   reason: string;
   progress: number;
   grams: number;

@@ -48,7 +48,7 @@
     if (s.rejected) out.push(say`${s.rejected} came out bad`);
     return out.join(', ');
   }
-  const kindText: Record<string, string> = { failed: say('failed'), canceled: say('stopped'), rejected: say('came out bad') };
+  const kindText: Record<string, string> = { failed: say('failed'), canceled: say('stopped'), rejected: say('came out bad'), part: say('some bad') };
   const photo = (id: number) => `/media/${id}`;
   const rateMax = (list: FailSum[]) => Math.max(0.01, ...list.map((s) => s.rate));
   const projects = $derived(report ? (allProjects ? report.projects : report.projects.slice(0, 10)) : []);
@@ -77,7 +77,9 @@
             <tr>
               <td>{s.name}</td>
               <td class="num">{s.prints}</td>
-              <td class="num" title={kinds(s)}>{s.bad}</td>
+              <td class="num" title={kinds(s)}
+                >{s.bad}{#if s.units !== s.prints}<div class="dim small" title="With the products of series counted one by one">{s.bad_units} of {s.units}</div>{/if}</td
+              >
               <td>
                 <div class="track" title={kinds(s) || say('no bad prints')}>
                   <div class="fill bad" style:width={`${(s.rate / max) * 100}%`}></div>
@@ -123,9 +125,10 @@
   <div class="tiles">
     <div class="tile">
       <div class="v">{t.bad} <span class="of dim">of {t.prints}</span></div>
-      <div class="k">prints went wrong ({pct(t.rate)})</div>
+      <div class="k">{t.units === t.prints ? say`prints went wrong (${pct(t.rate)})` : say('prints went wrong')}</div>
       <div class="s dim">
         {kinds(t) || say('none')}{#if report.unknown_bad}; and {report.unknown_bad} found bad, printer not known{/if}
+        {#if t.units !== t.prints}<div>{say`With the products of series one by one: ${t.bad_units} of ${t.units} bad (${pct(t.rate)})`}</div>{/if}
       </div>
     </div>
     <div class="tile">
@@ -210,7 +213,7 @@
                     {f.project === 'Not sent by the farm' ? f.name : f.project}{#if f.plate}{' '}<span class="dim small">{f.plate}</span>{/if}
                   </td>
                   <td class="nowrap">
-                    {kindText[f.kind] ?? f.kind}{#if f.kind !== 'rejected' && f.progress >= 0}{' '}<span class="dim small">at {f.progress}%</span>{/if}
+                    {kindText[f.kind] ?? f.kind}{#if f.bad_pieces}{' '}<span class="dim small">{f.bad_pieces} of {f.pieces}</span>{/if}{#if f.kind !== 'rejected' && f.kind !== 'part' && f.progress >= 0}{' '}<span class="dim small">at {f.progress}%</span>{/if}
                   </td>
                   <td class:dim={f.reason === 'no reason given'}>{say(f.reason)}</td>
                   <td class="num">{kg(f.grams)}, {hours(f.hours)}</td>
@@ -224,7 +227,8 @@
   </Blocks>
 
   <p class="note dim no-print">
-    Bad = failed, stopped (canceled) after printing started, or finished and marked "came out bad". Filament lost is
+    Bad = failed, stopped (canceled) after printing started, or finished and marked "came out bad". The bad share counts the products of a series one by one; what a plate with some bad products
+    lost is their part of it. Filament lost is
     what the printer measured, else the slicer's figure (part of it for a print stopped midway); time lost is start to
     end.
   </p>
