@@ -4,6 +4,9 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Wipe tower check: a tower inside the opening of a part (a frame, a ring) is no longer reported as standing on the part. The farm looks at the real
+  ground of the part with its openings, not at the line around it.
+
 ## [1.5.1] - 2026-12-31
 
 - The farm is ready within seconds after a start: what was read from the sliced files is kept. Before, the Queue page stayed blank for up to a minute

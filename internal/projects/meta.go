@@ -47,9 +47,9 @@ type Plate struct {
 	// Footprint is all the plate takes on the bed once sliced: the parts with
 	// the wipe tower, brim and skirt (sliced Bambu/Orca 3MF; nil when unknown).
 	Footprint *Box `json:"footprint,omitempty"`
-	// Outlines are the ground outlines (convex hulls) of the placed parts,
-	// relative to the plate, for the wipe tower check; read fresh only.
-	Outlines [][]Pt `json:"-"`
+	// Outlines are the ground outlines of the placed parts, relative to the
+	// plate, for the wipe tower check; read fresh only.
+	Outlines []Outline `json:"-"`
 }
 
 // Area is what the plate takes on the bed: the footprint once sliced (wipe
@@ -438,6 +438,7 @@ func read3MF(file string) (Meta, []byte) {
 				}
 			}
 			sort.Slice(m.Plates, func(a, b int) bool { return m.Plates[a].Index < m.Plates[b].Index })
+			refineOutlines(files, settings, &m)
 		}
 	}
 

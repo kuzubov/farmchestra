@@ -132,7 +132,7 @@ with their variants - use it to show what already exists or to warn before repla
   tower (`wipe_tower_wall_type = rib`) grows with the print height: about 26 x 24 mm for 25 mm
   high parts, about 50 x 46 mm at 240 mm, never wider than `prime_tower_width`; its own brim (up to
   about 8 mm, may overlap the parts' brim) is not counted. The farm checks against the real
-  outline of the parts (a round part leaves the bed corners free). When the parts leave no
+  outline of the parts (a round part leaves the bed corners free, a frame its opening). When the parts leave no
   room for it (e.g. a 300 mm part on a 340 x 320 bed), turn it off: `enable_prime_tower = "0"`, and
   add `enable_prime_tower` to the first entry of `different_settings_to_system` (the process
   changes, `;`-separated) - otherwise the farm's other printer models get the tower back

@@ -14,13 +14,16 @@ func TestTowerLocalFiles(t *testing.T) {
 	}
 	files, _ := filepath.Glob(pattern)
 	for _, f := range files {
-		m, _ := Read(f)
-		issues := TowerIssues(m)
-		if len(issues) == 0 {
-			t.Logf("%s: ok", filepath.Base(f))
-		}
-		for _, is := range issues {
-			t.Logf("%s: %s", filepath.Base(f), is.Text)
-		}
+		t.Run(filepath.Base(f), func(t *testing.T) {
+			t.Parallel()
+			m, _ := Read(f)
+			issues := TowerIssues(m)
+			if len(issues) == 0 {
+				t.Logf("%s: ok", filepath.Base(f))
+			}
+			for _, is := range issues {
+				t.Logf("%s: %s", filepath.Base(f), is.Text)
+			}
+		})
 	}
 }

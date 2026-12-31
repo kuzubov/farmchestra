@@ -272,22 +272,77 @@ const mainModel = "3D/3dmodel.model"
 // readLayout finds the footprint of the printed parts (modifiers and other
 // helper parts left out) of every plate, relative to the plate's origin, for
 // a bed of size bed. Plates without objects are left out.
-func readLayout(files map[string]*zip.File, bed Box, settings []byte) (map[int]Box, map[int][][]Pt, error) {
-	main := files[mainModel]
-	if main == nil {
-		return nil, nil, fmt.Errorf("no %s", mainModel)
-	}
-	b, err := readZipFile(main)
+func readLayout(files map[string]*zip.File, bed Box, settings []byte) (map[int]Box, map[int][]Outline, error) {
+	byFile, plateOf, plates, err := placedMeshes(files, settings)
 	if err != nil {
 		return nil, nil, err
 	}
+	boxes := map[int]*Box{}
+	// The ground points of every placed mesh on a 0.2 mm grid, for its outline.
+	ground := make([]map[[2]int32]bool, len(plateOf))
+	for file, ids := range byFile {
+		f := files[file]
+		if f == nil {
+			return nil, nil, fmt.Errorf("no %s", file)
+		}
+		if err := scanVertices(f, ids, func(pl placed, x, y, z float64) {
+			x, y, z = pl.m.apply(x, y, z)
+			ox, oy := plateOrigin(pl.plate-1, plates, bed.W(), bed.H())
+			x, y = x-ox, y-oy
+			bx := boxes[pl.plate]
+			if bx == nil {
+				bx = &Box{MinX: x, MaxX: x, MinY: y, MaxY: y, MaxZ: z}
+				boxes[pl.plate] = bx
+			}
+			bx.MinX, bx.MaxX = math.Min(bx.MinX, x), math.Max(bx.MaxX, x)
+			bx.MinY, bx.MaxY = math.Min(bx.MinY, y), math.Max(bx.MaxY, y)
+			bx.MaxZ = math.Max(bx.MaxZ, z)
+			g := ground[pl.id]
+			if g == nil {
+				g = map[[2]int32]bool{}
+				ground[pl.id] = g
+			}
+			g[[2]int32{int32(math.Round(x * 5)), int32(math.Round(y * 5))}] = true
+		}); err != nil {
+			return nil, nil, err
+		}
+	}
+	out := map[int]Box{}
+	for i, b := range boxes {
+		out[i] = Box{MinX: round2(b.MinX), MinY: round2(b.MinY), MaxX: round2(b.MaxX), MaxY: round2(b.MaxY), MaxZ: round2(b.MaxZ)}
+	}
+	outlines := map[int][]Outline{}
+	for id, g := range ground {
+		if len(g) == 0 {
+			continue
+		}
+		pts := make([]Pt, 0, len(g))
+		for k := range g {
+			pts = append(pts, Pt{float64(k[0]) / 5, float64(k[1]) / 5})
+		}
+		outlines[plateOf[id]] = append(outlines[plateOf[id]], Outline{Hull: convexHull(pts), id: id})
+	}
+	return out, outlines, nil
+}
+
+// placedMeshes finds every printed mesh (by model file and object id) with the
+// plates and transforms it is placed with, the plate of every placed mesh and
+// the number of plates.
+func placedMeshes(files map[string]*zip.File, settings []byte) (map[string]map[string][]placed, []int, int, error) {
+	main := files[mainModel]
+	if main == nil {
+		return nil, nil, 0, fmt.Errorf("no %s", mainModel)
+	}
+	b, err := readZipFile(main)
+	if err != nil {
+		return nil, nil, 0, err
+	}
 	var mf modelFile
 	if err := xml.Unmarshal(stripMeshes(b), &mf); err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", mainModel, err)
+		return nil, nil, 0, fmt.Errorf("%s: %w", mainModel, err)
 	}
 	on, plates, subtypes := plateMap(settings)
 
-	// Every mesh with the plates and transforms it is placed with.
 	uses := map[meshRef][]placed{}
 	objects := map[string]int{}
 	for i, o := range mf.Resources.Objects {
@@ -330,9 +385,6 @@ func readLayout(files map[string]*zip.File, bed Box, settings []byte) (map[int]B
 		}
 	}
 
-	boxes := map[int]*Box{}
-	// The ground points of every placed mesh on a 0.2 mm grid, for its outline.
-	ground := make([]map[[2]int32]bool, len(plateOf))
 	byFile := map[string]map[string][]placed{}
 	for ref, list := range uses {
 		if byFile[ref.file] == nil {
@@ -340,49 +392,7 @@ func readLayout(files map[string]*zip.File, bed Box, settings []byte) (map[int]B
 		}
 		byFile[ref.file][ref.id] = list
 	}
-	for file, ids := range byFile {
-		f := files[file]
-		if f == nil {
-			return nil, nil, fmt.Errorf("no %s", file)
-		}
-		if err := scanVertices(f, ids, func(pl placed, x, y, z float64) {
-			x, y, z = pl.m.apply(x, y, z)
-			ox, oy := plateOrigin(pl.plate-1, plates, bed.W(), bed.H())
-			x, y = x-ox, y-oy
-			bx := boxes[pl.plate]
-			if bx == nil {
-				bx = &Box{MinX: x, MaxX: x, MinY: y, MaxY: y, MaxZ: z}
-				boxes[pl.plate] = bx
-			}
-			bx.MinX, bx.MaxX = math.Min(bx.MinX, x), math.Max(bx.MaxX, x)
-			bx.MinY, bx.MaxY = math.Min(bx.MinY, y), math.Max(bx.MaxY, y)
-			bx.MaxZ = math.Max(bx.MaxZ, z)
-			g := ground[pl.id]
-			if g == nil {
-				g = map[[2]int32]bool{}
-				ground[pl.id] = g
-			}
-			g[[2]int32{int32(math.Round(x * 5)), int32(math.Round(y * 5))}] = true
-		}); err != nil {
-			return nil, nil, err
-		}
-	}
-	out := map[int]Box{}
-	for i, b := range boxes {
-		out[i] = Box{MinX: round2(b.MinX), MinY: round2(b.MinY), MaxX: round2(b.MaxX), MaxY: round2(b.MaxY), MaxZ: round2(b.MaxZ)}
-	}
-	outlines := map[int][][]Pt{}
-	for id, g := range ground {
-		if len(g) == 0 {
-			continue
-		}
-		pts := make([]Pt, 0, len(g))
-		for k := range g {
-			pts = append(pts, Pt{float64(k[0]) / 5, float64(k[1]) / 5})
-		}
-		outlines[plateOf[id]] = append(outlines[plateOf[id]], convexHull(pts))
-	}
-	return out, outlines, nil
+	return byFile, plateOf, plates, nil
 }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }

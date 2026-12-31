@@ -86,11 +86,11 @@ func TowerIssues(m Meta) []TowerIssue {
 		parts := p.Outlines
 		if len(parts) == 0 {
 			b := *p.Box
-			parts = [][]Pt{{{b.MinX, b.MinY}, {b.MaxX, b.MinY}, {b.MaxX, b.MaxY}, {b.MinX, b.MaxY}}}
+			parts = []Outline{{Hull: []Pt{{b.MinX, b.MinY}, {b.MaxX, b.MinY}, {b.MaxX, b.MaxY}, {b.MinX, b.MaxY}}}}
 		}
 		h := p.Box.MaxZ
 		core, _ := towerGround(*t, x, y, h)
-		g := partsGap(core, parts) - t.PartBrim
+		g := partsGap(core, parts, TowerMargin+t.PartBrim) - t.PartBrim
 		if g >= TowerMargin {
 			continue
 		}
@@ -121,7 +121,7 @@ func closeText(is TowerIssue) string {
 
 // towerPlace finds the free place for a tower nearest to where it is: inside
 // the bed and TowerMargin (plus a little) from the parts.
-func towerPlace(bed Box, t Tower, parts [][]Pt, x0, y0, h float64) (float64, float64, bool) {
+func towerPlace(bed Box, t Tower, parts []Outline, x0, y0, h float64) (float64, float64, bool) {
 	const step = 5.0
 	need := TowerMargin + 2 + t.PartBrim
 	best, bx, by := math.Inf(1), 0.0, 0.0
@@ -131,7 +131,7 @@ func towerPlace(bed Box, t Tower, parts [][]Pt, x0, y0, h float64) (float64, flo
 			if r.MinX-b < bed.MinX+towerEdge || r.MinY-b < bed.MinY+towerEdge || r.MaxX+b > bed.MaxX-towerEdge || r.MaxY+b > bed.MaxY-towerEdge {
 				continue
 			}
-			if partsGap(r, parts) < need {
+			if partsGap(r, parts, need) < need {
 				continue
 			}
 			if d := math.Hypot(x-x0, y-y0); d < best {
@@ -142,12 +142,17 @@ func towerPlace(bed Box, t Tower, parts [][]Pt, x0, y0, h float64) (float64, flo
 	return bx, by, !math.IsInf(best, 1)
 }
 
-// partsGap is the distance between a box and the nearest of the outlines
-// (0 when they touch or overlap).
-func partsGap(r Box, parts [][]Pt) float64 {
+// partsGap is the distance between a box and the nearest of the parts (0 when
+// they touch or overlap). A part whose hull is nearer than enough is measured
+// by its real ground when that is known, and then no further than enough.
+func partsGap(r Box, parts []Outline, enough float64) float64 {
 	g := math.Inf(1)
-	for _, poly := range parts {
-		g = math.Min(g, polyGap(r, poly))
+	for _, p := range parts {
+		pg := polyGap(r, p.Hull)
+		if pg < enough && p.ground != nil {
+			pg = math.Max(pg, p.ground.gap(r, enough)) // neither is ever more than the real gap
+		}
+		g = math.Min(g, pg)
 	}
 	return g
 }

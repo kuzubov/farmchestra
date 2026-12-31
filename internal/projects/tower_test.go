@@ -12,7 +12,7 @@ func chuck(cx, cy, r, h float64) Plate {
 		a := 2 * math.Pi * float64(i) / 64
 		o = append(o, Pt{cx + r*math.Cos(a), cy + r*math.Sin(a)})
 	}
-	return Plate{Index: 1, Box: &Box{MinX: cx - r, MinY: cy - r, MaxX: cx + r, MaxY: cy + r, MaxZ: h}, Outlines: [][]Pt{o}}
+	return Plate{Index: 1, Box: &Box{MinX: cx - r, MinY: cy - r, MaxX: cx + r, MaxY: cy + r, MaxZ: h}, Outlines: []Outline{{Hull: o}}}
 }
 
 func towerMeta(p Plate, x, y float64) Meta {
