@@ -4,6 +4,11 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+- Queue: the choice of a slot shows how much filament is left. Spools with a chip show what is on the spool, the others what the filament stock has of
+  that material and colour; the grams the plate takes stand next to it. When the chosen filament may not be enough, the farm says so, there and in the
+  window before the start. It is only a warning: the print can be started.
+- Queue: the filament that prints running now will take is no longer counted as free stock.
+
 ## [1.5.4] - 2027-01-01
 
 - H2D: a project in several colours printed from one nozzle could lose a colour on its upper layers (a coloured ring of 5 mm came out with only its

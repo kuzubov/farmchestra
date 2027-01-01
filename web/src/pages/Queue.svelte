@@ -30,6 +30,7 @@
   } from '../lib/api';
   import type {
     CheckResult,
+    FilamentMatch,
     TaskPrinter,
     ColorRule,
     PlateCheck,
@@ -78,6 +79,7 @@
       loadError = (err as Error).message;
     }
     void loadCover();
+    void loadSlotStock();
   }
 
   // ---- Filament stock against the queue ----
@@ -105,6 +107,33 @@
     } catch {
       /* no stock module: nothing shown */
     }
+  }
+  // What the stock has of the filament in every slot: most spools have no chip, so this is all that
+  // is known of them. It counts every spool of the colour, not only the one in the slot.
+  let slotStock = $state<StockCover | null>(null);
+  let slotSig = '';
+  let slotAt = 0;
+  const slotKey = (printerID: string, tray: string) => `${printerID}|${tray}`;
+  async function loadSlotStock() {
+    const needs: StockNeed[] = [];
+    for (const id of new Set((q?.tasks ?? []).flatMap((t) => t.printers.map((c) => c.printer_id)))) {
+      for (const t of loadedTrays(id)) if (t.type && t.color) needs.push({ key: slotKey(id, trayKey(t)), material: t.type, color: `#${t.color}`, g: 0 });
+    }
+    // Asked again too when a print starts or ends: it changes what is left.
+    const sig = JSON.stringify([needs, (q?.tasks ?? []).map((t) => t.prints.map((p) => [p.printer_id, p.plate, p.state]))]);
+    if (sig === slotSig && Date.now() - slotAt < 60000) return;
+    slotSig = sig;
+    slotAt = Date.now();
+    try {
+      slotStock = needs.length ? await stockCover(needs) : null;
+    } catch {
+      slotStock = null; // no stock module: nothing shown
+    }
+  }
+  /** The stock line of the filament in a slot; -1 = none (or all of it written off), undefined = not asked yet. */
+  function slotLine(printerID: string, tray: string): number | undefined {
+    const n = slotStock?.needs.find((x) => x.key === slotKey(printerID, tray))?.line;
+    return n !== undefined && n >= 0 && slotStock!.lines[n].done ? -1 : n;
   }
   type Short = { line?: StockCover['lines'][number]; any?: number; missing?: boolean };
   // stockOf tells how the stock stands for one filament of a task's plates left.
@@ -679,6 +708,7 @@
     void tick().then(() => document.getElementById(`cand-${x.t.id}-${x.c.printer_id}`)?.scrollIntoView({ block: 'center' }));
   }
 
+  const stockHint = say('"in stock" is what is left of this filament on all its spools, without what the prints running now take. It is counted, not weighed. "left" is what is on this spool (spools with a chip).');
   const trayKey = (r?: { unit: number; slot: number; ext_id?: number }) => (r ? `${r.unit}:${r.slot}:${r.ext_id ?? 0}` : '');
 
   function loadedTrays(printerID: string): Tray[] {
@@ -687,8 +717,42 @@
 
   function trayLabel(printerID: string, t: Tray): string {
     const p = live.printers[printerID];
-    const left = trayGrams(t) >= 0 ? say` (${fmtGrams(trayGrams(t))} left)` : '';
-    return `${p ? slotName(p, t) : `${t.unit}/${t.slot}`} ${t.type ?? '?'} ${colourText(t.color)}${left}`;
+    return `${p ? slotName(p, t) : `${t.unit}/${t.slot}`} ${t.type ?? '?'} ${colourText(t.color)}${leftText(printerID, t)}`;
+  }
+
+  // leftText: the grams on a spool with a chip, else what the stock has of the filament.
+  function leftText(printerID: string, t: Tray): string {
+    if (trayGrams(t) >= 0) return say` (${fmtGrams(trayGrams(t))} left)`;
+    const n = slotLine(printerID, trayKey(t));
+    if (n === undefined) return '';
+    return n < 0 ? say(' (amount not known)') : say` (${fmtGrams(Math.max(0, slotStock!.lines[n].left_g))} in stock)`;
+  }
+
+  // stockLow warns when the stock has less of a filament than the print takes, for the slots whose
+  // spool has no chip (lowFilament does the others). Slots with the same filament add up.
+  // Only a warning: the count may be off, and another spool may be brought.
+  function stockLow(printerID: string, filaments: FilamentMatch[], slotOf: (filament: number) => string): string[] {
+    const by = new Map<number, { used: number; nums: number[]; names: Set<string> }>();
+    const p = live.printers[printerID];
+    for (const f of filaments) {
+      const key = slotOf(f.slot);
+      const tray = key ? loadedTrays(printerID).find((x) => trayKey(x) === key) : undefined;
+      const n = tray && trayGrams(tray) < 0 ? slotLine(printerID, key) : undefined;
+      if (!f.used_g || !tray || n === undefined || n < 0) continue;
+      const u = by.get(n) ?? { used: 0, nums: [], names: new Set<string>() };
+      u.used += f.used_g;
+      u.nums.push(f.slot);
+      u.names.add(p ? slotName(p, tray) : `${tray.unit}/${tray.slot}`);
+      by.set(n, u);
+    }
+    const out: string[] = [];
+    for (const [n, u] of by) {
+      const left = Math.max(0, slotStock!.lines[n].left_g);
+      if (left - reserveG >= u.used) continue;
+      const what = u.nums.length > 1 ? say`filaments ${u.nums.join(', ')}` : say`filament ${u.nums[0]}`;
+      out.push(say`The filament in ${[...u.names].join(', ')} may not be enough: about ${fmtGrams(left)} of it in stock, the print needs ${fmtGrams(u.used)} (${what}).`);
+    }
+    return out;
   }
 
   // lowFilament warns when a chosen slot (spools with a chip only) holds less
@@ -719,14 +783,15 @@
   }
 
   // warningsOf: under manual colours the low-filament warnings follow the slots
-  // a person chose, not the ones the farm proposed.
+  // a person chose, not the ones the farm proposed. What may run out comes first.
   function warningsOf(t: QueueTask, c: TaskPrinter, pc: PlateCheck): string[] {
-    const w = pc.check.warnings.map((i) => i.text);
+    const stock = stockLow(c.printer_id, pc.check.filaments, (n) => slotValue(t, c, pc, n));
     const picks = picksSlots(t);
-    if (!picks && !pc.planned_copies) return w;
+    if (!picks && !pc.planned_copies) return [...stock, ...pc.check.warnings.map((i) => i.text)];
     return [
-      ...pc.check.warnings.filter((i) => i.code !== 'filament_low' && !(picks && i.code === 'merge')).map((i) => i.text),
+      ...stock,
       ...lowFilament(t, c, pc),
+      ...pc.check.warnings.filter((i) => i.code !== 'filament_low' && !(picks && i.code === 'merge')).map((i) => i.text),
     ];
   }
 
@@ -864,6 +929,7 @@
     id={prep.id}
     title="Start {plateText(prep.t, prep.plate)} on #{prep.c.label}?"
     result={prep.result}
+    notes={stockLow(prep.c.printer_id, prep.result.filaments ?? [], (n) => trayKey(prep?.result.filaments.find((f) => f.slot === n)?.tray))}
     picture={prep.picture}
     expires={prep.expires}
     onstart={confirmPrint}
@@ -1398,7 +1464,7 @@
                     {#each pc.check.filaments as f (f.slot)}<span class="dot" style:background={fill(f.color)}></span>{/each}
                     all colours &rarr;
                     <span class="dot" style:background={fill(trayColor(c.printer_id, v))}></span>
-                    <select value={v} onchange={(e) => setAllSlots(t, c, pc, (e.currentTarget as HTMLSelectElement).value)}>
+                    <select value={v} title={stockHint} onchange={(e) => setAllSlots(t, c, pc, (e.currentTarget as HTMLSelectElement).value)}>
                       <option value="" disabled>choose a slot</option>
                       {#each loadedTrays(c.printer_id) as tr (trayKey(tr))}
                         <option value={trayKey(tr)}>{trayLabel(c.printer_id, tr)}</option>
@@ -1415,10 +1481,11 @@
                     {@const v = slotValue(t, c, pc, f.slot)}
                     <label>
                       <span class="dot" style:background={fill(f.color)}></span>
-                      {f.type}{#if (t.colors === 'same' && t.color_set?.[f.slot]) || (t.colors === 'one' && fixedColours(t).length)}<span class="dim">(fixed)</span>{/if} &rarr;
+                      {f.type}{#if f.used_g}<b>{fmtGrams(f.used_g)}</b>{/if}{#if (t.colors === 'same' && t.color_set?.[f.slot]) || (t.colors === 'one' && fixedColours(t).length)}<span class="dim">(fixed)</span>{/if} &rarr;
                       <span class="dot" style:background={fill(trayColor(c.printer_id, v))}></span>
                       <select
                         value={v}
+                        title={stockHint}
                         onchange={(e) => pickSlot(t, c, pc, f.slot, (e.currentTarget as HTMLSelectElement).value)}
                       >
                         <option value="" disabled>choose a slot</option>

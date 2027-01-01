@@ -1938,7 +1938,7 @@ export interface StockNeed {
   g: number;
 }
 export interface StockCover {
-  lines: (StockLine & { need_g: number })[]; // stock lines the needs go to
+  lines: (StockLine & { need_g: number; printing_g: number })[]; // stock lines the needs go to; left_g without what prints now
   needs: { key: string; line: number; any?: boolean; any_left_g?: number }[]; // line -1: none in stock
 }
 

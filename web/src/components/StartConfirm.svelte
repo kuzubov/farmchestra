@@ -14,12 +14,13 @@
     id: string;
     title: string; // what is started where
     result: CheckResult;
+    notes?: string[]; // more warnings, of the page itself
     picture: boolean;
     expires?: string;
     onstart: () => void;
     oncancel: () => void;
   }
-  let { id, title, result, picture, expires, onstart, oncancel }: Props = $props();
+  let { id, title, result, notes = [], picture, expires, onstart, oncancel }: Props = $props();
 
   let big = $state(false);
   const src = $derived(preparedPictureURL(id));
@@ -64,6 +65,7 @@
           </ul>
         {/if}
         {#each result.warnings ?? [] as w (w.code + w.text)}<div class="warn small">{serverText(w.text)}</div>{/each}
+        {#each notes as n (n)}<div class="warn small">{n}</div>{/each}
       </div>
     </div>
     <div class="foot">

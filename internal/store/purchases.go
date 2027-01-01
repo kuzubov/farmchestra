@@ -376,6 +376,29 @@ func (s *Store) FilamentUses(ctx context.Context) ([]FilamentUse, error) {
 	return out, rows.Err()
 }
 
+// FilamentPrinting lists the filament the prints running now take as the slicer
+// planned it: it comes off the stock only when they end.
+func (s *Store) FilamentPrinting(ctx context.Context) ([]FilamentUse, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT j.id,
+		CASE WHEN f.loaded_type != '' THEN f.loaded_type ELSE f.type END,
+		CASE WHEN f.loaded_color != '' THEN f.loaded_color ELSE f.color END, f.est_g
+		FROM job_filaments f JOIN print_jobs j ON j.id = f.job_id
+		WHERE j.ended_at = '' AND f.est_g > 0 ORDER BY j.id, f.filament`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FilamentUse{}
+	for rows.Next() {
+		var u FilamentUse
+		if err := rows.Scan(&u.JobID, &u.Material, &u.Color, &u.Grams); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 // ReportJob is a print as the reports need it.
 type ReportJob struct {
 	ID        int64
