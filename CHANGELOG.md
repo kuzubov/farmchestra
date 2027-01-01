@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.5.4] - 2027-01-01
+
 - H2D: a project in several colours printed from one nozzle could lose a colour on its upper layers (a coloured ring of 5 mm came out with only its
   last layers in colour, and the wipe tower ended after a few layers). It is a mistake of Bambu Studio that the farm already corrected for the H2S and
   the A2L; on the H2D it was checked only with a nozzle for each colour. Now the print file itself is compared before every print, also when only
@@ -289,6 +291,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.5.4]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.4
 [1.5.3]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.3
 [1.5.2]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.2
 [1.5.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.1
