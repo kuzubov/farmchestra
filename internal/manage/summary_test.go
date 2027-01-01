@@ -44,6 +44,17 @@ func TestSummarizeSets(t *testing.T) {
 	if l := got[0]; l.Plates != 3 || l.Sets != 0 || l.Good != 1 {
 		t.Errorf("lower %+v", l)
 	}
+	// Another project took the place of upper, with one plate: its sets add up,
+	// the old project (gone, two plates) keeps its own.
+	neu := "slicer/upper/new.3mf"
+	more := append(jobs[:len(jobs):len(jobs)], job(9, neu, 1, "finished", false), job(10, neu, 1, "finished", false))
+	if n := summarize(partsOf(more, nil, nil), grams, map[string]int{neu: 1, low: 3})[1]; n.Plates != 1 || n.Sets != 3 {
+		t.Errorf("upper with a new project %+v", n)
+	}
+	// The same file name, fewer plates than were printed before.
+	if n := summarize(partsOf(jobs, nil, nil), grams, map[string]int{up: 1, low: 3})[1]; n.Plates != 1 || n.Sets != 2 {
+		t.Errorf("upper replaced under its name %+v", n)
+	}
 	// A deleted order: plates not known, the plates printed count.
 	if o := summarize(partsOf(jobs[5:], nil, nil), grams, nil); len(o) != 1 || o[0].Plates != 1 || o[0].Sets != 1 {
 		t.Errorf("order without files %+v", o)

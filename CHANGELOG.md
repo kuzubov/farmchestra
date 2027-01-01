@@ -9,6 +9,11 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
   object too, when they do not touch. The rest of the plate stays counted as good, and the reports count only the bad share.
 - "Found a bad one" finds the plate by the name of a thing on it, and can mark and print again only that thing, also long after the print.
 - Letters named by their character code in the project (`glyph_0058`) are shown as the letter.
+- A2L: the number of filament changes was one too low for files sliced by Bambu Studio (0 for a print in two colours). The prints themselves were right.
+- A variant whose slicer project was replaced by one with other plates: whole sets are counted again (the sets of the old project plus those of the
+  new one), on the product page and in the cost report. Before, the farm went on waiting for plates that are gone.
+- "Found a bad one" of a print made before its slicer project was replaced says so, no longer shows the things of the new plate as if they were on the
+  old one, and prints again only when asked.
 
 ## [1.5.2] - 2026-12-31
 

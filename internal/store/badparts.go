@@ -265,17 +265,21 @@ type JobPlateRef struct {
 	Result                    string
 	Rejected                  bool
 	Name, PrinterID           string
+	Path                      string // of the slicer project
+	Replaced                  bool   // another project took its place under the same name since
 }
 
 // JobPlate tells which plate of which project file a print was.
 func (s *Store) JobPlate(ctx context.Context, id int64) (JobPlateRef, error) {
 	var r JobPlateRef
 	var plate int
-	var parts string
+	var parts, started, replaced string
 	err := s.db.QueryRowContext(ctx, `SELECT j.project_id, j.project_file_id, j.task_id, j.task_plate, j.plate, j.pieces, j.result, j.rejected_at != '',
-		j.name, j.printer_id, COALESCE((SELECT tp.parts FROM task_plates tp WHERE tp.task_id = j.task_id AND tp.plate = j.task_plate), '')
+		j.name, j.printer_id, COALESCE((SELECT tp.parts FROM task_plates tp WHERE tp.task_id = j.task_id AND tp.plate = j.task_plate), ''),
+		j.project_path, j.started_at, COALESCE((SELECT f.replaced_at FROM project_files f WHERE f.id = j.project_file_id), '')
 		FROM print_jobs j WHERE j.id = ?`, id).
-		Scan(&r.ProjectID, &r.FileID, &r.TaskID, &plate, &r.Plate, &r.Pieces, &r.Result, &r.Rejected, &r.Name, &r.PrinterID, &parts)
+		Scan(&r.ProjectID, &r.FileID, &r.TaskID, &plate, &r.Plate, &r.Pieces, &r.Result, &r.Rejected, &r.Name, &r.PrinterID, &parts, &r.Path, &started, &replaced)
+	r.Replaced = replaced != "" && parseTS(started).Before(parseTS(replaced))
 	if r.Plate == 0 {
 		r.Plate = plate % partPlateStep
 	}

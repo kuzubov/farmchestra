@@ -27,6 +27,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -508,9 +509,15 @@ func (m *Manager) UploadTo(ctx context.Context, p *store.Project, variant, name 
 		return File{}, fmt.Errorf("%w: the variant already has the slicer project %s (one per variant: the farm switches it to the other printers)",
 			ErrExists, path.Base(others[0].Path))
 	}
+	same := slices.ContainsFunc(known, func(f store.ProjectFile) bool { return f.Path == rel })
 	f, err := m.place(ctx, p, tmp, rel, replace)
 	if err != nil {
 		return f, err
+	}
+	if same {
+		if err := m.store.SetFileReplaced(ctx, f.ID, time.Now()); err != nil {
+			m.log.Warn("replaced project not recorded", "project", p.Code, "file", rel, "err", err)
+		}
 	}
 	for _, o := range others {
 		if err := m.DeleteFile(ctx, p, o.ID); err != nil {

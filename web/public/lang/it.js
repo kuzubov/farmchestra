@@ -2682,6 +2682,7 @@ window.farmText = {
   "The products of a series are counted.": "I prodotti di una serie si contano.",
   "The farm does not know what was on the plate: the print was not sent by the farm.": "La farm non sa cosa c'era sul piatto: la stampa non \u00e8 stata inviata dalla farm.",
   "The project of the print is deleted.": "Il progetto della stampa \u00e8 eliminato.",
+  "The slicer project was replaced after this print: printed again, the plate would come from the new one.": "Il progetto dello slicer \u00e8 stato sostituito dopo questa stampa: una ristampa userebbe il piatto di quello nuovo.",
   "The slicer project of the print is deleted.": "Il progetto dello slicer della stampa \u00e8 eliminato.",
   "The farm could not read what is on the plate: {0}": "La farm non ha potuto leggere cosa c'\u00e8 sul piatto: {0}",
   "that is everything on the plate: mark the whole print bad": "\u00e8 tutto quello che c'\u00e8 sul piatto: segna la stampa intera come difettosa",

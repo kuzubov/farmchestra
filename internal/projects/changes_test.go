@@ -24,3 +24,11 @@ func TestCountChanges(t *testing.T) {
 		t.Errorf("changes = %d, want 4", n)
 	}
 }
+
+// The A2L loads the first filament in an indented line of its start code.
+func TestCountChangesIndentedStart(t *testing.T) {
+	g := "  M620 S1A\n  T1\n  M621 S1A\nG1 X1\nM620 S0A\nT0\nM621 S0A\nT65535\n"
+	if n := countChanges(strings.NewReader(g)); n != 1 {
+		t.Fatalf("changes = %d, want 1", n)
+	}
+}

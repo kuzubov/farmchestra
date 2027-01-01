@@ -654,6 +654,9 @@ var migrations = []string{
 	ALTER TABLE task_plates ADD COLUMN of_plate INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE task_plates ADD COLUMN parts TEXT NOT NULL DEFAULT '';
 	ALTER TABLE task_plates ADD COLUMN share REAL NOT NULL DEFAULT 1;`,
+	// When another slicer project took the place of the variant's ('' = never):
+	// the plates of prints from before are not the plates of the file now.
+	`ALTER TABLE project_files ADD COLUMN replaced_at TEXT NOT NULL DEFAULT '';`,
 }
 
 // PrinterSettings are farm settings of one printer kept in the database.

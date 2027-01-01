@@ -2682,6 +2682,7 @@ window.farmText = {
   "The products of a series are counted.": "Los productos de una serie se cuentan.",
   "The farm does not know what was on the plate: the print was not sent by the farm.": "La granja no sabe qu\u00e9 hab\u00eda en la placa: la impresi\u00f3n no la envi\u00f3 la granja.",
   "The project of the print is deleted.": "El proyecto de la impresi\u00f3n est\u00e1 eliminado.",
+  "The slicer project was replaced after this print: printed again, the plate would come from the new one.": "El proyecto del laminador se reemplaz\u00f3 despu\u00e9s de esta impresi\u00f3n: al repetirla, la placa ser\u00eda la del nuevo.",
   "The slicer project of the print is deleted.": "El proyecto del laminador de la impresi\u00f3n est\u00e1 eliminado.",
   "The farm could not read what is on the plate: {0}": "La granja no pudo leer qu\u00e9 hay en la placa: {0}",
   "that is everything on the plate: mark the whole print bad": "eso es todo lo que hay en la placa: marca la impresi\u00f3n entera como mala",

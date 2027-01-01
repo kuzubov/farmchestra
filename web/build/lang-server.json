@@ -561,6 +561,7 @@
  "The products of a series are counted.",
  "The farm does not know what was on the plate: the print was not sent by the farm.",
  "The project of the print is deleted.",
+ "The slicer project was replaced after this print: printed again, the plate would come from the new one.",
  "The slicer project of the print is deleted.",
  "The farm could not read what is on the plate: {0}",
  "that is everything on the plate: mark the whole print bad",

@@ -1366,6 +1366,7 @@ export interface JobParts {
   can: boolean;
   why?: string; // why they cannot be marked one by one
   reprint: boolean; // the task is still there to print them again
+  replaced?: boolean; // the slicer project was replaced since: its plate of this number is another one
   plate: number;
   plate_name?: string;
   bad?: BadParts[]; // marked before

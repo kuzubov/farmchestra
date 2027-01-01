@@ -59,7 +59,10 @@ type JobParts struct {
 	Why string `json:"why,omitempty"`
 	// Reprint: the task of the print is still there, so that they can be
 	// printed again by themselves.
-	Reprint   bool             `json:"reprint"`
+	Reprint bool `json:"reprint"`
+	// Replaced: the slicer project was replaced after the print, so the plate
+	// of this number is another one now.
+	Replaced  bool             `json:"replaced,omitempty"`
 	Plate     int              `json:"plate"`
 	PlateName string           `json:"plate_name,omitempty"`
 	Bad       []store.BadParts `json:"bad,omitempty"` // marked before
@@ -102,6 +105,15 @@ func (q *Queue) JobParts(ctx context.Context, id int64) (*JobParts, error) {
 		return nil, err
 	}
 	i := slices.IndexFunc(files, func(f store.ProjectFile) bool { return f.ID == j.FileID })
+	if i < 0 {
+		out.Replaced = slices.ContainsFunc(files, func(f store.ProjectFile) bool {
+			return f.Kind == projects.FileSlicer && projects.VariantOf(f.Path) == projects.VariantOf(j.Path)
+		})
+	}
+	if out.Replaced = out.Replaced || j.Replaced; out.Replaced {
+		out.Why = "The slicer project was replaced after this print: printed again, the plate would come from the new one."
+		return out, nil
+	}
 	if i < 0 {
 		out.Why = "The slicer project of the print is deleted."
 		return out, nil

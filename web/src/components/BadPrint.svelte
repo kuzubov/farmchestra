@@ -80,6 +80,7 @@
     parts = p;
     partsLoading = false;
     again = p?.reprint ? 'parts' : 'no';
+    reprint = !p?.replaced; // the plate of this number is another one now: only when the person wants it
     if (!p?.can) scope = 'all';
     else if (wanted) badOnes = p.parts.filter((x) => same(x.label, wanted) && !p.bad?.some((b) => b.parts.some((y) => y.key === x.key))).map((x) => x.key);
     if (badOnes.length) scope = 'part';

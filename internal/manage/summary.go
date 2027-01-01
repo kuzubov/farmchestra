@@ -148,13 +148,14 @@ func (m *Manager) Summary(ctx context.Context, projectID int64) (*ProductSummary
 }
 
 // summarize groups the prints of one project by variant. A set is one good
-// print of every plate of the variant: the fewest good ones of a plate.
+// print of every plate of the variant: the fewest good ones of a plate. When
+// another slicer project took the place of the variant's, its plates are
+// others: the sets of every project are counted on their own and added up.
 // plates gives the plates of each slicer project by path (nil = not known).
 func summarize(jobs []jobPart, grams map[int64]float64, plates map[string]int) []SummaryVariant {
 	type acc struct {
-		v      *SummaryVariant
-		good   map[int]int
-		plates int
+		v    *SummaryVariant
+		good map[string]map[int]int // by slicer project, then by plate
 	}
 	vars := map[string]*acc{}
 	var names []string
@@ -162,7 +163,7 @@ func summarize(jobs []jobPart, grams map[int64]float64, plates map[string]int) [
 		name := j.variant
 		a := vars[name]
 		if a == nil {
-			a = &acc{v: &SummaryVariant{Name: name}, good: map[int]int{}}
+			a = &acc{v: &SummaryVariant{Name: name}, good: map[string]map[int]int{}}
 			vars[name] = a
 			names = append(names, name)
 		}
@@ -174,7 +175,10 @@ func summarize(jobs []jobPart, grams map[int64]float64, plates map[string]int) [
 			v.Failed++
 		}
 		if n, _ := j.units(); n > 0 {
-			a.good[j.Plate] += n
+			if a.good[j.ProjectPath] == nil {
+				a.good[j.ProjectPath] = map[int]int{}
+			}
+			a.good[j.ProjectPath][j.Plate] += n
 		}
 		v.Grams += grams[j.ID] * j.share
 		if !j.Start.IsZero() && j.End.After(j.Start) {
@@ -183,39 +187,47 @@ func summarize(jobs []jobPart, grams map[int64]float64, plates map[string]int) [
 		if j.End.After(v.Last) {
 			v.Last = j.End
 		}
-		if n := plates[j.ProjectPath]; n > a.plates {
-			a.plates = n
-		}
+	}
+	now := map[string]int{} // plates of the variants' projects of today
+	for p, n := range plates {
+		now[variantOf(p, "")] = max(now[variantOf(p, "")], n)
 	}
 	sort.Strings(names)
 	out := []SummaryVariant{}
 	for _, name := range names {
 		a := vars[name]
 		v := a.v
-		v.Plates = a.plates
-		for p := range a.good {
-			if p > v.Plates {
-				v.Plates = p
-			}
+		printed := 0
+		for path, good := range a.good {
+			sets, n := wholeSets(good, plates[path])
+			v.Sets += sets
+			printed = max(printed, n)
 		}
-		if v.Plates == 0 && len(a.good) > 0 {
-			v.Plates = 1 // plate not recorded (old prints): one plate
-		}
-		if v.Plates > 0 {
-			sets := -1
-			for p := 1; p <= v.Plates; p++ {
-				n := a.good[p]
-				if len(a.good) == 1 && a.good[0] > 0 {
-					n = a.good[0] // plate not recorded
-				}
-				if sets < 0 || n < sets {
-					sets = n
-				}
-			}
-			v.Sets = max(sets, 0)
+		if v.Plates = now[name]; v.Plates == 0 {
+			v.Plates = printed
 		}
 		v.round()
 		out = append(out, *v)
 	}
 	return out
+}
+
+// wholeSets counts the whole sets in the good prints of each plate of one
+// slicer project with so many plates (0 = not known: the plates printed). It
+// also returns the number of plates it went by.
+func wholeSets(good map[int]int, plates int) (sets, of int) {
+	if plates == 0 {
+		for p := range good {
+			plates = max(plates, p)
+		}
+		plates = max(plates, 1) // plate not recorded (old prints): one plate
+	}
+	if len(good) == 1 && good[0] > 0 {
+		return good[0], plates // plate not recorded
+	}
+	sets = good[1]
+	for p := 2; p <= plates; p++ {
+		sets = min(sets, good[p])
+	}
+	return sets, plates
 }

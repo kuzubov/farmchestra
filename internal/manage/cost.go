@@ -482,8 +482,10 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 	}
 	projects := map[int64]*CostProject{}
 	variants := map[int64]map[string]*CostVariant{}
-	plates := map[*CostVariant]map[int]*CostPlate{}
-	platesOf := map[*CostVariant]int{} // plates of the variant's slicer project
+	// The plates of every variant, by slicer project: another one may have
+	// taken its place.
+	plates := map[*CostVariant]map[string]map[int]*CostPlate{}
+	lastPath := map[*CostVariant]string{}
 	files := map[int64]map[string]int{}
 	filesOf := func(id int64) map[string]int {
 		if files[id] == nil {
@@ -567,12 +569,16 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 			variants[j.ProjectID][vname] = v
 		}
 		if plates[v] == nil {
-			plates[v] = map[int]*CostPlate{}
+			plates[v] = map[string]map[int]*CostPlate{}
 		}
-		pl := plates[v][j.Plate]
+		if plates[v][j.ProjectPath] == nil {
+			plates[v][j.ProjectPath] = map[int]*CostPlate{}
+		}
+		lastPath[v] = j.ProjectPath // jobs are oldest first
+		pl := plates[v][j.ProjectPath][j.Plate]
 		if pl == nil {
 			pl = &CostPlate{Plate: j.Plate}
-			plates[v][j.Plate] = pl
+			plates[v][j.ProjectPath][j.Plate] = pl
 		}
 		if pl.Name == "" && !j.Only { // that of a part print names the parts
 			pl.Name = j.PlateName
@@ -586,11 +592,6 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 		pl.Material += c.Material
 		pl.Power += c.Power
 		pl.Total += c.Total
-		if j.ProjectID > 0 && j.ProjectPath != "" {
-			if n := filesOf(j.ProjectID)[j.ProjectPath]; n > 0 {
-				platesOf[v] = n
-			}
-		}
 		v.Sum.add(c.CostSum)
 		p.Sum.add(c.CostSum)
 		whole := c.CostSum // a shared plate is one print of the farm
@@ -613,7 +614,19 @@ func (m *Manager) Cost(ctx context.Context, from, to time.Time) (*CostReport, er
 		for _, v := range variants[id] {
 			sort.Slice(v.Prints, func(a, b int) bool { return v.Prints[a].End.After(v.Prints[b].End) })
 			v.Sum.finish()
-			v.copyCost(plates[v], platesOf[v])
+			// The plates of a project that was replaced in the period are
+			// others: the cost of a copy is that of the newest project, the
+			// copies made are those of all.
+			copies := 0
+			for path, byPlate := range plates[v] {
+				if path != lastPath[v] {
+					old := CostVariant{}
+					old.copyCost(byPlate, filesOf(id)[path])
+					copies += old.Copy.Copies
+				}
+			}
+			v.copyCost(plates[v][lastPath[v]], filesOf(id)[lastPath[v]])
+			v.Copy.Copies += copies
 			p.Variants = append(p.Variants, *v)
 		}
 		sort.Slice(p.Variants, func(a, b int) bool { return p.Variants[a].Sum.Total > p.Variants[b].Sum.Total })

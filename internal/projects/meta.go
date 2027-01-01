@@ -118,7 +118,8 @@ type Meta struct {
 // 3: bed, build height and where the objects stand on every plate.
 // 4: wipe tower.
 // 5: rib tower from the Bambu Studio 2.09 key prime_tower_rib_wall.
-const MetaVersion = 5
+// 6: filament changes of the A2L (first load in an indented line).
+const MetaVersion = 6
 
 // plateTemps collects "<plate>_plate_temp" settings (not the first layer ones).
 func plateTemps(keys map[string][]string) map[string][]int {
@@ -864,6 +865,8 @@ type changeCounter struct {
 }
 
 func (c *changeCounter) line(line string) {
+	// The start code of the A2L loads the first filament in an indented line.
+	line = strings.TrimLeft(line, " \t")
 	if len(line) < 2 || line[0] != 'T' || line[1] < '0' || line[1] > '9' {
 		return
 	}

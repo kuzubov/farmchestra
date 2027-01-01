@@ -455,6 +455,12 @@ func (s *Store) SetFileCopies(ctx context.Context, projectID, fileID int64, copi
 	return nil
 }
 
+// SetFileReplaced records that a file took the place of another one.
+func (s *Store) SetFileReplaced(ctx context.Context, id int64, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE project_files SET replaced_at = ? WHERE id = ?`, ts(at), id)
+	return err
+}
+
 // DeleteProjectFile removes the record of a file.
 func (s *Store) DeleteProjectFile(ctx context.Context, id int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM project_files WHERE id = ?`, id)
