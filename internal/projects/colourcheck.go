@@ -27,6 +27,10 @@ import (
 // slices the same project right. So a multi-colour project sliced by Bambu
 // Studio is sliced by OrcaSlicer too, and the filaments of every layer are
 // compared: when they differ, the OrcaSlicer print file is used.
+//
+// A two-nozzle printer (H2D) has the same mistake when all filaments print
+// from one nozzle, but not with a nozzle each. Which it is, is known only when
+// the slots are chosen, so a print is compared again (see likeBackground).
 
 // ColourCheck is what the comparison of the filaments per layer found.
 type ColourCheck struct {
@@ -307,15 +311,15 @@ func joinInts(l []int) string {
 // checkColours slices the project in (already prepared) with OrcaSlicer next
 // to the Bambu Studio slicing in work and compares the filaments per layer.
 // When they differ, the OrcaSlicer print files replace those in work and the
-// outputs are read again.
+// outputs are read again. only is the one plate to slice, 0 = every plate.
 func (m *Manager) checkColours(ctx context.Context, p *store.Project, f store.ProjectFile, in, work, base string,
-	sliced3MF bool, outs []Output) (*ColourCheck, []Output, error) {
+	sliced3MF bool, only int, outs []Output) (*ColourCheck, []Output, error) {
 	if m.slicing.paths.OrcaSlicer == "" {
 		return &ColourCheck{State: "unchecked", Text: "OrcaSlicer is not installed: the colours of the layers are not checked"}, outs, nil
 	}
 	ref := work + "_orca"
 	defer os.RemoveAll(ref)
-	res, err := slicer.Slice(ctx, m.slicing.paths, "orca", in, ref, base, sliced3MF)
+	res, err := slicer.SlicePlate(ctx, m.slicing.paths, "orca", in, ref, base, sliced3MF, only)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, outs, ctx.Err()
@@ -380,6 +384,36 @@ func (m *Manager) colourHint(f store.ProjectFile, model string) *ColourCheck {
 	}
 	c := *st.Colours
 	return &c
+}
+
+// likeBackground tells whether the print files outs have the same filaments on
+// every layer as the background slicing of f (switched to model, "" = its own
+// model), which OrcaSlicer agreed with. It costs no slicing. false when they
+// differ or cannot be compared: then OrcaSlicer has to be asked.
+func (m *Manager) likeBackground(f store.ProjectFile, model string, outs []Output) bool {
+	key := sliceKey{file: f.ID}
+	if model != "" && !SameModel(PrinterModel(f), model) {
+		key.model = squash(model)
+	}
+	m.slicing.mu.Lock()
+	var ref []Output
+	if st := m.slicing.state[key]; st != nil && st.State == "done" && st.source.Equal(f.ModTime) {
+		ref = append(ref, st.outputs...)
+	}
+	m.slicing.mu.Unlock()
+	if len(ref) == 0 {
+		return false
+	}
+	want, err := outputColours(ref)
+	if err != nil {
+		return false
+	}
+	got, err := outputColours(outs)
+	if err != nil {
+		return false
+	}
+	diff, ok := compareColours(got, want)
+	return ok && diff == ""
 }
 
 // readColourCheck reads the colour check kept with a cached slicing.

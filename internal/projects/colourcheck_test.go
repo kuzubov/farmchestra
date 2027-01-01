@@ -1,9 +1,14 @@
 package projects
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/kuzubov/farmchestra/internal/store"
 )
 
 // gcodeLayers writes a Bambu style G-code: per layer the filament changes
@@ -68,5 +73,37 @@ func TestColourCheckKlipperGcode(t *testing.T) {
 	c := readLayerColours(strings.NewReader(g))
 	if c[20][1] != 5 || c[20][2] != 7 || c[40][2] != 4 {
 		t.Fatalf("%v", c)
+	}
+}
+
+// The background slicing was right, but the print uses the nozzles in another
+// way: its own file decides whether OrcaSlicer is asked again.
+func TestLikeBackground(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, layers [][2][]float64) []Output {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(gcodeLayers(layers)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return []Output{{Name: name, Plate: 1, Path: path}}
+	}
+	right := [][2][]float64{{{100, 0}}, {{100, 0}}, {{0, 100}}, {{0, 100}}}
+	lost := [][2][]float64{{{100, 0}}, {{100, 0}}, {{100, 0}}, {{0, 100}}}
+	f := store.ProjectFile{ID: 7, ModTime: time.Now()}
+	m := &Manager{slicing: &slicing{state: map[sliceKey]*SliceState{
+		{file: 7}: {State: "done", source: f.ModTime, outputs: write("background.gcode", right)},
+	}}}
+	if !m.likeBackground(f, "", write("same.gcode", right)) {
+		t.Error("the same filaments are not alike")
+	}
+	if m.likeBackground(f, "", write("lost.gcode", lost)) {
+		t.Error("a lost layer was not seen")
+	}
+	if m.likeBackground(f, "Bambu Lab H2S", write("other.gcode", right)) {
+		t.Error("no background slicing for that model, nothing to trust")
+	}
+	f.ModTime = f.ModTime.Add(time.Minute)
+	if m.likeBackground(f, "", write("newer.gcode", right)) {
+		t.Error("the background slicing of an older project was trusted")
 	}
 }

@@ -714,14 +714,17 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 		ch.FlushDir = filepath.Join(filepath.Dir(m.slicing.paths.BambuStudio), "resources", "flush")
 	}
 	// A print reuses what the background slicing found on the colours of this
-	// version of the project: Bambu Studio agreed with OrcaSlicer, or it did
-	// not and OrcaSlicer slices it right away.
-	var colours *ColourCheck
+	// version of the project: where Bambu Studio did not agree with OrcaSlicer,
+	// OrcaSlicer slices it right away. Where they agreed, the new print file is
+	// compared with the background one below: the print may use the nozzles in
+	// another way, and Bambu Studio may get that wrong.
+	var colours, agreed *ColourCheck
 	if use == "bambu" && kind == "send" {
 		if c := m.colourHint(f, to); c.Usable() {
-			colours = c
 			if c.State == "fixed" {
-				use = "orca"
+				colours, use = c, "orca"
+			} else {
+				agreed = c
 			}
 		}
 	}
@@ -803,8 +806,12 @@ func (m *Manager) slice(ctx context.Context, p *store.Project, f store.ProjectFi
 		return work, nil, res, nil, err
 	}
 	outs, _, err = readOutputs(work, f)
-	if err == nil && colours == nil && use == "bambu" && len(meta.Filaments) > 1 && only == 0 {
-		colours, outs, err = m.checkColours(ctx, p, f, in, work, base, wantsSliced3MF(target), outs)
+	if err == nil && colours == nil && use == "bambu" && len(meta.Filaments) > 1 {
+		if agreed != nil && m.likeBackground(f, to, outs) {
+			colours = agreed
+		} else {
+			colours, outs, err = m.checkColours(ctx, p, f, in, work, base, wantsSliced3MF(target), only, outs)
+		}
 	}
 	if err == nil && only > 0 {
 		err = checkParts(outs, only)
