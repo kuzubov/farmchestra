@@ -4,6 +4,8 @@ All notable changes to Farmchestra. Versions follow [Semantic Versioning](https:
 
 ## [Unreleased]
 
+## [1.5.3] - 2027-01-01
+
 - One bad thing on a plate of many no longer costs the whole plate. "Print is bad" asks whether everything is bad or only some of it; the bad ones
   are chosen by name or by a click on a picture of the plate, and the queue prints only them again, or the whole plate. It works for the parts of one
   object too, when they do not touch. The rest of the plate stays counted as good, and the reports count only the bad share.
@@ -282,6 +284,7 @@ First public release.
 - Windows tray program, installer and portable version; Linux server for x64 and ARM64.
 - Fully offline: no internet connection at any time after installation.
 
+[1.5.3]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.3
 [1.5.2]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.2
 [1.5.1]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.1
 [1.5.0]: https://github.com/kuzubov/farmchestra/releases/tag/v1.5.0
